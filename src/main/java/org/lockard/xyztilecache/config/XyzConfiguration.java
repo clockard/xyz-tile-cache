@@ -47,6 +47,10 @@ public class XyzConfiguration {
 
   private final Auth auth = new Auth();
 
+  private final Render render = new Render();
+
+  private final Styles styles = new Styles();
+
   private final Map<String, Layer> layers = new ConcurrentHashMap<>();
 
   private List<BoundingBox> boundingBoxes = new ArrayList<>();
@@ -208,6 +212,129 @@ public class XyzConfiguration {
 
   public Auth getAuth() {
     return auth;
+  }
+
+  public Render getRender() {
+    return render;
+  }
+
+  public Styles getStyles() {
+    return styles;
+  }
+
+  /**
+   * Renderer sidecar (chiitiler) settings. RENDERED layers are drawn on demand by the sidecar from
+   * a MapLibre style whose sources point back at this cache; the rendered images are never stored.
+   */
+  public static class Render {
+    /** Base URL of the renderer, e.g. {@code http://renderer:3000}. Blank disables rendering. */
+    private String url = "";
+
+    /**
+     * Base URL the renderer uses to reach this cache, e.g. {@code http://xyz:8383}. Written into
+     * the internal copy of each style. Blank falls back to the request's own base URL.
+     */
+    private String internalBaseUrl = "";
+
+    /**
+     * Read-only token the renderer presents (as a {@code renderToken} query parameter, since the
+     * renderer cannot send headers) when it fetches style assets and source tiles. Blank: the
+     * renderer is anonymous and can only read public layers.
+     */
+    private String serviceToken = "";
+
+    /** In-memory cache for rendered tiles; 0 (default) renders every request. */
+    private long memoryCacheBytes = 0L;
+
+    /** {@code Cache-Control: max-age} sent to browsers for rendered tiles. */
+    private int maxAgeSeconds = 300;
+
+    /** Extra pixels rendered around each tile and cropped, so labels at tile edges are not cut. */
+    private int margin = 0;
+
+    /** Timeout for one render request to the sidecar. */
+    private int timeoutSeconds = 30;
+
+    public String getUrl() {
+      return url;
+    }
+
+    public void setUrl(String url) {
+      this.url = url;
+    }
+
+    public String getInternalBaseUrl() {
+      return internalBaseUrl;
+    }
+
+    public void setInternalBaseUrl(String internalBaseUrl) {
+      this.internalBaseUrl = internalBaseUrl;
+    }
+
+    public String getServiceToken() {
+      return serviceToken;
+    }
+
+    public void setServiceToken(String serviceToken) {
+      this.serviceToken = serviceToken;
+    }
+
+    public long getMemoryCacheBytes() {
+      return memoryCacheBytes;
+    }
+
+    public void setMemoryCacheBytes(long memoryCacheBytes) {
+      this.memoryCacheBytes = memoryCacheBytes;
+    }
+
+    public int getMaxAgeSeconds() {
+      return maxAgeSeconds;
+    }
+
+    public void setMaxAgeSeconds(int maxAgeSeconds) {
+      this.maxAgeSeconds = maxAgeSeconds;
+    }
+
+    public int getMargin() {
+      return margin;
+    }
+
+    public void setMargin(int margin) {
+      this.margin = margin;
+    }
+
+    public int getTimeoutSeconds() {
+      return timeoutSeconds;
+    }
+
+    public void setTimeoutSeconds(int timeoutSeconds) {
+      this.timeoutSeconds = timeoutSeconds;
+    }
+  }
+
+  /** MapLibre style import settings. */
+  public static class Styles {
+    /** Sources whose tile URLs point at these hosts are dropped on import. */
+    private List<String> excludedSourceHosts = new ArrayList<>(List.of("tile.openstreetmap.org"));
+
+    /** Download every glyph range of the style's fonts at import (else fetched on first use). */
+    private boolean prefetchGlyphs = true;
+
+    public List<String> getExcludedSourceHosts() {
+      return excludedSourceHosts;
+    }
+
+    public void setExcludedSourceHosts(List<String> excludedSourceHosts) {
+      this.excludedSourceHosts = excludedSourceHosts;
+    }
+
+    public boolean isPrefetchGlyphs() {
+      return prefetchGlyphs;
+    }
+
+    public void setPrefetchGlyphs(boolean prefetchGlyphs) {
+      this.prefetchGlyphs = prefetchGlyphs;
+    }
   }
 
   public static class Auth {

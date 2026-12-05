@@ -16,6 +16,7 @@ services:
     container_name: xyz
     depends_on:
       - keycloak
+      - renderer
     ports:
       - "8383:8383/tcp"
     volumes:
@@ -34,3 +35,18 @@ services:
       # also skips OIDC discovery at startup, so tile-cache doesn't crash if
       # Keycloak isn't fully ready yet.
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/xyz-tile-cache/protocol/openid-connect/certs
+      # Renderer sidecar for RENDERED (MapLibre style) layers. The cache keeps only raw tiles and
+      # style assets; the renderer draws PNG/WebP on demand and reaches the cache over the
+      # compose network. Set the same random value for XYZ_RENDER_SERVICE_TOKEN in a .env file
+      # if layers used by styles carry allowedUsers/allowedGroups.
+      XYZ_RENDER_URL: http://renderer:3000
+      XYZ_RENDER_INTERNAL_BASE_URL: http://xyz-tile-cache:8383
+      XYZ_RENDER_SERVICE_TOKEN: ${XYZ_RENDER_SERVICE_TOKEN:-}
+  renderer:
+    # chiitiler: MapLibre style -> raster tiles (pure-Rust ml2drender; supports color-relief and
+    # hillshade). Not published to the host: only the tile cache talks to it.
+    image: ghcr.io/kanahiro/chiitiler:v2.0.5
+    container_name: xyz-renderer
+    environment:
+      CHIITILER_CACHE_METHOD: none   # sources come from the tile cache, which already caches them
+      CHIITILER_PROCESSES: 0         # one renderer process per available CPU
