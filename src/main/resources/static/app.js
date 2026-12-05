@@ -57,7 +57,14 @@ let lfPmtilesSection, lfPmtilesFiles, lfPmtilesHint;
 let lfWmsSection, lfWmsLayers, lfWmsStyles, lfWmsFormat, lfWmsVersion;
 let lfWmsTileSize, lfWmsTransparent, lfWmsTime;
 let lfAttribution, lfMaxZoom, lfExpiration, lfAllowedUsers, lfAllowedGroups;
-let lfStyleSection, lfFormat, lfTileSize, lfHidpi;
+let lfStyleSection, lfFormat, lfTileSize, lfHidpi, lfStyleSources;
+// The style whose sources the form lists: { url, sources } once loaded, null otherwise.
+let stylePreview = null;
+let stylePreviewTimer = null;
+let stylePreviewSeq = 0;
+// URL being read and the sources to show unticked once it arrives (survives re-renders).
+let stylePreviewPendingUrl = null;
+let stylePreviewExcluded = [];
 
 let editingLayerName = null;
 let lmDeleteConfirm = null;
@@ -148,6 +155,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   lfFormat            = document.getElementById('lf-format');
   lfTileSize          = document.getElementById('lf-tile-size');
   lfHidpi             = document.getElementById('lf-hidpi');
+  lfStyleSources      = document.getElementById('lf-style-sources');
 
   zoomSlider.addEventListener('input', () => {
     zoomValue.textContent = zoomSlider.value;
@@ -165,6 +173,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('lm-save-btn').addEventListener('click', saveLayer);
   document.getElementById('lm-back-btn').addEventListener('click', () => showLayerManagerView('list'));
   lfSourceType.addEventListener('change', onSourceTypeChange);
+  // A STYLE layer's sources are listed as soon as its style URL is known.
+  lfUrl.addEventListener('input', () => scheduleStylePreview());
+  lfUrl.addEventListener('change', () => scheduleStylePreview(0));
   layerManagerOverlay.addEventListener('click', (e) => {
     if (e.target === layerManagerOverlay) hideLayerManager();
   });
@@ -2221,6 +2232,14 @@ function populateLayerForm(layer) {
   lfFormat.value = layer && layer.format ? layer.format : 'png';
   lfTileSize.value = layer && layer.tileSize ? String(layer.tileSize) : '256';
   lfHidpi.checked = !!(layer && layer.scale > 1);
+  stylePreview = null;
+  stylePreviewPendingUrl = null;
+  stylePreviewExcluded = [];
+  if (layer && layer.sourceType === 'STYLE' && layer.urlTemplate) {
+    loadStylePreview(layer.urlTemplate, layer.excludedSources || []);
+  } else {
+    renderStyleSourcesHint('Enter the style URL to list its sources.');
+  }
   // A file input keeps its selection across form opens; clearing it stops the previous layer's
   // archive being uploaded again to the next one.
   lfPmtilesFiles.value = '';
@@ -2233,7 +2252,10 @@ function onSourceTypeChange() {
   lfWmsSection.classList.toggle('hidden', type !== 'WMS');
   lfPmtilesSection.classList.toggle('hidden', type !== 'PMTILES');
   lfStyleSection.classList.toggle('hidden', type !== 'STYLE');
+  if (type === 'STYLE' && !stylePreview) scheduleStylePreview(0);
   lfUrlRow.classList.toggle('hidden', type === 'LOCAL');
+  document.getElementById('lf-url-label').textContent =
+    type === 'STYLE' ? 'Style URL (style.json) *' : 'URL Template *';
   lfUrl.placeholder = type === 'PMTILES'
     ? '/path/to/tiles.pmtiles or https://example.com/tiles.pmtiles'
     : type === 'STYLE'
@@ -2295,6 +2317,7 @@ function readLayerForm() {
     layer.sourceInfo = existing.sourceInfo;
   }
   if (sourceType === 'STYLE') {
+    layer.excludedSources = selectedExcludedSources(existing);
     layer.format = lfFormat.value;
     layer.tileSize = parseInt(lfTileSize.value, 10) || 256;
     layer.scale = lfHidpi.checked ? 2 : 1;
@@ -2681,4 +2704,101 @@ function showToast(message, type) {
     toast.classList.add('fade-out');
     setTimeout(() => toast.remove(), 300);
   }, 2700);
+}
+
+// ── MapLibre style sources (layer form) ───────────────────────────────────────
+
+/** Lists the style's sources after the URL stops changing (or now, with delay 0). */
+function scheduleStylePreview(delay = 600) {
+  if (lfSourceType.value !== 'STYLE') return;
+  clearTimeout(stylePreviewTimer);
+  stylePreviewTimer = setTimeout(() => {
+    const url = lfUrl.value.trim();
+    if (stylePreview && stylePreview.url === url) return;
+    if (stylePreviewPendingUrl === url) return; // already being read
+    // Keep what the user already unticked when the same sources come back.
+    loadStylePreview(url, currentlyExcluded());
+  }, delay);
+}
+
+async function loadStylePreview(url, excluded) {
+  stylePreviewExcluded = excluded || [];
+  if (!/^https?:\/\/.+/i.test(url)) {
+    stylePreview = null;
+    stylePreviewPendingUrl = null;
+    renderStyleSourcesHint('Enter the style URL to list its sources.');
+    return;
+  }
+  const seq = ++stylePreviewSeq;
+  stylePreviewPendingUrl = url;
+  renderStyleSourcesHint('Reading the style\u2026');
+  let resp;
+  try {
+    resp = await authFetch(apiPath('/layers/style-preview'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    });
+  } catch (e) {
+    resp = null;
+  }
+  if (seq !== stylePreviewSeq) return; // a newer URL is being read
+  stylePreviewPendingUrl = null;
+  if (!resp || !resp.ok) {
+    stylePreview = null;
+    const msg = !resp
+      ? 'Could not reach the server.'
+      : resp.status === 401 || resp.status === 403
+        ? 'Sign in as an admin to list the style\u2019s sources.'
+        : (await resp.text()) || `Could not read the style (${resp.status}).`;
+    renderStyleSourcesHint(msg);
+    return;
+  }
+  const preview = await resp.json();
+  stylePreview = { url, sources: preview.sources || [] };
+  if (!lfName.value.trim() && preview.name) lfName.value = preview.name;
+  renderStyleSources(new Set(stylePreviewExcluded));
+}
+
+function renderStyleSourcesHint(text) {
+  lfStyleSources.innerHTML = `<div class="field-hint">${escapeHtml(text)}</div>`;
+}
+
+function renderStyleSources(excluded) {
+  if (!stylePreview || stylePreview.sources.length === 0) {
+    renderStyleSourcesHint('This style has no sources.');
+    return;
+  }
+  lfStyleSources.innerHTML = stylePreview.sources.map((src) => {
+    const layers = `${src.layers} style layer${src.layers === 1 ? '' : 's'}`;
+    const meta = src.available
+      ? `${escapeHtml(src.type)} \u2022 ${layers}`
+      : `${escapeHtml(src.type)} \u2022 always left out: ${escapeHtml(src.reason || '')}`;
+    const checked = src.available && !excluded.has(src.name) ? 'checked' : '';
+    const disabled = src.available ? '' : 'disabled';
+    return `<label class="lf-style-source checkbox-label ${src.available ? '' : 'unavailable'}"
+        title="${escapeHtml(src.url || '')}">
+      <input type="checkbox" data-source="${escapeHtml(src.name)}" ${checked} ${disabled}>
+      <span>${escapeHtml(src.name)}</span>
+      <span class="lf-source-meta">${meta}</span>
+    </label>`;
+  }).join('');
+}
+
+/** Sources the user unticked in the current list (or, while it loads, the ones to untick). */
+function currentlyExcluded() {
+  const boxes = lfStyleSources.querySelectorAll('input[data-source]:not(:disabled)');
+  if (boxes.length === 0) return stylePreviewExcluded;
+  return Array.from(boxes)
+    .filter((cb) => !cb.checked)
+    .map((cb) => cb.dataset.source);
+}
+
+/**
+ * excludedSources to save. Without a loaded list (style unreachable from here) an edited layer
+ * keeps what it had, rather than silently including everything again.
+ */
+function selectedExcludedSources(existing) {
+  if (stylePreview && stylePreview.url === lfUrl.value.trim()) return currentlyExcluded();
+  return existing && existing.excludedSources ? existing.excludedSources : [];
 }

@@ -237,6 +237,89 @@ class StyleLayerEdgeCaseTests {
   }
 
   @Test
+  void stylePreview_classifiesEverySourceShape() throws Exception {
+    String base = wireMock.baseUrl();
+    wireMock.stubFor(
+        WireMock.get("/preview/style.json")
+            .willReturn(
+                okJson(
+                    """
+                    {"version": 8, "name": "Mixed",
+                     "sources": {
+                       "tj": {"type": "vector", "url": "tiles.json"},
+                       "tjblocked": {"type": "vector", "url": "https://cdn.blocked.example/tiles.json"},
+                       "xyz": {"type": "raster", "tiles": ["%1$s/r/{z}/{x}/{y}.png"]},
+                       "quad": {"type": "raster", "tiles": ["%1$s/q/{quadkey}.png"]},
+                       "pm": {"type": "vector", "url": "pmtiles://%1$s/a.pmtiles"},
+                       "pmblocked": {"type": "raster-dem", "url": "pmtiles://https://x.blocked.example/a.pmtiles"},
+                       "mb": {"type": "vector", "url": "mapbox://mapbox.streets"},
+                       "none": {"type": "raster"},
+                       "geo": {"type": "geojson", "data": "data/points.geojson"},
+                       "inline": {"type": "geojson", "data": {"type": "FeatureCollection", "features": []}},
+                       "img": {"type": "image", "url": "%1$s/img.png", "coordinates": []},
+                       "vid": {"type": "video", "urls": ["x.mp4"], "coordinates": []}
+                     },
+                     "layers": [{"id": "a", "type": "line", "source": "tj", "source-layer": "l"},
+                                {"id": "b", "type": "line", "source": "tj", "source-layer": "m"},
+                                {"id": "bg", "type": "background"}]}
+                    """
+                        .formatted(base))));
+    var result =
+        mvc.perform(
+                post("/layers/style-preview")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"url\":\"" + base + "/preview/style.json\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.name").value("Mixed"))
+            .andExpect(jsonPath("$.sources.length()").value(12))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    var sources = new java.util.HashMap<String, tools.jackson.databind.JsonNode>();
+    tools.jackson.databind.json.JsonMapper.builder()
+        .build()
+        .readTree(result)
+        .path("sources")
+        .forEach(n -> sources.put(n.path("name").asString(), n));
+    for (String ok : List.of("tj", "xyz", "pm", "geo", "inline", "img")) {
+      assertThat(sources.get(ok).path("available").asBoolean()).as(ok).isTrue();
+    }
+    assertThat(sources.get("tj").path("layers").asInt()).isEqualTo(2);
+    assertThat(sources.get("tj").path("url").asString()).isEqualTo(base + "/preview/tiles.json");
+    assertThat(sources.get("geo").path("url").asString())
+        .isEqualTo(base + "/preview/data/points.geojson");
+    assertThat(sources.get("inline").path("url").isMissingNode()).isTrue();
+    assertThat(sources.get("tjblocked").path("reason").asString()).contains("excluded");
+    assertThat(sources.get("pmblocked").path("reason").asString()).contains("excluded");
+    assertThat(sources.get("quad").path("reason").asString()).contains("{quadkey}");
+    assertThat(sources.get("mb").path("reason").asString()).contains("mapbox://");
+    assertThat(sources.get("none").path("reason").asString()).contains("no url");
+    assertThat(sources.get("vid").path("reason").asString()).contains("video");
+
+    wireMock.stubFor(WireMock.get("/preview/v7.json").willReturn(okJson("{\"version\":7}")));
+    wireMock.stubFor(WireMock.get("/preview/down.json").willReturn(serverError()));
+    mvc.perform(
+            post("/layers/style-preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"" + base + "/preview/v7.json\"}"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            post("/layers/style-preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"" + base + "/preview/down.json\"}"))
+        .andExpect(status().isBadGateway());
+    mvc.perform(
+            post("/layers/style-preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void rejectedStyles() throws Exception {
     String base = wireMock.baseUrl();
     wireMock.stubFor(WireMock.get("/array.json").willReturn(okJson("[1]")));

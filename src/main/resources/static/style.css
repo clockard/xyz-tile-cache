@@ -1174,3 +1174,30 @@ body {
   margin-bottom: 0;
 }
 
+/* ── MapLibre style sources (layer form) ─────────────────────────────────── */
+.lf-style-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.lf-style-source {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.lf-style-source .lf-source-meta {
+  font-size: 11px;
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-style-source.unavailable {
+  opacity: 0.6;
+}

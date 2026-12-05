@@ -420,6 +420,84 @@ class StyleLayerTests {
   }
 
   @Test
+  void stylePreview_listsSourcesForChoosing() throws Exception {
+    mvc.perform(
+            post("/layers/style-preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"" + styleUrl("") + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name").value("Open Waters Seascape"))
+        .andExpect(jsonPath("$.sources.length()").value(4))
+        .andExpect(jsonPath("$.sources[?(@.name=='osm')].available").value(false))
+        .andExpect(
+            jsonPath("$.sources[?(@.name=='osm')].reason")
+                .value(org.hamcrest.Matchers.hasItem(containsString("excluded"))))
+        .andExpect(jsonPath("$.sources[?(@.name=='seascape-coverage')].available").value(true))
+        .andExpect(jsonPath("$.sources[?(@.name=='seascape-coverage')].layers").value(4))
+        .andExpect(jsonPath("$.sources[?(@.name=='seascape-dem')].type").value("raster-dem"));
+    // Nothing is stored by a preview, and only admins can make the server fetch a URL.
+    assertThat(layerStore.getLayers()).isEmpty();
+    mvc.perform(
+            post("/layers/style-preview")
+                .with(user("bob"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"" + styleUrl("") + "\"}"))
+        .andExpect(status().isForbidden());
+    mvc.perform(
+            post("/layers/style-preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"ftp://x/style.json\"}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void excludedSources_droppedWithTheirLayers_andChangeableLater() throws Exception {
+    create("chart", ",\"excludedSources\":[\"seascape-coverage\"]");
+    var manifest = styleFiles.manifest("chart").orElseThrow();
+    assertThat(manifest.sources()).containsOnlyKeys("seascape-dem", "seascape-vector");
+    // User exclusions are a choice, not a warning.
+    assertThat(manifest.warnings()).noneMatch(w -> w.contains("seascape-coverage"));
+    mvc.perform(get("/layers/chart/style.json"))
+        .andExpect(jsonPath("$.sources.seascape-coverage").doesNotExist())
+        .andExpect(jsonPath("$.layers[*].source", not(hasItem("seascape-coverage"))));
+    mvc.perform(get("/layers"))
+        .andExpect(jsonPath("$[0].excludedSources[0]").value("seascape-coverage"));
+
+    // Cache a vector tile, then also exclude the DEM: the style is re-imported, the vector tile is
+    // kept, the DEM is gone.
+    mvc.perform(get("/layers/chart/sources/seascape-vector/6/10/12.pbf"))
+        .andExpect(status().isOk());
+    Path tile = tileDir.toPath().resolve("chart/sources/seascape-vector/6/10/12.pbf");
+    for (int i = 0; i < 50 && !Files.exists(tile); i++) Thread.sleep(50);
+    mvc.perform(
+            put("/layers/chart")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"sourceType\":\"STYLE\",\"urlTemplate\":\""
+                        + styleUrl("")
+                        + "\",\"excludedSources\":[\"seascape-coverage\",\"seascape-dem\"]}"))
+        .andExpect(status().isOk());
+    assertThat(styleFiles.manifest("chart").orElseThrow().sources())
+        .containsOnlyKeys("seascape-vector");
+    assertThat(tile).exists();
+    mvc.perform(get("/layers/chart/style.json"))
+        .andExpect(jsonPath("$.sources.seascape-dem").doesNotExist());
+
+    // Include everything again.
+    mvc.perform(
+            put("/layers/chart")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sourceType\":\"STYLE\",\"urlTemplate\":\"" + styleUrl("") + "\"}"))
+        .andExpect(status().isOk());
+    assertThat(styleFiles.manifest("chart").orElseThrow().sources()).hasSize(3);
+    assertThat(tile).exists();
+  }
+
+  @Test
   void layerWithoutImportedStyle_is503() throws Exception {
     layerStore.addLayer(
         new StyleLayer("pending", "P", styleUrl(""), null, 0, 0, null, 0, 0, 0, null, null));

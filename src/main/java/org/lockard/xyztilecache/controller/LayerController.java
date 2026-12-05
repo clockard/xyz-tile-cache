@@ -3,6 +3,7 @@ package org.lockard.xyztilecache.controller;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
@@ -79,6 +80,24 @@ class LayerController {
     }
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(layerStore.getLayers().get(layer.effectiveId()));
+  }
+
+  /**
+   * Lists the sources of a MapLibre style before a STYLE layer is created from it, so the caller
+   * can choose which to exclude. POST (admin) because it makes the server fetch a URL.
+   */
+  @PostMapping(value = "/style-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+  ResponseEntity<?> stylePreview(@RequestBody Map<String, String> body) {
+    try {
+      return ResponseEntity.ok(styleLayerService.preview(body.get("url")));
+    } catch (IllegalArgumentException e) {
+      return ResponseEntity.badRequest().body(e.getMessage());
+    } catch (HttpFetcher.FetchException e) {
+      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(e.getMessage());
+    } catch (IOException e) {
+      LOGGER.error("Failed to preview style.", e);
+      return ResponseEntity.internalServerError().body("Failed to read the style.");
+    }
   }
 
   @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)

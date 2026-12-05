@@ -32,6 +32,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
+import org.lockard.xyztilecache.model.StylePreview;
 import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileSourceInfo;
@@ -139,8 +140,14 @@ public class StyleLayerService {
             .getLayer(id)
             .orElseThrow(() -> new NoSuchElementException("Layer '" + id + "' not found."));
     StyleLayer updated = layer.withId(id);
-    if (existing.urlTemplate() != null && existing.urlTemplate().equals(updated.urlTemplate())) {
+    if (existing instanceof StyleLayer old
+        && existing.urlTemplate() != null
+        && existing.urlTemplate().equals(updated.urlTemplate())) {
       layerStore.updateLayer(id, updated);
+      if (!old.sameStyleAs(updated)) {
+        // Same style, different sources: re-import, keeping the tiles of sources still included.
+        refresh(id);
+      }
       return updated;
     }
     Path staging = stage(updated);
@@ -291,6 +298,75 @@ public class StyleLayerService {
         null);
   }
 
+  // ── Preview ───────────────────────────────────────────────────────────────
+
+  /**
+   * Lists the sources of the style at {@code styleUrl} without importing anything: what each is,
+   * how many style layers draw from it, and whether the import would drop it anyway (excluded host,
+   * unsupported type or tile URL). TileJSON documents are not fetched, so this is one request.
+   */
+  public StylePreview preview(String styleUrl) throws IOException {
+    if (styleUrl == null || !styleUrl.matches("(?i)^https?://.+")) {
+      throw new IllegalArgumentException("Style URL must be an http(s) URL.");
+    }
+    ObjectNode style = readObject(http.getOk(styleUrl), styleUrl);
+    if (style.path("version").asInt(0) != 8) {
+      throw new IllegalArgumentException("Not a MapLibre style (version 8 expected): " + styleUrl);
+    }
+    Map<String, Integer> layerCounts = new HashMap<>();
+    for (JsonNode l : style.path("layers")) {
+      String source = l.path("source").asString(null);
+      if (source != null) layerCounts.merge(source, 1, Integer::sum);
+    }
+    List<StylePreview.Source> sources = new ArrayList<>();
+    JsonNode sourcesNode = style.path("sources");
+    for (String name : sourcesNode.propertyNames()) {
+      JsonNode src = sourcesNode.get(name);
+      String type = src.path("type").asString("");
+      String url = src.path("url").asString(null);
+      if (url == null && src.path("tiles").isArray() && !src.path("tiles").isEmpty()) {
+        url = src.path("tiles").get(0).asString(null);
+      }
+      if (url == null && src.path("data").isString()) {
+        url = src.path("data").asString();
+      }
+      String resolved = url == null || url.contains("://") ? url : resolve(styleUrl, url);
+      String reason = unavailableReason(type, resolved, src);
+      sources.add(
+          new StylePreview.Source(
+              name, type, resolved, layerCounts.getOrDefault(name, 0), reason == null, reason));
+    }
+    return new StylePreview(style.path("name").asString(null), sources);
+  }
+
+  /** Why the import would drop a source whatever the layer says, or null when it would not. */
+  private String unavailableReason(String type, String url, JsonNode src) {
+    switch (type) {
+      case "vector", "raster", "raster-dem" -> {
+        if (url == null) return "no url or tiles";
+        if (url.startsWith("mapbox://")) return "mapbox:// is not supported";
+        String location = url.startsWith("pmtiles://") ? url.substring("pmtiles://".length()) : url;
+        if (isExcluded(location)) return "host is excluded by xyz.styles.excludedSourceHosts";
+        boolean viaTileJson = src.path("url").isString() && !url.startsWith("pmtiles://");
+        if (!viaTileJson && !url.startsWith("pmtiles://")) {
+          Matcher m = PLACEHOLDER.matcher(url);
+          while (m.find()) {
+            if (!SUPPORTED_PLACEHOLDERS.contains(m.group(1))) {
+              return "tile URL placeholder {" + m.group(1) + "} is not supported";
+            }
+          }
+        }
+        return null;
+      }
+      case "geojson", "image" -> {
+        return null;
+      }
+      default -> {
+        return "source type '" + type + "' is not supported";
+      }
+    }
+  }
+
   // ── Import ────────────────────────────────────────────────────────────────
 
   /** Imports into a new staging directory under the base tile directory and returns it. */
@@ -340,6 +416,10 @@ public class StyleLayerService {
       for (String name : new ArrayList<>(sourcesObj.propertyNames())) {
         if (!(sourcesObj.get(name) instanceof ObjectNode src)) {
           dropped.add(name);
+          continue;
+        }
+        if (layer.excludedSources().contains(name)) {
+          dropped.add(name); // left out by the layer's own settings: not a warning
           continue;
         }
         String type = src.path("type").asString("");

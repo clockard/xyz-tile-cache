@@ -15,6 +15,8 @@ import java.util.Set;
  * @param format rendered tile format: {@code png} (default), {@code webp} or {@code jpg}
  * @param tileSize rendered tile edge in CSS pixels, 256 (default) or 512
  * @param scale pixel ratio, 1 (default) or 2 for high-DPI tiles
+ * @param excludedSources style source names left out of this layer: dropped on import together with
+ *     every style layer that draws from them, so they are neither fetched nor drawn
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record StyleLayer(
@@ -29,7 +31,8 @@ public record StyleLayer(
     @JsonProperty("initZoom") int initZoom,
     @JsonProperty("tileExpirationMinutes") int tileExpirationMinutes,
     @JsonProperty("allowedUsers") List<String> allowedUsers,
-    @JsonProperty("allowedGroups") List<String> allowedGroups)
+    @JsonProperty("allowedGroups") List<String> allowedGroups,
+    @JsonProperty("excludedSources") List<String> excludedSources)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
@@ -53,6 +56,44 @@ public record StyleLayer(
     if (maxZoom <= 0) maxZoom = 22;
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
+    excludedSources = excludedSources == null ? List.of() : List.copyOf(excludedSources);
+  }
+
+  /** A layer that includes every source of its style. */
+  public StyleLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String format,
+      int tileSize,
+      int scale,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups) {
+    this(
+        id,
+        name,
+        urlTemplate,
+        format,
+        tileSize,
+        scale,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        null);
+  }
+
+  /** True when this layer's style must be re-imported to become {@code other}. */
+  public boolean sameStyleAs(StyleLayer other) {
+    return java.util.Objects.equals(urlTemplate, other.urlTemplate)
+        && new java.util.HashSet<>(excludedSources)
+            .equals(new java.util.HashSet<>(other.excludedSources));
   }
 
   @Override
@@ -79,6 +120,7 @@ public record StyleLayer(
         initZoom,
         tileExpirationMinutes,
         allowedUsers,
-        allowedGroups);
+        allowedGroups,
+        excludedSources);
   }
 }

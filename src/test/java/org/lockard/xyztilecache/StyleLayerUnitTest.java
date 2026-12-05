@@ -75,6 +75,50 @@ class StyleLayerUnitTest {
   }
 
   @Test
+  void excludedSources_roundTripAndDecideReimport() throws Exception {
+    var a =
+        new StyleLayer(
+            "s",
+            "S",
+            "https://x/s.json",
+            null,
+            0,
+            0,
+            null,
+            0,
+            0,
+            0,
+            null,
+            null,
+            List.of("osm", "dem"));
+    Layer read = MAPPER.readValue(MAPPER.writeValueAsString(a), Layer.class);
+    assertThat(read).isEqualTo(a);
+    var reordered =
+        new StyleLayer(
+            "s",
+            "Renamed",
+            "https://x/s.json",
+            "webp",
+            0,
+            0,
+            null,
+            0,
+            0,
+            0,
+            null,
+            null,
+            List.of("dem", "osm"));
+    assertThat(a.sameStyleAs(reordered)).isTrue();
+    var fewer = new StyleLayer("s", "S", "https://x/s.json", null, 0, 0, null, 0, 0, 0, null, null);
+    assertThat(fewer.excludedSources()).isEmpty();
+    assertThat(a.sameStyleAs(fewer)).isFalse();
+    assertThat(fewer.sameStyleAs(fewer.withId("t"))).isTrue();
+    var otherUrl =
+        new StyleLayer("s", "S", "https://x/t.json", null, 0, 0, null, 0, 0, 0, null, null);
+    assertThat(fewer.sameStyleAs(otherUrl)).isFalse();
+  }
+
+  @Test
   void yamlProperties_buildStyleLayer() {
     var p = new LayerProperties();
     p.setSourceType(Layer.SourceType.STYLE);
@@ -84,7 +128,10 @@ class StyleLayerUnitTest {
     p.setFormat("webp");
     p.setTileSize(512);
     p.setScale(2);
+    p.setExcludedSources(List.of("osm"));
     var l = (StyleLayer) p.toLayer();
+    assertThat(l.excludedSources()).containsExactly("osm");
+    assertThat(p.getExcludedSources()).containsExactly("osm");
     assertThat(l.urlTemplate()).isEqualTo("https://x/style.json");
     assertThat(l.format()).isEqualTo("webp");
     assertThat(l.tileSize()).isEqualTo(512);

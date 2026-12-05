@@ -296,6 +296,10 @@
               <option value="STYLE">MapLibre style</option>
             </select>
           </div>
+          <div class="form-row" id="lf-url-row">
+            <label for="lf-url" id="lf-url-label">URL Template *</label>
+            <input type="text" id="lf-url" placeholder="https://tile.openstreetmap.org/{z}/{x}/{y}.png">
+          </div>
           <div id="lf-style-section" class="hidden">
             <div class="form-row">
               <div class="field-hint">The style (style.json URL), its fonts, sprites and every tile
@@ -324,10 +328,12 @@
                 <input type="checkbox" id="lf-hidpi"> High-DPI tiles (@2x)
               </label>
             </div>
-          </div>
-          <div class="form-row" id="lf-url-row">
-            <label for="lf-url">URL Template *</label>
-            <input type="text" id="lf-url" placeholder="https://tile.openstreetmap.org/{z}/{x}/{y}.png">
+            <div class="form-row">
+              <label>Sources <span class="field-hint">(untick a source to leave it, and the parts of the map drawn from it, out of this layer)</span></label>
+              <div id="lf-style-sources" class="lf-style-sources">
+                <div class="field-hint">Enter the style URL to list its sources.</div>
+              </div>
+            </div>
           </div>
           <div id="lf-wmts-section" class="hidden">
             <div class="form-row">

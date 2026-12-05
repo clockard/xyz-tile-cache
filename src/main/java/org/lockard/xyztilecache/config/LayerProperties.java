@@ -46,6 +46,7 @@ public class LayerProperties {
   private TileSourceInfo sourceInfo;
 
   // STYLE specifics (tileSize above is shared; urlTemplate is the style URL)
+  private List<String> excludedSources = new ArrayList<>();
   private String format;
   private int scale = 1;
 
@@ -170,7 +171,8 @@ public class LayerProperties {
               initZoom,
               tileExpirationMinutes,
               allowedUsers,
-              allowedGroups);
+              allowedGroups,
+              excludedSources);
     };
   }
 
@@ -428,5 +430,13 @@ public class LayerProperties {
 
   public void setSourceInfo(TileSourceInfo sourceInfo) {
     this.sourceInfo = sourceInfo;
+  }
+
+  public List<String> getExcludedSources() {
+    return excludedSources;
+  }
+
+  public void setExcludedSources(List<String> excludedSources) {
+    this.excludedSources = excludedSources;
   }
 }

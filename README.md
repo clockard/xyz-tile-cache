@@ -354,6 +354,13 @@ xyz:
       tileSize: 256
 ```
 
+`excludedSources` lists style sources to leave out of the layer. They are dropped on import
+together with every style layer that draws from them, so they are neither fetched nor drawn.
+When you enter a style URL in the UI's layer form, it lists the style's sources, and unticking
+one adds it to `excludedSources`. That list comes from `POST /layers/style-preview {"url": …}`
+(admin only). Changing `excludedSources` re-imports the style and keeps the cached tiles of
+sources that are still included.
+
 Three Open Waters charts ship in `application.yml`: `seascape`, `seascape-topo` and `seamap`.
 They are not for navigation.
 
@@ -473,6 +480,7 @@ STYLE layers also serve (per the layer's ACL):
 | `GET` | `/layers/{id}/sources/{source}/{z}/{x}/{y}.{ext}` | per-layer | A cached tile of one of the style's sources. |
 | `GET` | `/layers/{id}/fonts/{fontstack}/{range}.pbf`, `/sprite/{name}.{json,png}`, `/data/{file}` | per-layer | Glyphs (missing ranges are empty), sprites, GeoJSON/image data. |
 | `POST` | `/layers/{id}/refresh` | admin | Re-import the style from its URL. |
+| `POST` | `/layers/style-preview` | admin | `{"url": …}` → the style's name and sources (type, URL, number of style layers, and whether the import would drop it anyway). |
 
 Layer changes are persisted immediately to `{baseTileDirectory}/layers.json` and survive restarts. On first startup the file is created from the layers defined in `application.yml`; subsequent restarts (and other instances pointed at the same volume) load from this file instead.
 
