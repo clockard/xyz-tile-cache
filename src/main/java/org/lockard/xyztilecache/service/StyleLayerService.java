@@ -1,5 +1,6 @@
 package org.lockard.xyztilecache.service;
 
+import com.github.benmanes.caffeine.cache.LoadingCache;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -31,6 +32,7 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleSource;
+import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileSourceInfo;
 import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
@@ -73,13 +75,16 @@ public class StyleLayerService {
   private final StyleFiles files;
   private final HttpFetcher http;
   private final ObjectMapper mapper;
+  private final LoadingCache<Tile, byte[]> tileCache;
 
   public StyleLayerService(
       XyzConfiguration configuration,
       LayerStore layerStore,
       StyleFiles files,
       HttpFetcher http,
-      ObjectMapper mapper) {
+      ObjectMapper mapper,
+      LoadingCache<Tile, byte[]> tileCache) {
+    this.tileCache = tileCache;
     this.configuration = configuration;
     this.layerStore = layerStore;
     this.files = files;
@@ -179,6 +184,15 @@ public class StyleLayerService {
       }
       StyleFiles.moveContents(staging, layerDir);
       files.invalidate(id);
+      // Tiles of re-imported (changed or removed) sources must not be served from memory either.
+      String prefix = id + StyleSource.SEPARATOR;
+      tileCache
+          .asMap()
+          .keySet()
+          .removeIf(
+              t ->
+                  t.layerId().startsWith(prefix)
+                      && !keep.contains(t.layerId().substring(prefix.length())));
       return fresh;
     } finally {
       StyleFiles.deleteRecursively(staging);

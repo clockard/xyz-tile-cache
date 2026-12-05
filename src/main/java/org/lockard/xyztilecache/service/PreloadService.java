@@ -28,6 +28,7 @@ import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadProgress;
+import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
@@ -50,6 +51,7 @@ public class PreloadService {
   private final PmtilesDownloader pmtilesDownloader;
   private final MeterRegistry meterRegistry;
   private final XyzConfiguration configuration;
+  private final StyleFiles styleFiles;
 
   private final ExecutorService xyzExecutor = Executors.newVirtualThreadPerTaskExecutor();
   private final AtomicInteger inflightXyzPreloads = new AtomicInteger();
@@ -74,7 +76,9 @@ public class PreloadService {
       PreloadStore preloadStore,
       PmtilesDownloader pmtilesDownloader,
       MeterRegistry meterRegistry,
-      XyzConfiguration configuration) {
+      XyzConfiguration configuration,
+      StyleFiles styleFiles) {
+    this.styleFiles = styleFiles;
     this.layerStore = layerStore;
     this.tileCache = tileCache;
     this.preloadStore = preloadStore;
@@ -266,6 +270,29 @@ public class PreloadService {
    * Runs the raster half of a preload and reports its outcome to {@code tracker}, which owns the
    * status: a job that also has a PMTiles download is DONE only once that half has finished too.
    */
+  private static boolean servesZoom(Layer layer, int zoom) {
+    return zoom >= layer.effectiveMinZoom() && zoom <= layer.maxZoom();
+  }
+
+  /**
+   * What a preload fetches for a layer. A STYLE layer has nothing of its own to fetch (its tiles
+   * are rendered on demand): preloading it fills its cached sub-sources, which is what the renderer
+   * reads, also offline.
+   */
+  private List<Layer> preloadTargets(Layer layer) {
+    if (!(layer instanceof StyleLayer style)) {
+      return List.of(layer);
+    }
+    return styleFiles
+        .manifest(style.effectiveId())
+        .map(
+            m ->
+                m.sources().values().stream()
+                    .<Layer>map(source -> source.toTileLayer(style))
+                    .toList())
+        .orElse(List.of());
+  }
+
   private void runXyzPreload(
       Preload preload,
       Set<String> layers,
@@ -331,15 +358,19 @@ public class PreloadService {
       List<Layer> targets =
           layers.stream()
               .map(layerStore.getLayers()::get)
-              .filter(
-                  l ->
-                      l != null
-                          && l.sourceType() != Layer.SourceType.PMTILES
-                          && l.sourceType() != Layer.SourceType.STYLE)
+              .filter(l -> l != null && l.sourceType() != Layer.SourceType.PMTILES)
+              .flatMap(l -> preloadTargets(l).stream())
               .toList();
       if (counter != null) {
-        long perLayer = ranges.stream().mapToLong(XyzUtil.TileRange::count).sum();
-        counter.setTotal(perLayer * targets.size());
+        long total = 0;
+        for (Layer layer : targets) {
+          total +=
+              ranges.stream()
+                  .filter(r -> servesZoom(layer, r.zoom()))
+                  .mapToLong(XyzUtil.TileRange::count)
+                  .sum();
+        }
+        counter.setTotal(total);
       }
       // A cancel stops the enumeration here and is re-checked inside each queued task, so at most
       // the fetches already in flight (bounded by the semaphore) run past the cancel.
@@ -347,6 +378,9 @@ public class PreloadService {
       for (Layer layer : targets) {
         String layerId = layer.effectiveId();
         for (XyzUtil.TileRange range : ranges) {
+          // The tile endpoints never serve zooms outside the layer's range; fetching them would
+          // only produce upstream 404s.
+          if (!servesZoom(layer, range.zoom())) continue;
           for (int x = range.xMin(); x <= range.xMax(); x++) {
             for (int y = range.yMin(); y <= range.yMax(); y++) {
               if (cancelled.get()) break enumerate;

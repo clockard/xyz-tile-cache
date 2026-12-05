@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -25,6 +26,9 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.ImportSummary;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.StyleManifest;
+import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.slf4j.Logger;
@@ -60,6 +64,7 @@ public class ImportExportService {
   private final ObjectMapper objectMapper;
   private final LayerAccessService layerAccessService;
   private final TileInventoryStore inventory;
+  private final StyleFiles styleFiles;
 
   public ImportExportService(
       XyzConfiguration configuration,
@@ -67,7 +72,9 @@ public class ImportExportService {
       LayerStore layerStore,
       ObjectMapper objectMapper,
       LayerAccessService layerAccessService,
-      TileInventoryStore inventory) {
+      TileInventoryStore inventory,
+      StyleFiles styleFiles) {
+    this.styleFiles = styleFiles;
     this.configuration = configuration;
     this.pmtilesManager = pmtilesManager;
     this.layerStore = layerStore;
@@ -109,6 +116,8 @@ public class ImportExportService {
 
         if (layer.sourceType() == Layer.SourceType.PMTILES) {
           addPmtilesLayer(zos, layerId, layerDir, bbox, minZoom, maxZoom, layer);
+        } else if (layer instanceof StyleLayer style) {
+          addStyleLayer(zos, style, layerDir, bbox, minZoom, maxZoom);
         } else if (bbox == null) {
           addAllRasterTiles(zos, layerId, layerDir);
         } else {
@@ -120,6 +129,48 @@ public class ImportExportService {
           addRasterBboxTilesFromDir(zos, layerDir, layerId + "/", bbox, start, effectiveMax);
         }
       }
+    }
+  }
+
+  /**
+   * A STYLE layer exports every style file (style, manifest, glyphs, sprites, data) whatever the
+   * bbox or zoom, plus each sub-source's cached tiles: all of them without a bbox, else those in
+   * the bbox within the source's own zoom range and the requested one.
+   */
+  private void addStyleLayer(
+      ZipOutputStream zos,
+      StyleLayer layer,
+      Path layerDir,
+      BoundingBox bbox,
+      Integer minZoom,
+      Integer maxZoom)
+      throws IOException {
+    String layerId = layer.effectiveId();
+    Path sourcesDir = layerDir.resolve(StyleFiles.SOURCES);
+    try (var paths = Files.walk(layerDir)) {
+      for (Path p : paths.filter(Files::isRegularFile).sorted().toList()) {
+        if (p.startsWith(sourcesDir) && bbox != null) continue;
+        String rel = layerDir.relativize(p).toString().replace('\\', '/');
+        if (rel.endsWith(".tmp") || rel.contains("/.") || rel.startsWith(".")) continue;
+        writeEntry(zos, layerId + "/" + rel, p);
+      }
+    }
+    if (bbox == null) return;
+    Optional<StyleManifest> manifest = styleFiles.manifest(layerId);
+    if (manifest.isEmpty()) return;
+    for (StyleSource source : manifest.get().sources().values()) {
+      Layer tileLayer = source.toTileLayer(layer);
+      int end = Math.min(tileLayer.maxZoom(), bbox.getMaxZoom());
+      if (maxZoom != null) end = Math.min(end, maxZoom);
+      int start =
+          Math.max(tileLayer.effectiveMinZoom(), minZoom != null ? Math.max(0, minZoom) : 0);
+      addRasterBboxTilesFromDir(
+          zos,
+          sourcesDir.resolve(source.dir()),
+          layerId + "/" + StyleFiles.SOURCES + "/" + source.dir() + "/",
+          bbox,
+          start,
+          end);
     }
   }
 
@@ -472,6 +523,14 @@ public class ImportExportService {
         String tail = name.substring(slash + 1);
         if ("layer.json".equals(tail)) {
           handleLayerJson(zis, layerId, added, skipped);
+        } else if (layerStore.getLayers().get(layerId) instanceof StyleLayer
+            && styleEntryPath(layerDir, tail) != null) {
+          long bytes = importStyleEntry(zis, layerId, layerDir, tail, added, budget, baseDir);
+          if (bytes >= 0) {
+            boolean tile = tail.startsWith(StyleFiles.SOURCES + "/");
+            accumulate(written, layerId, tile ? 1 : 0, bytes);
+            if (tile) tilesWritten++;
+          }
         } else if (TILE_TAIL.matcher(tail).matches() || CACHED_TILE_TAIL.matcher(tail).matches()) {
           Files.createDirectories(target.getParent());
           long previous = TileInventoryStore.sizeOrMissing(target);
@@ -506,6 +565,74 @@ public class ImportExportService {
     }
 
     return new ImportSummary(added, skipped, tilesWritten, pmtilesImported);
+  }
+
+  private static final Pattern STYLE_SOURCE_TILE =
+      Pattern.compile("sources/([^/]+)/\\d+/\\d+/\\d+\\.(png|jpg|jpeg|webp|gif|pbf)");
+
+  /**
+   * Where a file of a STYLE layer's package goes, or null when {@code tail} is not one: the style
+   * document and manifest, glyphs, sprites, data, or a sub-source tile. Every name is validated
+   * like the live endpoints validate it.
+   */
+  private static Path styleEntryPath(Path layerDir, String tail) {
+    try {
+      if (tail.equals(StyleFiles.STYLE_JSON) || tail.equals(StyleFiles.MANIFEST_JSON)) {
+        return layerDir.resolve(tail);
+      }
+      String[] parts = tail.split("/");
+      if (parts.length == 3 && parts[0].equals(StyleFiles.FONTS) && parts[2].endsWith(".pbf")) {
+        return StyleFiles.fontIn(layerDir, parts[1], parts[2].substring(0, parts[2].length() - 4));
+      }
+      if (parts.length == 2 && parts[0].equals(StyleFiles.SPRITE)) {
+        int dot = parts[1].lastIndexOf('.');
+        if (dot <= 0) return null;
+        String base = parts[1].substring(0, dot);
+        String ratio = base.endsWith("@2x") ? "@2x" : "";
+        return StyleFiles.spriteIn(
+            layerDir,
+            base.substring(0, base.length() - ratio.length()),
+            ratio,
+            parts[1].substring(dot + 1));
+      }
+      if (parts.length == 2 && parts[0].equals(StyleFiles.DATA)) {
+        return StyleFiles.dataIn(layerDir, parts[1]);
+      }
+      var m = STYLE_SOURCE_TILE.matcher(tail);
+      if (m.matches() && StyleSource.SAFE_DIR.matcher(m.group(1)).matches()) {
+        return layerDir.resolve(tail);
+      }
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+    return null;
+  }
+
+  /**
+   * Writes one STYLE layer file. Source tiles are always written (like other tiles); the style's
+   * own files only when the layer was created by this import or has no style yet, so importing a
+   * package never replaces the style of an existing layer. Returns the bytes written, or -1 when
+   * skipped.
+   */
+  private long importStyleEntry(
+      ZipInputStream zis,
+      String layerId,
+      Path layerDir,
+      String tail,
+      List<String> added,
+      long[] budget,
+      Path baseDir)
+      throws IOException {
+    Path target = styleEntryPath(layerDir, tail);
+    boolean tile = tail.startsWith(StyleFiles.SOURCES + "/");
+    if (!tile && !added.contains(layerId) && styleFiles.manifest(layerId).isPresent()) {
+      return -1;
+    }
+    Files.createDirectories(target.getParent());
+    long previous = TileInventoryStore.sizeOrMissing(target);
+    long bytes = copyEntry(zis, target, baseDir, budget);
+    if (tail.equals(StyleFiles.MANIFEST_JSON)) styleFiles.invalidate(layerId);
+    return tile ? bytes - Math.max(previous, 0) : bytes;
   }
 
   private static void accumulate(

@@ -58,7 +58,8 @@ class PreloadServiceTest {
             preloadStore,
             pmtilesDownloader,
             new SimpleMeterRegistry(),
-            new XyzConfiguration());
+            new XyzConfiguration(),
+            mock(org.lockard.xyztilecache.service.StyleFiles.class));
     service.registerMetrics();
   }
 
