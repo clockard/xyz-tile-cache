@@ -195,6 +195,7 @@ public class WmtsCapabilitiesBuilder {
       case "jpg" -> "image/jpeg";
       case "webp" -> "image/webp";
       case "gif" -> "image/gif";
+      case "pbf" -> "application/vnd.mapbox-vector-tile";
       default -> "image/png";
     };
   }

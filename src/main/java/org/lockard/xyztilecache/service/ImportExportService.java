@@ -51,7 +51,8 @@ public class ImportExportService {
   private static final Pattern SAFE_PMTILES_NAME =
       Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.pmtiles");
   private static final Pattern CACHED_TILE_TAIL = Pattern.compile("\\d+/\\d+/\\d+\\.pbf");
-  private static final Set<String> RASTER_TILE_EXTS = Set.of("png", "jpg", "jpeg", "webp", "gif");
+  private static final Set<String> XYZ_TILE_EXTS =
+      Set.of("png", "jpg", "jpeg", "webp", "gif", "pbf");
 
   private final XyzConfiguration configuration;
   private final PmtilesManager pmtilesManager;
@@ -252,7 +253,7 @@ public class ImportExportService {
     try (var paths = Files.walk(layerDir)) {
       paths
           .filter(Files::isRegularFile)
-          .filter(p -> RASTER_TILE_EXTS.contains(fileExtension(p.getFileName().toString())))
+          .filter(p -> XYZ_TILE_EXTS.contains(fileExtension(p.getFileName().toString())))
           .forEach(
               p -> {
                 String rel = layerDir.relativize(p).toString().replace('\\', '/');
@@ -299,7 +300,7 @@ public class ImportExportService {
         try (Stream<Path> s = Files.list(xDir)) {
           yFiles =
               s.filter(Files::isRegularFile)
-                  .filter(p -> RASTER_TILE_EXTS.contains(fileExtension(p.getFileName().toString())))
+                  .filter(p -> XYZ_TILE_EXTS.contains(fileExtension(p.getFileName().toString())))
                   .toList();
         }
         for (Path yFile : yFiles) {

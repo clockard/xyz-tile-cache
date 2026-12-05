@@ -82,6 +82,21 @@ public sealed interface Layer
   @JsonIgnore
   String tileFileExtension();
 
+  /** Lowest zoom this layer serves; requests below it return 404 without touching the source. */
+  @JsonIgnore
+  default int effectiveMinZoom() {
+    return 0;
+  }
+
+  /**
+   * True when this layer's cached tiles are raw vector tiles (MVT) rather than images. PMTiles
+   * layers answer from their archive header instead (see {@code PmtilesManager}).
+   */
+  @JsonIgnore
+  default boolean isVectorTiles() {
+    return false;
+  }
+
   /** Falls back to {@link #name()} when id is blank, matching legacy YAML configs. */
   @JsonIgnore
   default String effectiveId() {

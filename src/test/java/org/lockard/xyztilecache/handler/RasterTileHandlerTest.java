@@ -15,6 +15,47 @@ import org.lockard.xyztilecache.model.TileResult;
 
 class RasterTileHandlerTest {
 
+  // ── toResult ──────────────────────────────────────────────────────────────
+
+  private static Layer layerWithUrl(String url) {
+    return new org.lockard.xyztilecache.model.XyzLayer(
+        "v",
+        "v",
+        url,
+        null,
+        22,
+        0,
+        0,
+        java.util.List.of(),
+        java.util.List.of(),
+        java.util.Map.of(),
+        null);
+  }
+
+  @Test
+  void toResult_gzipBytes_areGzipMvt() {
+    byte[] gz = {0x1f, (byte) 0x8b, 8, 0, 0};
+    TileResult r = RasterTileHandler.toResult(layerWithUrl("http://x/{z}/{x}/{y}.pbf"), gz);
+    assertThat(r.contentType()).isEqualTo("application/x-protobuf");
+    assertThat(r.tileCompression()).isEqualTo(2);
+  }
+
+  @Test
+  void toResult_rawMvtOnVectorLayer_isUncompressedMvt() {
+    byte[] mvt = {0x1a, (byte) 0xec, 0x35, 0x78};
+    TileResult r = RasterTileHandler.toResult(layerWithUrl("http://x/{z}/{x}/{y}.pbf"), mvt);
+    assertThat(r.contentType()).isEqualTo("application/x-protobuf");
+    assertThat(r.tileCompression()).isZero();
+  }
+
+  @Test
+  void toResult_webpOnImageLayer_isSniffed() {
+    byte[] webp = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'};
+    TileResult r = RasterTileHandler.toResult(layerWithUrl("http://x/{z}/{x}/{y}.webp"), webp);
+    assertThat(r.contentType()).isEqualTo("image/webp");
+    assertThat(r.tileCompression()).isZero();
+  }
+
   // ── detectContentType ─────────────────────────────────────────────────────
 
   @Test

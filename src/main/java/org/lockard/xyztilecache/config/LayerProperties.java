@@ -7,6 +7,7 @@ import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.TileSourceInfo;
 import org.lockard.xyztilecache.model.WmsLayer;
 import org.lockard.xyztilecache.model.WmtsKvpLayer;
 import org.lockard.xyztilecache.model.WmtsRestLayer;
@@ -33,6 +34,12 @@ public class LayerProperties {
   private List<String> allowedGroups = new ArrayList<>();
   private Map<String, String> headers = new HashMap<>();
   private String timeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+
+  // XYZ TileJSON metadata (optional; vector .pbf and raster-dem sources)
+  private Integer minZoom;
+  private Integer tileSize;
+  private String encoding;
+  private String scheme;
 
   // WMTS KVP specifics
   private String wmtsLayerName;
@@ -65,7 +72,8 @@ public class LayerProperties {
               allowedUsers,
               allowedGroups,
               headers,
-              timeFormat);
+              timeFormat,
+              TileSourceInfo.orNull(minZoom, tileSize, encoding, scheme, null, null));
       case WMTS_REST ->
           new WmtsRestLayer(
               id,
@@ -340,5 +348,37 @@ public class LayerProperties {
 
   public void setWmsExtraParams(Map<String, String> wmsExtraParams) {
     this.wmsExtraParams = wmsExtraParams == null ? new HashMap<>() : wmsExtraParams;
+  }
+
+  public Integer getMinZoom() {
+    return minZoom;
+  }
+
+  public void setMinZoom(Integer minZoom) {
+    this.minZoom = minZoom;
+  }
+
+  public Integer getTileSize() {
+    return tileSize;
+  }
+
+  public void setTileSize(Integer tileSize) {
+    this.tileSize = tileSize;
+  }
+
+  public String getEncoding() {
+    return encoding;
+  }
+
+  public void setEncoding(String encoding) {
+    this.encoding = encoding;
+  }
+
+  public String getScheme() {
+    return scheme;
+  }
+
+  public void setScheme(String scheme) {
+    this.scheme = scheme;
   }
 }

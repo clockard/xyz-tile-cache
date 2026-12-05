@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.TileSourceInfo;
+import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.service.PmtilesManager;
@@ -54,7 +56,8 @@ class TileJsonController {
     boolean pmtiles = layer.sourceType() == Layer.SourceType.PMTILES;
     PmtilesTileType pmtilesType =
         pmtiles ? pmtilesManager.tileType(id).orElse(PmtilesTileType.MVT) : PmtilesTileType.UNKNOWN;
-    boolean vector = pmtiles && pmtilesType.isVector();
+    boolean vector = pmtiles ? pmtilesType.isVector() : layer.isVectorTiles();
+    TileSourceInfo info = layer instanceof XyzLayer xyz ? xyz.sourceInfo() : null;
     String ext = pmtiles ? pmtilesType.extension() : layer.tileFileExtension();
     String base = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
     String tileUrl = base + "/tilesZXY/" + id + "/{z}/{x}/{y}." + ext;
@@ -67,16 +70,31 @@ class TileJsonController {
       doc.put("attribution", layer.attribution());
     }
     doc.put("scheme", "xyz");
-    doc.put("minzoom", 0);
+    // Accurate zoom range matters to MapLibre clients (and the renderer): above maxzoom they
+    // overzoom the last level instead of requesting tiles that do not exist.
+    doc.put("minzoom", layer.effectiveMinZoom());
     doc.put("maxzoom", layer.maxZoom());
-    doc.put("bounds", List.of(-180.0, -WEB_MERCATOR_LAT, 180.0, WEB_MERCATOR_LAT));
+    doc.put(
+        "bounds",
+        info != null && info.bounds() != null && info.bounds().size() == 4
+            ? info.bounds()
+            : List.of(-180.0, -WEB_MERCATOR_LAT, 180.0, WEB_MERCATOR_LAT));
     doc.put("center", List.of(0.0, 0.0, 0));
     doc.put("format", ext);
+    if (info != null && info.tileSize() != null) {
+      doc.put("tileSize", info.tileSize());
+    }
+    if (info != null && info.encoding() != null) {
+      // Not part of TileJSON, but some clients read it; MapLibre needs it on the style source.
+      doc.put("encoding", info.encoding());
+    }
     if (vector) {
-      // TileJSON 3.0 requires vector_layers for vector sources, but the PMTiles
-      // metadata may not be readable for remote sources. Emit an empty array so
-      // clients that strictly validate still accept the doc.
-      doc.put("vector_layers", List.of());
+      // TileJSON 3.0 requires vector_layers for vector sources. Use the upstream list when the
+      // layer came from a style import; PMTiles metadata may not be readable for remote sources,
+      // so otherwise emit an empty array so clients that strictly validate still accept the doc.
+      doc.put(
+          "vector_layers",
+          info != null && info.vectorLayers() != null ? info.vectorLayers() : List.of());
     }
 
     HttpHeaders headers = new HttpHeaders();

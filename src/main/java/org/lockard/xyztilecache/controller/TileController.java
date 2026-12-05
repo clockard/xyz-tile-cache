@@ -116,8 +116,14 @@ class TileController {
       return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
 
-    if (z > layer.maxZoom()) {
-      LOGGER.debug("Zoom {} exceeds maxZoom {} for layer {}", z, layer.maxZoom(), layerName);
+    if (z > layer.maxZoom() || z < layer.effectiveMinZoom()) {
+      // Out-of-range zooms never reach the source: upstream 404s would feed the circuit breaker.
+      LOGGER.debug(
+          "Zoom {} outside {}..{} for layer {}",
+          z,
+          layer.effectiveMinZoom(),
+          layer.maxZoom(),
+          layerName);
       return ResponseEntity.notFound().build();
     }
 
