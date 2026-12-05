@@ -295,17 +295,21 @@ public class PmtilesManager {
   }
 
   private void openRemoteReader(String layerId, String sourceUrl) {
-    String resolvedUrl = PmtilesDownloader.resolveSourceUrl(sourceUrl);
-    if (resolvedUrl == null || resolvedUrl.isBlank()) return;
+    if (sourceUrl == null || sourceUrl.isBlank()) return;
     HttpClient httpClient =
         HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.of(xyzConfig.getTileTimeoutSeconds(), ChronoUnit.SECONDS))
             .build();
+    // Resolved lazily: a {date} template is probed for the newest published build on first use,
+    // not at startup.
     RemotePmtilesReader reader =
-        new RemotePmtilesReader(resolvedUrl, httpClient, xyzConfig.getTileTimeoutSeconds());
+        new RemotePmtilesReader(
+            () -> PmtilesDownloader.resolveSourceUrl(sourceUrl),
+            httpClient,
+            xyzConfig.getTileTimeoutSeconds());
     remoteReaders.put(layerId, reader);
-    LOGGER.info("Opened remote PMTiles reader for layer '{}': {}", layerId, resolvedUrl);
+    LOGGER.info("Opened remote PMTiles reader for layer '{}': {}", layerId, sourceUrl);
   }
 
   private List<Path> findAllPmtiles(Path dir) {

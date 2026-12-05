@@ -377,7 +377,8 @@ xyz:
   # urlTemplate: local file path OR remote https:// URL to a .pmtiles archive.
   #   - Local:  urlTemplate: "/var/data/basemap.pmtiles"
   #   - Remote: urlTemplate: "https://build.protomaps.com/{date}.pmtiles"
-  #             ({date} is substituted with yesterday's date YYYYMMDD at startup)
+  #             ({date} becomes the newest published build, YYYYMMDD: today (UTC) or up to
+  #             7 days back, checked on first use)
   # maxZoom: limits tile serving; also the extract --maxzoom when downloading.
   # initZoom: if > 0, runs a world-wide pmtiles extract up to this zoom level
   #           on first startup (remote urlTemplate only). Set via

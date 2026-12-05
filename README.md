@@ -327,7 +327,7 @@ xyz:
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `urlTemplate` | — | Local file path (`/var/data/basemap.pmtiles`) or remote URL (`https://…`). The `{date}` placeholder is replaced with yesterday's date (YYYYMMDD) at startup. |
+| `urlTemplate` | — | Local file path (`/var/data/basemap.pmtiles`) or remote URL (`https://…`). The `{date}` placeholder becomes the newest published build (YYYYMMDD): today (UTC), else up to 7 days back, checked with HEAD requests on first use and remembered for an hour. Protomaps does not publish every day, so a fixed "yesterday" could point at a missing file. |
 | `maxZoom` | `22` | Tile requests above this zoom return 404; also the `--maxzoom` cap when `pmtiles extract` is invoked during a preload. |
 | `initZoom` | `0` | When `> 0` and `urlTemplate` is a remote URL, triggers a world-covering PMTiles download at startup (zoom 0 → `initZoom`) if the output file does not yet exist. The downloaded bundle is written to `{baseTileDirectory}/{id}/`. |
 
