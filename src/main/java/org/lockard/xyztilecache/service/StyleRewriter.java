@@ -81,7 +81,26 @@ public final class StyleRewriter {
    */
   public static ObjectNode rewrite(
       ObjectNode upstream, String layerId, StyleManifest manifest, Target target) {
+    return rewrite(upstream, layerId, manifest, target, Set.of());
+  }
+
+  /**
+   * As {@link #rewrite(ObjectNode, String, StyleManifest, Target)}, leaving out the style layers
+   * whose ids are in {@code excludedLayers}.
+   */
+  public static ObjectNode rewrite(
+      ObjectNode upstream,
+      String layerId,
+      StyleManifest manifest,
+      Target target,
+      Set<String> excludedLayers) {
     ObjectNode out = upstream.deepCopy();
+    if (!excludedLayers.isEmpty() && out.path("layers").isArray()) {
+      ArrayNode kept = out.putArray("layers");
+      for (JsonNode l : upstream.path("layers")) {
+        if (!excludedLayers.contains(l.path("id").asString(""))) kept.add(l.deepCopy());
+      }
+    }
     String layerBase = target.baseUrl() + "/layers/" + layerId;
 
     JsonNode sources = out.path("sources");

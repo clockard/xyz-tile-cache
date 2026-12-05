@@ -119,6 +119,34 @@ class StyleLayerUnitTest {
   }
 
   @Test
+  void excludedLayers_roundTrip_andDoNotForceReimport() throws Exception {
+    var l =
+        new StyleLayer(
+            "s",
+            "S",
+            "https://x/s.json",
+            null,
+            0,
+            0,
+            null,
+            0,
+            0,
+            0,
+            null,
+            null,
+            List.of("osm"),
+            List.of("background", "land_area"));
+    assertThat(MAPPER.readValue(MAPPER.writeValueAsString(l), Layer.class)).isEqualTo(l);
+    var withoutLayers =
+        new StyleLayer(
+            "s", "S", "https://x/s.json", null, 0, 0, null, 0, 0, 0, null, null, List.of("osm"));
+    assertThat(withoutLayers.excludedLayers()).isEmpty();
+    // Layers are left out when the style is served: no re-import needed.
+    assertThat(l.sameStyleAs(withoutLayers)).isTrue();
+    assertThat(l.withId("t").excludedLayers()).containsExactly("background", "land_area");
+  }
+
+  @Test
   void yamlProperties_buildStyleLayer() {
     var p = new LayerProperties();
     p.setSourceType(Layer.SourceType.STYLE);
@@ -129,9 +157,12 @@ class StyleLayerUnitTest {
     p.setTileSize(512);
     p.setScale(2);
     p.setExcludedSources(List.of("osm"));
+    p.setExcludedLayers(List.of("background"));
     var l = (StyleLayer) p.toLayer();
     assertThat(l.excludedSources()).containsExactly("osm");
     assertThat(p.getExcludedSources()).containsExactly("osm");
+    assertThat(l.excludedLayers()).containsExactly("background");
+    assertThat(p.getExcludedLayers()).containsExactly("background");
     assertThat(l.urlTemplate()).isEqualTo("https://x/style.json");
     assertThat(l.format()).isEqualTo("webp");
     assertThat(l.tileSize()).isEqualTo(512);

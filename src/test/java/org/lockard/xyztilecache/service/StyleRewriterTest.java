@@ -132,6 +132,25 @@ class StyleRewriterTest {
   }
 
   @Test
+  void excludedLayers_areLeftOut_restKeepsOrder() throws Exception {
+    ObjectNode upstream = seascape();
+    ObjectNode out =
+        StyleRewriter.rewrite(
+            upstream,
+            "seascape",
+            manifest(Map.of(), Map.of(), false),
+            new StyleRewriter.Target(BASE, Map.of()),
+            java.util.Set.of("osm-base", "soundings"));
+    List<String> ids = new java.util.ArrayList<>();
+    out.path("layers").forEach(l -> ids.add(l.path("id").asString()));
+    List<String> expected = new java.util.ArrayList<>();
+    upstream.path("layers").forEach(l -> expected.add(l.path("id").asString()));
+    expected.removeAll(List.of("osm-base", "soundings"));
+    assertThat(ids).isEqualTo(expected);
+    assertThat(upstream.path("layers").size()).isEqualTo(expected.size() + 2); // input untouched
+  }
+
+  @Test
   void fontstacks_seascape() throws Exception {
     assertThat(StyleRewriter.fontstacks(seascape()))
         .containsExactly("Noto Sans Medium", "Noto Sans Medium Italic");

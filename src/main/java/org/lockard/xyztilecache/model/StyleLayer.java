@@ -17,6 +17,8 @@ import java.util.Set;
  * @param scale pixel ratio, 1 (default) or 2 for high-DPI tiles
  * @param excludedSources style source names left out of this layer: dropped on import together with
  *     every style layer that draws from them, so they are neither fetched nor drawn
+ * @param excludedLayers style layer ids left out when the style is served (and rendered), e.g. a
+ *     {@code background} or land fill to leave land transparent; changing it needs no re-import
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record StyleLayer(
@@ -32,7 +34,8 @@ public record StyleLayer(
     @JsonProperty("tileExpirationMinutes") int tileExpirationMinutes,
     @JsonProperty("allowedUsers") List<String> allowedUsers,
     @JsonProperty("allowedGroups") List<String> allowedGroups,
-    @JsonProperty("excludedSources") List<String> excludedSources)
+    @JsonProperty("excludedSources") List<String> excludedSources,
+    @JsonProperty("excludedLayers") List<String> excludedLayers)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
@@ -57,6 +60,39 @@ public record StyleLayer(
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
     excludedSources = excludedSources == null ? List.of() : List.copyOf(excludedSources);
+    excludedLayers = excludedLayers == null ? List.of() : List.copyOf(excludedLayers);
+  }
+
+  /** A layer that excludes the given sources and no style layers. */
+  public StyleLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String format,
+      int tileSize,
+      int scale,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      List<String> excludedSources) {
+    this(
+        id,
+        name,
+        urlTemplate,
+        format,
+        tileSize,
+        scale,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        excludedSources,
+        null);
   }
 
   /** A layer that includes every source of its style. */
@@ -86,6 +122,7 @@ public record StyleLayer(
         tileExpirationMinutes,
         allowedUsers,
         allowedGroups,
+        null,
         null);
   }
 
@@ -121,6 +158,7 @@ public record StyleLayer(
         tileExpirationMinutes,
         allowedUsers,
         allowedGroups,
-        excludedSources);
+        excludedSources,
+        excludedLayers);
   }
 }

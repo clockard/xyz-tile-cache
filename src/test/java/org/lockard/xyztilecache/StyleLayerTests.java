@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -229,8 +230,9 @@ class StyleLayerTests {
         getRequestedFor(urlPathEqualTo("/tiles/5/3/4@2x.png"))
             .withQueryParam(
                 "url",
-                equalTo(
-                    "http://cache-internal:8383/layers/chart/style.json?internal=true&renderToken="
+                matching(
+                    "http://cache-internal:8383/layers/chart/style\\.json\\?internal=true"
+                        + "&v=[0-9a-f]+&renderToken="
                         + TOKEN))
             .withQueryParam("tileSize", equalTo("256"))
             .withQueryParam("margin", equalTo("16")));
@@ -495,6 +497,65 @@ class StyleLayerTests {
         .andExpect(status().isOk());
     assertThat(styleFiles.manifest("chart").orElseThrow().sources()).hasSize(3);
     assertThat(tile).exists();
+  }
+
+  @Test
+  void excludedLayers_leftOutWhenServed_changeWithoutReimport() throws Exception {
+    create("chart", ",\"excludedLayers\":[\"depth-shading\",\"contour-labels\"]");
+    String importedAt = styleFiles.manifest("chart").orElseThrow().importedAt();
+    mvc.perform(get("/layers/chart/style.json"))
+        .andExpect(jsonPath("$.layers[*].id", not(hasItem("depth-shading"))))
+        .andExpect(jsonPath("$.layers[*].id", not(hasItem("contour-labels"))))
+        .andExpect(jsonPath("$.layers[*].id", hasItem("depth-hillshade")))
+        // The source stays: other layers still draw from it.
+        .andExpect(jsonPath("$.sources.seascape-dem").exists());
+
+    // Render once to see the style version the renderer is given.
+    wireMock.stubFor(
+        WireMock.get(urlPathEqualTo("/tiles/4/1/1.png"))
+            .willReturn(aResponse().withHeader("Content-Type", "image/png").withBody(PNG)));
+    mvc.perform(get("/tilesZXY/chart/4/1/1.png")).andExpect(status().isOk());
+    String firstUrl =
+        wireMock
+            .findAll(getRequestedFor(urlPathEqualTo("/tiles/4/1/1.png")))
+            .get(0)
+            .queryParameter("url")
+            .firstValue();
+
+    // Include contour-labels again: no re-import, the served style and the version change.
+    mvc.perform(
+            put("/layers/chart")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"sourceType\":\"STYLE\",\"urlTemplate\":\""
+                        + styleUrl("")
+                        + "\",\"excludedLayers\":[\"depth-shading\"]}"))
+        .andExpect(status().isOk());
+    assertThat(styleFiles.manifest("chart").orElseThrow().importedAt()).isEqualTo(importedAt);
+    mvc.perform(get("/layers/chart/style.json"))
+        .andExpect(jsonPath("$.layers[*].id", hasItem("contour-labels")))
+        .andExpect(jsonPath("$.layers[*].id", not(hasItem("depth-shading"))));
+    mvc.perform(get("/tilesZXY/chart/4/1/1.png")).andExpect(status().isOk());
+    var renders = wireMock.findAll(getRequestedFor(urlPathEqualTo("/tiles/4/1/1.png")));
+    assertThat(renders).hasSize(2); // memory cache dropped the stale render
+    String secondUrl = renders.get(1).queryParameter("url").firstValue();
+    assertThat(firstUrl).contains("&v=");
+    assertThat(secondUrl).isNotEqualTo(firstUrl);
+  }
+
+  @Test
+  void stylePreview_listsStyleLayers() throws Exception {
+    mvc.perform(
+            post("/layers/style-preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"" + styleUrl("") + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.layers.length()").value(11))
+        .andExpect(jsonPath("$.layers[?(@.id=='osm-base')].source").value("osm"))
+        .andExpect(jsonPath("$.layers[?(@.id=='depth-areas')].sourceLayer").value("depare"))
+        .andExpect(jsonPath("$.layers[?(@.id=='depth-areas')].type").value("fill"));
   }
 
   @Test

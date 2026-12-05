@@ -9,9 +9,27 @@ import java.util.List;
  *
  * @param name the style's own name
  * @param sources every source of the style, in style order
+ * @param layers every style layer, in drawing order
  */
 public record StylePreview(
-    @JsonProperty("name") String name, @JsonProperty("sources") List<Source> sources) {
+    @JsonProperty("name") String name,
+    @JsonProperty("sources") List<Source> sources,
+    @JsonProperty("layers") List<StyleLayerInfo> layers) {
+
+  /**
+   * One style layer (what {@code excludedLayers} lists).
+   *
+   * @param id style layer id
+   * @param type MapLibre layer type (fill, line, symbol, background, ...)
+   * @param source the source it draws from; null for {@code background}
+   * @param sourceLayer the vector tile layer it draws from, if any
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record StyleLayerInfo(
+      @JsonProperty("id") String id,
+      @JsonProperty("type") String type,
+      @JsonProperty("source") String source,
+      @JsonProperty("sourceLayer") String sourceLayer) {}
 
   /**
    * @param name style source name (what {@code excludedSources} lists)

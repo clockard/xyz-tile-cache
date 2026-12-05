@@ -144,7 +144,11 @@ class StyleLayerController {
             : Map.of();
     ObjectNode served =
         StyleRewriter.rewrite(
-            upstream, id, r.manifest(), new StyleRewriter.Target(baseUrl(internal), query));
+            upstream,
+            id,
+            r.manifest(),
+            new StyleRewriter.Target(baseUrl(internal), query),
+            new java.util.HashSet<>(r.layer().excludedLayers()));
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, visibility(r.layer()) + ", no-cache")
         .body(served);

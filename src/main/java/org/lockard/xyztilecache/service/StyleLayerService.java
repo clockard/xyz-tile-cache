@@ -314,9 +314,16 @@ public class StyleLayerService {
       throw new IllegalArgumentException("Not a MapLibre style (version 8 expected): " + styleUrl);
     }
     Map<String, Integer> layerCounts = new HashMap<>();
+    List<StylePreview.StyleLayerInfo> styleLayers = new ArrayList<>();
     for (JsonNode l : style.path("layers")) {
       String source = l.path("source").asString(null);
       if (source != null) layerCounts.merge(source, 1, Integer::sum);
+      styleLayers.add(
+          new StylePreview.StyleLayerInfo(
+              l.path("id").asString(""),
+              l.path("type").asString(""),
+              source,
+              l.path("source-layer").asString(null)));
     }
     List<StylePreview.Source> sources = new ArrayList<>();
     JsonNode sourcesNode = style.path("sources");
@@ -336,7 +343,7 @@ public class StyleLayerService {
           new StylePreview.Source(
               name, type, resolved, layerCounts.getOrDefault(name, 0), reason == null, reason));
     }
-    return new StylePreview(style.path("name").asString(null), sources);
+    return new StylePreview(style.path("name").asString(null), sources, styleLayers);
   }
 
   /** Why the import would drop a source whatever the layer says, or null when it would not. */

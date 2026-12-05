@@ -361,6 +361,14 @@ one adds it to `excludedSources`. That list comes from `POST /layers/style-previ
 (admin only). Changing `excludedSources` re-imports the style and keeps the cached tiles of
 sources that are still included.
 
+`excludedLayers` lists style layer ids to leave out. This works at any granularity, e.g.
+Seamap's `background`, `land_area` and base-map layers, so land shows whatever is underneath when
+the tiles are drawn over satellite imagery (use `png` or `webp`; `jpg` has no transparency).
+Layers are left out when the style is served, so changing the list takes effect immediately
+without re-importing. The form lists the style layers grouped by source, with a filter box.
+Leaving out a layer can't separate colours inside one layer: Seascape's land colour, for example,
+is part of the same layer that shades the water.
+
 Three Open Waters charts ship in `application.yml`: `seascape`, `seascape-topo` and `seamap`.
 They are not for navigation.
 
@@ -480,7 +488,7 @@ STYLE layers also serve (per the layer's ACL):
 | `GET` | `/layers/{id}/sources/{source}/{z}/{x}/{y}.{ext}` | per-layer | A cached tile of one of the style's sources. |
 | `GET` | `/layers/{id}/fonts/{fontstack}/{range}.pbf`, `/sprite/{name}.{json,png}`, `/data/{file}` | per-layer | Glyphs (missing ranges are empty), sprites, GeoJSON/image data. |
 | `POST` | `/layers/{id}/refresh` | admin | Re-import the style from its URL. |
-| `POST` | `/layers/style-preview` | admin | `{"url": …}` → the style's name and sources (type, URL, number of style layers, and whether the import would drop it anyway). |
+| `POST` | `/layers/style-preview` | admin | `{"url": …}` → the style's name, its sources (type, URL, number of style layers, and whether the import would drop it anyway) and its style layers (id, type, source, source-layer). |
 
 Layer changes are persisted immediately to `{baseTileDirectory}/layers.json` and survive restarts. On first startup the file is created from the layers defined in `application.yml`; subsequent restarts (and other instances pointed at the same volume) load from this file instead.
 

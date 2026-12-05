@@ -58,6 +58,7 @@ let lfWmsSection, lfWmsLayers, lfWmsStyles, lfWmsFormat, lfWmsVersion;
 let lfWmsTileSize, lfWmsTransparent, lfWmsTime;
 let lfAttribution, lfMaxZoom, lfExpiration, lfAllowedUsers, lfAllowedGroups;
 let lfStyleSection, lfFormat, lfTileSize, lfHidpi, lfStyleSources;
+let lfStyleLayersRow, lfStyleLayers, lfStyleLayerFilter;
 // The style whose sources the form lists: { url, sources } once loaded, null otherwise.
 let stylePreview = null;
 let stylePreviewTimer = null;
@@ -65,6 +66,7 @@ let stylePreviewSeq = 0;
 // URL being read and the sources to show unticked once it arrives (survives re-renders).
 let stylePreviewPendingUrl = null;
 let stylePreviewExcluded = [];
+let stylePreviewExcludedLayers = [];
 
 let editingLayerName = null;
 let lmDeleteConfirm = null;
@@ -156,6 +158,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   lfTileSize          = document.getElementById('lf-tile-size');
   lfHidpi             = document.getElementById('lf-hidpi');
   lfStyleSources      = document.getElementById('lf-style-sources');
+  lfStyleLayersRow    = document.getElementById('lf-style-layers-row');
+  lfStyleLayers       = document.getElementById('lf-style-layers');
+  lfStyleLayerFilter  = document.getElementById('lf-style-layer-filter');
 
   zoomSlider.addEventListener('input', () => {
     zoomValue.textContent = zoomSlider.value;
@@ -176,6 +181,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   // A STYLE layer's sources are listed as soon as its style URL is known.
   lfUrl.addEventListener('input', () => scheduleStylePreview());
   lfUrl.addEventListener('change', () => scheduleStylePreview(0));
+  // Unticking a source greys out its style layers (they go with it).
+  lfStyleSources.addEventListener('change', () => {
+    if (stylePreview) renderStyleLayers(new Set(currentlyExcludedLayers()));
+  });
+  lfStyleLayerFilter.addEventListener('input', applyStyleLayerFilter);
+  lfStyleLayers.addEventListener('click', onStyleLayerGroupAction);
   layerManagerOverlay.addEventListener('click', (e) => {
     if (e.target === layerManagerOverlay) hideLayerManager();
   });
@@ -2235,8 +2246,10 @@ function populateLayerForm(layer) {
   stylePreview = null;
   stylePreviewPendingUrl = null;
   stylePreviewExcluded = [];
+  stylePreviewExcludedLayers = [];
+  lfStyleLayerFilter.value = '';
   if (layer && layer.sourceType === 'STYLE' && layer.urlTemplate) {
-    loadStylePreview(layer.urlTemplate, layer.excludedSources || []);
+    loadStylePreview(layer.urlTemplate, layer.excludedSources || [], layer.excludedLayers || []);
   } else {
     renderStyleSourcesHint('Enter the style URL to list its sources.');
   }
@@ -2318,6 +2331,7 @@ function readLayerForm() {
   }
   if (sourceType === 'STYLE') {
     layer.excludedSources = selectedExcludedSources(existing);
+    layer.excludedLayers = selectedExcludedLayers(existing);
     layer.format = lfFormat.value;
     layer.tileSize = parseInt(lfTileSize.value, 10) || 256;
     layer.scale = lfHidpi.checked ? 2 : 1;
@@ -2717,12 +2731,13 @@ function scheduleStylePreview(delay = 600) {
     if (stylePreview && stylePreview.url === url) return;
     if (stylePreviewPendingUrl === url) return; // already being read
     // Keep what the user already unticked when the same sources come back.
-    loadStylePreview(url, currentlyExcluded());
+    loadStylePreview(url, currentlyExcluded(), currentlyExcludedLayers());
   }, delay);
 }
 
-async function loadStylePreview(url, excluded) {
+async function loadStylePreview(url, excluded, excludedLayers) {
   stylePreviewExcluded = excluded || [];
+  stylePreviewExcludedLayers = excludedLayers || [];
   if (!/^https?:\/\/.+/i.test(url)) {
     stylePreview = null;
     stylePreviewPendingUrl = null;
@@ -2755,13 +2770,16 @@ async function loadStylePreview(url, excluded) {
     return;
   }
   const preview = await resp.json();
-  stylePreview = { url, sources: preview.sources || [] };
+  stylePreview = { url, sources: preview.sources || [], layers: preview.layers || [] };
   if (!lfName.value.trim() && preview.name) lfName.value = preview.name;
   renderStyleSources(new Set(stylePreviewExcluded));
+  renderStyleLayers(new Set(stylePreviewExcludedLayers));
 }
 
 function renderStyleSourcesHint(text) {
   lfStyleSources.innerHTML = `<div class="field-hint">${escapeHtml(text)}</div>`;
+  lfStyleLayers.innerHTML = '';
+  lfStyleLayersRow.classList.add('hidden');
 }
 
 function renderStyleSources(excluded) {
@@ -2801,4 +2819,109 @@ function currentlyExcluded() {
 function selectedExcludedSources(existing) {
   if (stylePreview && stylePreview.url === lfUrl.value.trim()) return currentlyExcluded();
   return existing && existing.excludedSources ? existing.excludedSources : [];
+}
+
+// ── MapLibre style layers (layer form) ────────────────────────────────────────
+
+/**
+ * Style layers grouped by the source they draw from, in source order (layers without a source,
+ * such as a background, first). A group whose source is unticked is disabled: its layers go with it.
+ */
+function renderStyleLayers(excluded) {
+  const layers = (stylePreview && stylePreview.layers) || [];
+  if (layers.length === 0) {
+    lfStyleLayers.innerHTML = '';
+    lfStyleLayersRow.classList.add('hidden');
+    return;
+  }
+  lfStyleLayersRow.classList.remove('hidden');
+  const openGroups = new Set(
+    Array.from(lfStyleLayers.querySelectorAll('details[open]')).map((d) => d.dataset.group)
+  );
+  const droppedSources = new Set(currentlyExcluded());
+  stylePreview.sources.filter((s) => !s.available).forEach((s) => droppedSources.add(s.name));
+  const groups = new Map([['', []]]);
+  stylePreview.sources.forEach((s) => groups.set(s.name, []));
+  layers.forEach((l) => {
+    const key = l.source || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(l);
+  });
+  lfStyleLayers.innerHTML = Array.from(groups.entries())
+    .filter(([, list]) => list.length > 0)
+    .map(([source, list]) => {
+      const disabled = source && droppedSources.has(source);
+      const off = list.filter((l) => excluded.has(l.id)).length;
+      const title = source ? escapeHtml(source) : '<em>no source</em>';
+      const counts = disabled
+        ? 'source left out'
+        : `${list.length} layer${list.length === 1 ? '' : 's'}${off ? `, ${off} left out` : ''}`;
+      const rows = list.map((l) => {
+        const meta = [l.type, l.sourceLayer].filter(Boolean).map(escapeHtml).join(' \u2022 ');
+        return `<label class="lf-style-source checkbox-label" data-layer="${escapeHtml(l.id)}">
+          <input type="checkbox" data-style-layer="${escapeHtml(l.id)}"
+            ${excluded.has(l.id) ? '' : 'checked'} ${disabled ? 'disabled' : ''}>
+          <span>${escapeHtml(l.id)}</span>
+          <span class="lf-source-meta">${meta}</span>
+        </label>`;
+      }).join('');
+      const actions = disabled
+        ? ''
+        : `<span class="lf-group-actions">
+            <a data-group-action="all">all</a><a data-group-action="none">none</a></span>`;
+      return `<details class="lf-layer-group ${disabled ? 'disabled' : ''}"
+          data-group="${escapeHtml(source)}" ${openGroups.has(source) ? 'open' : ''}>
+        <summary>${title} <span class="lf-source-meta">(${counts})</span>${actions}</summary>
+        ${rows}
+      </details>`;
+    }).join('');
+  applyStyleLayerFilter();
+}
+
+/** "all" / "none" in a group's summary tick or untick its layers. */
+function onStyleLayerGroupAction(e) {
+  const action = e.target.dataset && e.target.dataset.groupAction;
+  if (!action) return;
+  e.preventDefault();
+  const group = e.target.closest('details');
+  group.querySelectorAll('input[data-style-layer]:not(:disabled)').forEach((cb) => {
+    cb.checked = action === 'all';
+  });
+  renderStyleLayers(new Set(currentlyExcludedLayers()));
+}
+
+/** Shows only layers whose id, type or source-layer matches the filter; opens matching groups. */
+function applyStyleLayerFilter() {
+  const q = lfStyleLayerFilter.value.trim().toLowerCase();
+  lfStyleLayers.querySelectorAll('details').forEach((group) => {
+    let matches = 0;
+    group.querySelectorAll('label[data-layer]').forEach((row) => {
+      const hit = !q || row.textContent.toLowerCase().includes(q);
+      row.classList.toggle('hidden', !hit);
+      if (hit) matches++;
+    });
+    group.classList.toggle('hidden', q !== '' && matches === 0);
+    if (q) group.open = matches > 0;
+  });
+}
+
+/** Style layers the user unticked (or, while the list loads, the ones to untick). */
+function currentlyExcludedLayers() {
+  const boxes = lfStyleLayers.querySelectorAll('input[data-style-layer]');
+  if (boxes.length === 0) return stylePreviewExcludedLayers;
+  return Array.from(boxes)
+    .filter((cb) => !cb.checked && !cb.disabled)
+    .map((cb) => cb.dataset.styleLayer)
+    .concat(
+      // Keep earlier choices for layers whose source is now left out, so re-including the source
+      // restores them as they were.
+      Array.from(boxes)
+        .filter((cb) => cb.disabled && stylePreviewExcludedLayers.includes(cb.dataset.styleLayer))
+        .map((cb) => cb.dataset.styleLayer)
+    );
+}
+
+function selectedExcludedLayers(existing) {
+  if (stylePreview && stylePreview.url === lfUrl.value.trim()) return currentlyExcludedLayers();
+  return existing && existing.excludedLayers ? existing.excludedLayers : [];
 }

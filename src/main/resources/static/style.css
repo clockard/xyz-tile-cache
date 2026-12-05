@@ -1201,3 +1201,36 @@ body {
 .lf-style-source.unavailable {
   opacity: 0.6;
 }
+
+.lf-style-layers {
+  margin-top: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+
+.lf-layer-group summary {
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 0;
+}
+
+.lf-layer-group .lf-group-actions {
+  font-size: 11px;
+  margin-left: 6px;
+}
+
+.lf-layer-group .lf-group-actions a {
+  cursor: pointer;
+  margin-left: 4px;
+}
+
+.lf-layer-group.disabled summary {
+  opacity: 0.5;
+}
+
+.lf-layer-group .lf-style-source {
+  margin-left: 14px;
+}

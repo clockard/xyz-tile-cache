@@ -147,11 +147,29 @@ public class StyleTileHandler implements TileSourceHandler {
     if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
     Map<String, String> query = new LinkedHashMap<>();
     query.put("internal", "true");
+    // The renderer caches the styles it fetches: a version that changes with the layer's settings
+    // and its imported style makes it load the new one instead of drawing a stale copy.
+    query.put("v", styleVersion(layer));
     String token = configuration.getRender().getServiceToken();
     if (token != null && !token.isBlank()) {
       query.put(RenderTokenAuthFilter.PARAM, token);
     }
     return StyleRewriter.withQuery(base + "/layers/" + layer.effectiveId() + "/style.json", query);
+  }
+
+  private String styleVersion(StyleLayer layer) {
+    String imported = styleFiles.manifest(layer.effectiveId()).map(m -> m.importedAt()).orElse("");
+    return Integer.toHexString(
+        java.util.Objects.hash(
+            layer.urlTemplate(), layer.excludedSources(), layer.excludedLayers(), imported));
+  }
+
+  /** Rendered tiles of a changed layer must not come from the memory cache. */
+  @org.springframework.context.event.EventListener
+  void onLayerChanged(org.lockard.xyztilecache.model.LayerChangedEvent event) {
+    if (memoryCache == null) return;
+    String prefix = event.layerName() + "/";
+    memoryCache.asMap().keySet().removeIf(k -> k.startsWith(prefix));
   }
 
   /** chiitiler: {@code /tiles/{z}/{x}/{y}[@{n}x].{ext}?url=&tileSize=&margin=}. */
