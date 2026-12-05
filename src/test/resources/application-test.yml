@@ -9,3 +9,7 @@ spring:
 xyz:
   vector:
     sourceUrl: ""
+  styles:
+    # The default STYLE layers in application.yml would be imported from the internet after
+    # startup; tests that need styles serve them from WireMock and enable this themselves.
+    importOnStartup: false

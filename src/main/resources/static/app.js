@@ -57,6 +57,7 @@ let lfPmtilesSection, lfPmtilesFiles, lfPmtilesHint;
 let lfWmsSection, lfWmsLayers, lfWmsStyles, lfWmsFormat, lfWmsVersion;
 let lfWmsTileSize, lfWmsTransparent, lfWmsTime;
 let lfAttribution, lfMaxZoom, lfExpiration, lfAllowedUsers, lfAllowedGroups;
+let lfStyleSection, lfFormat, lfTileSize, lfHidpi;
 
 let editingLayerName = null;
 let lmDeleteConfirm = null;
@@ -143,6 +144,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   lfExpiration        = document.getElementById('lf-expiration');
   lfAllowedUsers      = document.getElementById('lf-allowed-users');
   lfAllowedGroups     = document.getElementById('lf-allowed-groups');
+  lfStyleSection      = document.getElementById('lf-style-section');
+  lfFormat            = document.getElementById('lf-format');
+  lfTileSize          = document.getElementById('lf-tile-size');
+  lfHidpi             = document.getElementById('lf-hidpi');
 
   zoomSlider.addEventListener('input', () => {
     zoomValue.textContent = zoomSlider.value;
@@ -842,9 +847,16 @@ async function loadLayers() {
     showToast('Failed to load layers', 'error');
   }
 
+  // Alphabetical by display name, so a newly added layer is easy to find.
+  layers.sort((a, b) =>
+    (a.name || a.id || '').localeCompare(b.name || b.id || '', undefined, { sensitivity: 'base' })
+  );
   layers.forEach((layer) => {
     const key = layer.id || layer.name;
     layerMap[key] = layer;
+    // Raw vector (MVT) or elevation layers are data for a style, not pictures: they have nothing
+    // to show as a base map.
+    if (isRawDataLayer(layer)) return;
     const opt = document.createElement('option');
     opt.value = key;
     opt.textContent = layer.name || key;
@@ -853,11 +865,12 @@ async function loadLayers() {
 
   await Promise.all(layers.filter(isPmtilesLayer).map(resolvePmtilesFormat));
 
-  if (previous && layerMap[previous]) {
+  const selectable = layers.filter((l) => !isRawDataLayer(l));
+  if (previous && layerMap[previous] && !isRawDataLayer(layerMap[previous])) {
     layerSelect.value = previous;
     switchLayer(previous);
-  } else if (layers.length > 0) {
-    const firstId = layers[0].id || layers[0].name;
+  } else if (selectable.length > 0) {
+    const firstId = selectable[0].id || selectable[0].name;
     layerSelect.value = firstId;
     switchLayer(firstId);
   }
@@ -893,6 +906,21 @@ function switchLayer(name) {
     } else {
       switchToRasterPmtiles(name, layer);
     }
+  } else if (layer.sourceType === 'STYLE') {
+    // Drawn on demand by the renderer from the layer's style. tileSize is in CSS pixels; @2x
+    // tiles carry twice the pixels for high-DPI screens.
+    setMapTileLayer(
+      new ol.layer.Tile({
+        source: new ol.source.XYZ({
+          url: apiPath(`/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.${layer.format || 'png'}`),
+          crossOrigin: 'anonymous',
+          tileSize: layer.tileSize || 256,
+          tilePixelRatio: layer.scale > 1 ? layer.scale : 1,
+          maxZoom: layer.maxZoom || 22,
+          tileLoadFunction: authTileLoadFunction
+        })
+      })
+    );
   } else {
     setMapTileLayer(
       new ol.layer.Tile({
@@ -1397,7 +1425,20 @@ function hidePreloadModal() {
  * server for something it will refuse.
  */
 function canPreload(layer) {
+  // A STYLE layer's urlTemplate is its style; preloading it fills the tile sources the style uses.
   return !!(layer && typeof layer.urlTemplate === 'string' && layer.urlTemplate.trim());
+}
+
+/**
+ * True for an XYZ layer holding raw data rather than images: MVT vector tiles (.pbf) or a
+ * raster-dem (encoded elevation). Mirrors XyzLayer.isVectorTiles() / sourceInfo on the server.
+ */
+function isRawDataLayer(layer) {
+  if (!layer || (layer.sourceType && layer.sourceType !== 'XYZ')) return false;
+  const info = layer.sourceInfo || {};
+  if (info.format === 'pbf' || info.encoding) return true;
+  const url = (layer.urlTemplate || '').toLowerCase().split('?')[0];
+  return url.endsWith('.pbf') || url.endsWith('.mvt');
 }
 
 function buildPreloadLayerCheckboxes() {
@@ -2177,6 +2218,9 @@ function populateLayerForm(layer) {
   // Transparency defaults on: a WMS layer is most often an overlay.
   lfWmsTransparent.checked = layer ? layer.wmsTransparent !== false : true;
   lfWmsTime.checked = layer ? (layer.wmsTime || false) : false;
+  lfFormat.value = layer && layer.format ? layer.format : 'png';
+  lfTileSize.value = layer && layer.tileSize ? String(layer.tileSize) : '256';
+  lfHidpi.checked = !!(layer && layer.scale > 1);
   // A file input keeps its selection across form opens; clearing it stops the previous layer's
   // archive being uploaded again to the next one.
   lfPmtilesFiles.value = '';
@@ -2188,10 +2232,13 @@ function onSourceTypeChange() {
   lfWmtsSection.classList.toggle('hidden', type !== 'WMTS_KVP');
   lfWmsSection.classList.toggle('hidden', type !== 'WMS');
   lfPmtilesSection.classList.toggle('hidden', type !== 'PMTILES');
+  lfStyleSection.classList.toggle('hidden', type !== 'STYLE');
   lfUrlRow.classList.toggle('hidden', type === 'LOCAL');
   lfUrl.placeholder = type === 'PMTILES'
     ? '/path/to/tiles.pmtiles or https://example.com/tiles.pmtiles'
-    : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    : type === 'STYLE'
+      ? 'https://tiles.openwaters.io/seascape/style.json'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   if (type === 'PMTILES') {
     lfPmtilesHint.textContent = editingLayerName
       ? 'Archives you select are added to this layer. They must hold the same kind of tile as the'
@@ -2241,6 +2288,17 @@ function readLayerForm() {
     allowedUsers: splitList(lfAllowedUsers.value),
     allowedGroups: splitList(lfAllowedGroups.value)
   };
+  // Keep TileJSON metadata the form does not edit (vector format, zoom range, DEM encoding):
+  // dropping it would change how the layer's cached tiles are read.
+  const existing = editingLayerName ? layerMap[editingLayerName] : null;
+  if (sourceType === 'XYZ' && existing && existing.sourceInfo) {
+    layer.sourceInfo = existing.sourceInfo;
+  }
+  if (sourceType === 'STYLE') {
+    layer.format = lfFormat.value;
+    layer.tileSize = parseInt(lfTileSize.value, 10) || 256;
+    layer.scale = lfHidpi.checked ? 2 : 1;
+  }
   if (sourceType === 'WMTS_KVP') {
     layer.wmtsLayerName = lfWmtsLayer.value.trim();
     layer.wmtsTileMatrixSet = lfWmtsMatrix.value.trim() || 'EPSG:3857';
@@ -2299,7 +2357,12 @@ async function saveLayer() {
   const files = selectedPmtilesFiles();
   const saveBtn = document.getElementById('lm-save-btn');
   saveBtn.disabled = true;
-  const busyLabel = files.length ? 'Uploading\u2026' : saveBtn.textContent;
+  // A STYLE layer downloads its style, fonts and sprites before it is created.
+  const busyLabel = files.length
+    ? 'Uploading\u2026'
+    : layer.sourceType === 'STYLE'
+      ? 'Importing style\u2026'
+      : saveBtn.textContent;
   const originalLabel = saveBtn.textContent;
   saveBtn.textContent = busyLabel;
   try {

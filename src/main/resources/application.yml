@@ -335,6 +335,39 @@ xyz:
       headers:
         Referer: "https://www.accuweather.com"
 
+    # ─── MapLibre styles (STYLE) ───────────────────────────────────────────────
+    # urlTemplate is a MapLibre style.json. The style, its fonts, sprites and the tile sources it
+    # uses are stored in {baseTileDirectory}/{id}/ (sources under sources/); tiles are drawn on
+    # demand by the renderer sidecar (xyz.render.url; without it these layers return 503).
+    # Imported after startup when not stored yet (xyz.styles.importOnStartup, not when offline).
+    # Open Waters charts are not for navigation. Seascape tiles: CC BY 4.0, "© Open Waters".
+    # Seamap tiles: ODbL, "© Open Waters: Seamap, © OpenStreetMap contributors"; its base map
+    # and land relief come from tiles.versatiles.org.
+    - id: "seascape"
+      name: "Open Waters Seascape"
+      sourceType: STYLE
+      urlTemplate: "https://tiles.openwaters.io/seascape/style.json"   # unit=m|ft|fm, shading=relief|bands
+      format: png                 # png | webp | jpg
+      tileSize: 256               # 256 | 512
+      scale: 1                    # 2 = high-DPI (@2x) tiles
+      attribution: "© Open Waters"
+
+    - id: "seascape-topo"
+      name: "Open Waters Seascape topo"
+      sourceType: STYLE
+      urlTemplate: "https://tiles.openwaters.io/seascape/style.json?view=topo"
+      format: png
+      tileSize: 256
+      attribution: "© Open Waters"
+
+    - id: "seamap"
+      name: "Open Waters Seamap"
+      sourceType: STYLE
+      urlTemplate: "https://tiles.openwaters.io/seamap/style.json"
+      format: png
+      tileSize: 256
+      attribution: "© Open Waters: Seamap, © OpenStreetMap contributors"
+
   # ─── PMTiles ───────────────────────────────────────────────────────────────
   # A PMTILES layer serves whatever its archive holds -- MVT, PNG, JPEG or WebP,
   # per the archive's header. One tile type per layer; put a raster archive in

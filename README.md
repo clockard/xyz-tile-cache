@@ -10,6 +10,7 @@ A caching proxy for map tiles. It sits between your map client and any tile sour
 - Time-aware sources — weather radar, daily satellite imagery (URL `{time}` substitution or WMTS `TIME` dimension).
 - User-uploaded local layers — upload a GeoTIFF and the proxy tiles it with `gdal2tiles` and serves it as a `LOCAL` layer.
 - PMTiles layers — `PMTILES` layers served from a local or remote PMTiles archive, vector or raster as the archive's header declares; areas can be preloaded on demand via a normal preload that includes the layer, and per-layer `initZoom > 0` triggers a world-covering download at startup.
+- MapLibre style layers — a `STYLE` layer takes a MapLibre `style.json` URL (e.g. the Open Waters Seascape or Seamap charts) and serves it as ordinary PNG/WebP tiles for raster clients (OpenLayers, Leaflet, QGIS). The style, its fonts, sprites and every tile source it uses (vector `.pbf`, raster, Terrarium `.webp` elevation) are stored in the layer's directory; a renderer sidecar draws each tile on demand from them, so it also works offline. Rendered images are never stored.
 - Authenticated layer management — JSON-driven CRUD with Keycloak (JWT) or a single shared admin token, plus per-layer ACLs.
 - Tile import/export — download a portable zip of cached raster tiles and/or cached vector tiles (optionally clipped to a bounding box), then re-import it on any other instance. Per-layer ACLs are enforced on both endpoints.
 - Startup auto-import — drop zip files into a watched directory and the proxy ingests them on boot, skipping files it has already processed.
@@ -336,6 +337,81 @@ PMTiles bundles for a layer are stored in `{baseTileDirectory}/{id}/`. All `.pmt
 
 Override the remote source URL per environment with the `PMTILES_SOURCE_URL` env var (substituted in the YAML default above).
 
+### MapLibre style layers (STYLE)
+
+A `STYLE` layer's `urlTemplate` is a MapLibre `style.json`. Style variants go in its query (e.g.
+Seascape's `?view=topo` or `?unit=ft`). Rendering options: `format` (`png`, `webp`, `jpg`),
+`tileSize` (256 or 512) and `scale` (2 for high-DPI tiles).
+
+```yaml
+xyz:
+  layers:
+    - id: seascape
+      name: "Open Waters Seascape"
+      sourceType: STYLE
+      urlTemplate: "https://tiles.openwaters.io/seascape/style.json"
+      format: png
+      tileSize: 256
+```
+
+Three Open Waters charts ship in `application.yml`: `seascape`, `seascape-topo` and `seamap`.
+They are not for navigation.
+
+Creating the layer (`POST /layers`) imports the style before the layer exists; if the import
+fails, nothing is created. Everything lives in `{baseTileDirectory}/{id}/`:
+
+```
+style.json, style-manifest.json            the style and what the import found
+fonts/{fontstack}/{range}.pbf              glyphs
+sprite/{id}[@2x].{json,png}                sprites
+data/{file}                                GeoJSON / image sources
+sources/{source}/{z}/{x}/{y}.{ext}         cached tiles of each tile source
+```
+
+Each tile request is drawn by the renderer sidecar
+([chiitiler](https://github.com/Kanahiro/chiitiler), see `docker-compose.yml`) from
+`/layers/{id}/style.json`. That copy of the style points every source, glyph and sprite back at
+this cache. Source tiles are fetched and cached on demand like any XYZ tile and served offline.
+
+The import has these rules:
+- Sources on `xyz.styles.excludedSourceHosts` are dropped together with their style layers.
+  The default is `tile.openstreetmap.org`, whose tile policy forbids bulk caching.
+- `video` sources are dropped.
+- Tile URLs with placeholders other than `{z}/{x}/{y}` are dropped.
+- `mapbox://` is rejected.
+- `pmtiles://` sources are left for the renderer to read directly, so they are not cached.
+- Styles that depend on JavaScript at runtime (`map.addImage`, custom protocols) can't be
+  captured.
+- Each drop is listed in the manifest's `warnings`.
+
+Changing a layer's style URL re-imports it and discards its cache. `POST /layers/{id}/refresh`
+re-imports from the same URL and keeps the tiles of sources that did not change. STYLE layers
+defined in `application.yml` are imported after startup (`xyz.styles.importOnStartup`, not in
+offline mode).
+
+Preloading a STYLE layer fills its sources, each limited to its own zoom range. Exporting one
+always includes all style files, plus the source tiles inside the bbox and zoom range.
+
+```yaml
+xyz:
+  render:
+    url: http://renderer:3000              # chiitiler; blank = STYLE tiles return 503
+    internalBaseUrl: http://xyz-tile-cache:8383  # how the renderer reaches the cache
+    serviceToken: ${XYZ_RENDER_SERVICE_TOKEN:}   # needed when STYLE layers have ACLs
+    memoryCacheBytes: 0                    # optional in-memory cache of rendered tiles
+    maxAgeSeconds: 300                     # browser Cache-Control for rendered tiles
+    margin: 0                              # extra pixels rendered per side (edge labels)
+  styles:
+    excludedSourceHosts: [tile.openstreetmap.org]
+    prefetchGlyphs: true                   # else glyph ranges are fetched on first use
+    importOnStartup: true
+```
+
+The renderer can't send headers, so it authenticates with `serviceToken` passed as a
+`renderToken` query parameter on the internal style's URLs. The token is read-only: GET/HEAD,
+every layer. It is only handed back to a caller that already presents it. Keep the renderer on an
+internal network.
+
 ### Startup bounding-box preloading
 
 Define one or more bounding boxes to fill the disk cache automatically at startup.
@@ -384,6 +460,15 @@ Responses:
 | `PUT` | `/layers/{id}` | admin | Replace an existing layer. 404 if missing. |
 | `DELETE` | `/layers/{id}` | admin | Remove a layer and delete its cached tiles from disk. |
 | `POST` | `/layers/geotiff` | admin | Multipart upload (`name`, `file`, optional `allowedUsers`, `allowedGroups`). Tiles the GeoTIFF with `gdal2tiles.py` and registers it as a `LOCAL` layer. |
+
+STYLE layers also serve (per the layer's ACL):
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/layers/{id}/style.json` | per-layer | The style, pointing at this cache (`?internal=true`: at `xyz.render.internalBaseUrl`). |
+| `GET` | `/layers/{id}/sources/{source}/{z}/{x}/{y}.{ext}` | per-layer | A cached tile of one of the style's sources. |
+| `GET` | `/layers/{id}/fonts/{fontstack}/{range}.pbf`, `/sprite/{name}.{json,png}`, `/data/{file}` | per-layer | Glyphs (missing ranges are empty), sprites, GeoJSON/image data. |
+| `POST` | `/layers/{id}/refresh` | admin | Re-import the style from its URL. |
 
 Layer changes are persisted immediately to `{baseTileDirectory}/layers.json` and survive restarts. On first startup the file is created from the layers defined in `application.yml`; subsequent restarts (and other instances pointed at the same volume) load from this file instead.
 
@@ -736,7 +821,7 @@ docker run \
 
 ### Docker Compose
 
-The bundled `docker-compose.yml` brings up Keycloak alongside the tile-cache and wires `KEYCLOAK_ISSUER_URI` and `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI` so the two containers can talk:
+The bundled `docker-compose.yml` brings up Keycloak and the renderer sidecar (chiitiler, for `STYLE` layers; not published to the host) alongside the tile-cache, and wires `KEYCLOAK_ISSUER_URI`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI` and `XYZ_RENDER_*` so the containers can talk:
 
 ```bash
 docker compose up -d

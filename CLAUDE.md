@@ -27,7 +27,7 @@ Release secrets: `DOCKER_USERNAME`, `DOCKER_TOKEN`. If branch protection blocks 
 
 ## Architecture
 
-Spring Boot 4.1 tile proxy (Spring Framework 7, Security 7, Jackson 3, Tomcat 11, Java 25) on port 8383. Caches XYZ raster tiles, MVT vector tiles, and ingested GeoTIFFs. Supports XYZ, WMTS-REST, WMTS-KVP, and PMTiles sources.
+Spring Boot 4.1 tile proxy (Spring Framework 7, Security 7, Jackson 3, Tomcat 11, Java 25) on port 8383. Caches XYZ raster tiles, MVT vector tiles, and ingested GeoTIFFs. Supports XYZ (raster or `.pbf` vector), WMTS-REST, WMTS-KVP, WMS and PMTiles sources, plus `STYLE` layers (MapLibre styles rendered on demand by the chiitiler sidecar).
 
 ### Tile request flow
 
@@ -56,6 +56,10 @@ GET /tilesZYX/{layer}/{z}/{y}/{x}.{ext}
 - `GeoTiffController` / `GeoTiffTiler` — GeoTIFF upload + tiling.
 - `ConfigController` — `/config/offline` (offline mode discovery).
 - `StatsController`, `AuthConfigController` — `/stats`, `/auth/config` (UI auth discovery).
+- `StyleLayer` / `StyleLayerService` / `StyleLayerController` / `StyleFiles` / `StyleRewriter` — STYLE layers: the style, `style-manifest.json`, fonts, sprites, data and `sources/{dir}/` tiles all live in `{baseTileDir}/{id}/`; `/layers/{id}/style.json|sources|fonts|sprite|data|refresh`.
+- `TileLayerResolver` — resolves `Tile.layerId`; composite ids `{id}/sources/{dir}` are a STYLE layer's sub-sources (XYZ layers built from the manifest) so they use the normal cache/loader/writer pipeline. Loaders and `TileWriter` must resolve through it, not `LayerStore`.
+- `StyleTileHandler` — renders STYLE tiles via chiitiler (`xyz.render.url`); never stores them. `RenderTokenAuthFilter` — read-only `ROLE_RENDERER` from the `renderToken` query param (`xyz.render.serviceToken`).
+- `TileJsonService` — TileJSON for any layer (`/layers/{id}/tilejson`).
 - `XyzConfiguration` — `@ConfigurationProperties("xyz")` for `application.yml`.
 - `Layer` — source URL template + circuit-breaker blocking (exponential 100ms→60s; states PROCEED / BLOCK / RETRY).
 - `OnlineCacheLoader` / `OfflineCacheLoader` — Caffeine `CacheLoader` impls for HTTP vs. disk (stale-if-error fallback).
@@ -74,6 +78,7 @@ GET /tilesZYX/{layer}/{z}/{y}/{x}.{ext}
 - `test` Spring profile (set in `surefire`) loads `src/test/resources/application-test.yml` to stub `spring.security.oauth2.resourceserver.jwt.*` so no Keycloak is needed. Authenticated requests use `SecurityMockMvcRequestPostProcessors.jwt()`.
 - Boot 4 test conventions: `@SpringBootTest` no longer provides `MockMvc`/`TestRestTemplate`. Add `@AutoConfigureMockMvc` (`org.springframework.boot.webmvc.test.autoconfigure`) and, for `TestRestTemplate` (`org.springframework.boot.resttestclient`), `@AutoConfigureTestRestTemplate`. Use `@MockitoBean`, not `@MockBean`.
 - Unit tests that need a mapper use `JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build()` to match `application.yml`.
+- `application-test.yml` sets `xyz.styles.importOnStartup=false` so the default STYLE layers never fetch from the internet in tests.
 - `LayersJsonGoldenTest` + `src/test/resources/golden/` pin the on-disk `layers.json` format written by 1.x. Do not regenerate the golden file to make it pass.
 
 ### Jackson 3 gotchas

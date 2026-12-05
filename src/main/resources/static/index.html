@@ -293,7 +293,37 @@
               <option value="WMS">WMS</option>
               <option value="PMTILES">PMTiles</option>
               <option value="LOCAL">Local</option>
+              <option value="STYLE">MapLibre style</option>
             </select>
+          </div>
+          <div id="lf-style-section" class="hidden">
+            <div class="form-row">
+              <div class="field-hint">The style (style.json URL), its fonts, sprites and every tile
+                source it uses are stored with this layer; tiles are drawn on demand by the
+                renderer. Put style variants in the URL, e.g. <code>?view=topo</code>.</div>
+            </div>
+            <div class="form-row form-row-half">
+              <div>
+                <label for="lf-format">Format</label>
+                <select id="lf-format">
+                  <option value="png">PNG</option>
+                  <option value="webp">WebP</option>
+                  <option value="jpg">JPEG</option>
+                </select>
+              </div>
+              <div>
+                <label for="lf-tile-size">Tile size</label>
+                <select id="lf-tile-size">
+                  <option value="256">256</option>
+                  <option value="512">512</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="lf-hidpi"> High-DPI tiles (@2x)
+              </label>
+            </div>
           </div>
           <div class="form-row" id="lf-url-row">
             <label for="lf-url">URL Template *</label>
