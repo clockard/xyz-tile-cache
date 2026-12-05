@@ -57,7 +57,7 @@ GET /tilesZYX/{layer}/{z}/{y}/{x}.{ext}
 - `ConfigController` — `/config/offline` (offline mode discovery).
 - `StatsController`, `AuthConfigController` — `/stats`, `/auth/config` (UI auth discovery).
 - `StyleLayer` / `StyleLayerService` / `StyleLayerController` / `StyleFiles` / `StyleRewriter` — STYLE layers: the style, `style-manifest.json`, fonts, sprites, data and `sources/{dir}/` tiles all live in `{baseTileDir}/{id}/`; `/layers/{id}/style.json|sources|fonts|sprite|data|refresh`.
-- `TileLayerResolver` — resolves `Tile.layerId`; composite ids `{id}/sources/{dir}` are a STYLE layer's sub-sources (XYZ layers built from the manifest) so they use the normal cache/loader/writer pipeline. Loaders and `TileWriter` must resolve through it, not `LayerStore`.
+- `TileLayerResolver` — resolves `Tile.layerId`; composite ids `{id}/sources/{dir}` are a STYLE layer's sub-sources (XYZ or PMTiles layers built from the manifest; PMTiles ones are opened in `PmtilesManager` under the same composite id) so they use the normal cache/loader/writer pipeline. Loaders and `TileWriter` must resolve through it, not `LayerStore`.
 - `StyleTileHandler` — renders STYLE tiles via chiitiler (`xyz.render.url`); never stores them. `RenderTokenAuthFilter` — read-only `ROLE_RENDERER` from the `renderToken` query param (`xyz.render.serviceToken`).
 - `TileJsonService` — TileJSON for any layer (`/layers/{id}/tilejson`).
 - `XyzConfiguration` — `@ConfigurationProperties("xyz")` for `application.yml`.

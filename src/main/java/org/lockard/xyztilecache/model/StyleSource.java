@@ -1,5 +1,6 @@
 package org.lockard.xyztilecache.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Map;
@@ -16,6 +17,8 @@ import java.util.regex.Pattern;
  * @param attribution upstream attribution
  * @param maxZoom highest zoom the upstream has tiles for (clients overzoom above it)
  * @param sourceInfo TileJSON metadata (min zoom, tile size, encoding, bounds, vector_layers, ...)
+ * @param type {@code pmtiles} for a PMTiles archive ({@code urlTemplate} is the archive URL); null
+ *     for an XYZ tile URL
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record StyleSource(
@@ -23,7 +26,26 @@ public record StyleSource(
     @JsonProperty("urlTemplate") String urlTemplate,
     @JsonProperty("attribution") String attribution,
     @JsonProperty("maxZoom") int maxZoom,
-    @JsonProperty("sourceInfo") TileSourceInfo sourceInfo) {
+    @JsonProperty("sourceInfo") TileSourceInfo sourceInfo,
+    @JsonProperty("type") String type) {
+
+  public static final String PMTILES = "pmtiles";
+
+  /** An XYZ source. */
+  public StyleSource(
+      String dir, String urlTemplate, String attribution, int maxZoom, TileSourceInfo sourceInfo) {
+    this(dir, urlTemplate, attribution, maxZoom, sourceInfo, null);
+  }
+
+  @JsonIgnore
+  public boolean isPmtiles() {
+    return PMTILES.equals(type);
+  }
+
+  /** The configured layer that owns a tile-layer id: the STYLE layer for a sub-source. */
+  public static String ownerId(String tileLayerId) {
+    return parseCompositeId(tileLayerId).map(p -> p[0]).orElse(tileLayerId);
+  }
 
   /** Separator between the STYLE layer id and the sub-source directory in a composite id. */
   public static final String SEPARATOR = "/sources/";
@@ -46,11 +68,29 @@ public record StyleSource(
         : Optional.empty();
   }
 
-  /** This source as an XYZ layer for the tile pipeline, carrying the parent's ACL. */
-  public XyzLayer toTileLayer(StyleLayer parent) {
+  /**
+   * This source as a layer for the tile pipeline, carrying the parent's ACL: a {@link PmtilesLayer}
+   * (served by {@code PmtilesManager}: local archives in its directory, cached tiles, then the
+   * remote archive) or an {@link XyzLayer} (served by the XYZ tile cache).
+   */
+  public Layer toTileLayer(StyleLayer parent) {
+    String id = compositeId(parent.effectiveId(), dir);
+    String name = (parent.name() != null ? parent.name() : parent.effectiveId()) + " · " + dir;
+    if (isPmtiles()) {
+      return new PmtilesLayer(
+          id,
+          name,
+          urlTemplate,
+          attribution,
+          maxZoom,
+          0,
+          0,
+          parent.allowedUsers(),
+          parent.allowedGroups());
+    }
     return new XyzLayer(
-        compositeId(parent.effectiveId(), dir),
-        (parent.name() != null ? parent.name() : parent.effectiveId()) + " · " + dir,
+        id,
+        name,
         urlTemplate,
         attribution,
         maxZoom,

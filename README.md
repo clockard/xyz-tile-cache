@@ -366,6 +366,7 @@ fonts/{fontstack}/{range}.pbf              glyphs
 sprite/{id}[@2x].{json,png}                sprites
 data/{file}                                GeoJSON / image sources
 sources/{source}/{z}/{x}/{y}.{ext}         cached tiles of each tile source
+sources/{source}/*.pmtiles                 archives of a pmtiles:// source (bbox extracts)
 ```
 
 Each tile request is drawn by the renderer sidecar
@@ -379,7 +380,10 @@ The import has these rules:
 - `video` sources are dropped.
 - Tile URLs with placeholders other than `{z}/{x}/{y}` are dropped.
 - `mapbox://` is rejected.
-- `pmtiles://` sources are left for the renderer to read directly, so they are not cached.
+- `pmtiles://` sources are cached like `PMTILES` layers, in `sources/{source}/`. Tiles come
+  from archives there first (a preload extracts the bbox with `pmtiles extract`), then
+  individually cached tiles, then the remote archive when online. Archives are exported and
+  imported with the layer, so these sources work offline too.
 - Styles that depend on JavaScript at runtime (`map.addImage`, custom protocols) can't be
   captured.
 - Each drop is listed in the manifest's `warnings`.

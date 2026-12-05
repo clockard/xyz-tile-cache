@@ -46,6 +46,6 @@ public class TileLayerResolver {
 
   /** The configured layer that owns a tile-layer id: the STYLE layer for a sub-source. */
   public String ownerId(String tileLayerId) {
-    return StyleSource.parseCompositeId(tileLayerId).map(p -> p[0]).orElse(tileLayerId);
+    return StyleSource.ownerId(tileLayerId);
   }
 }

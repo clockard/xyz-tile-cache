@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.LoadingCache;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,6 +36,9 @@ import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileSourceInfo;
 import org.lockard.xyztilecache.model.XyzLayer;
+import org.lockard.xyztilecache.pmtiles.PmtilesHeader;
+import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
+import org.lockard.xyztilecache.pmtiles.RemotePmtilesReader;
 import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
@@ -56,8 +60,8 @@ import tools.jackson.databind.node.ObjectNode;
  * normal tile pipeline (see {@code TileLayerResolver}).
  *
  * <p>Sources on excluded hosts, {@code video} sources and tile URLs with unsupported placeholders
- * are dropped (with their style layers) and reported as warnings; {@code mapbox://} is rejected;
- * {@code pmtiles://} sources stay as they are and are read by the renderer directly.
+ * are dropped (with their style layers) and reported as warnings; {@code mapbox://} is rejected.
+ * {@code pmtiles://} sources are cached like PMTILES layers, under {@code sources/{dir}/}.
  */
 @Service
 public class StyleLayerService {
@@ -76,6 +80,7 @@ public class StyleLayerService {
   private final HttpFetcher http;
   private final ObjectMapper mapper;
   private final LoadingCache<Tile, byte[]> tileCache;
+  private final PmtilesManager pmtilesManager;
 
   public StyleLayerService(
       XyzConfiguration configuration,
@@ -83,8 +88,10 @@ public class StyleLayerService {
       StyleFiles files,
       HttpFetcher http,
       ObjectMapper mapper,
-      LoadingCache<Tile, byte[]> tileCache) {
+      LoadingCache<Tile, byte[]> tileCache,
+      PmtilesManager pmtilesManager) {
     this.tileCache = tileCache;
+    this.pmtilesManager = pmtilesManager;
     this.configuration = configuration;
     this.layerStore = layerStore;
     this.files = files;
@@ -92,11 +99,14 @@ public class StyleLayerService {
     this.mapper = mapper;
   }
 
-  /** A tile source to record in the manifest; {@link #PASSTHROUGH} leaves it in the style. */
+  /** A tile source to record in the manifest ({@code type} as in {@link StyleSource}). */
   private record PlannedSource(
-      String sourceName, String template, String attribution, int maxZoom, TileSourceInfo info) {
-    static final PlannedSource PASSTHROUGH = new PlannedSource(null, null, null, 0, null);
-  }
+      String sourceName,
+      String template,
+      String attribution,
+      int maxZoom,
+      TileSourceInfo info,
+      String type) {}
 
   // ── Layer lifecycle ───────────────────────────────────────────────────────
 
@@ -164,7 +174,8 @@ public class StyleLayerService {
       for (StyleSource s : fresh.sources().values()) {
         if (s.urlTemplate().equals(oldTemplates.get(s.dir()))) keep.add(s.dir());
       }
-      // Replace everything except the kept sources' tiles.
+      // Replace everything except the kept sources' tiles (and archives).
+      pmtilesManager.closeStyleSources(id);
       for (String name :
           List.of(
               StyleFiles.STYLE_JSON,
@@ -184,6 +195,7 @@ public class StyleLayerService {
       }
       StyleFiles.moveContents(staging, layerDir);
       files.invalidate(id);
+      pmtilesManager.openStyleSources(layer);
       // Tiles of re-imported (changed or removed) sources must not be served from memory either.
       String prefix = id + StyleSource.SEPARATOR;
       tileCache
@@ -229,10 +241,16 @@ public class StyleLayerService {
     }
   }
 
-  /** Moves a staged import into the layer's directory, replacing same-named entries. */
+  /**
+   * Moves a staged import into the layer's directory, replacing same-named entries, and opens the
+   * style's PMTiles sources.
+   */
   private void install(String id, Path staging) throws IOException {
     StyleFiles.moveContents(staging, files.layerDir(id));
     files.invalidate(id);
+    if (layerStore.getLayers().get(id) instanceof StyleLayer layer) {
+      pmtilesManager.openStyleSources(layer);
+    }
   }
 
   private StyleManifest readStagedManifest(Path staging) throws IOException {
@@ -330,11 +348,13 @@ public class StyleLayerService {
             Optional<PlannedSource> planned = planTileSource(name, src, styleUrl, warnings);
             if (planned.isEmpty()) {
               dropped.add(name);
-            } else if (planned.get() != PlannedSource.PASSTHROUGH) {
+            } else {
               PlannedSource p = planned.get();
               String dir = uniqueDir(name, usedDirs);
               tileSources.put(
-                  name, new StyleSource(dir, p.template(), p.attribution(), p.maxZoom(), p.info()));
+                  name,
+                  new StyleSource(
+                      dir, p.template(), p.attribution(), p.maxZoom(), p.info(), p.type()));
             }
           }
           case "geojson" -> {
@@ -439,6 +459,56 @@ public class StyleLayerService {
     return manifest;
   }
 
+  /**
+   * A {@code pmtiles://} source becomes a cached PMTiles sub-source: like a PMTILES layer, its
+   * tiles come from archives in its directory (bbox extracts from preloads), then its cached tiles,
+   * then the remote archive. The archive header supplies the tile format and zoom range.
+   */
+  private Optional<PlannedSource> planPmtilesSource(
+      String name, ObjectNode src, String archiveUrl, List<String> warnings) throws IOException {
+    if (isExcluded(archiveUrl)) {
+      warnings.add("Dropped source '" + name + "': host is excluded (" + archiveUrl + ").");
+      return Optional.empty();
+    }
+    if (!archiveUrl.matches("(?i)^https?://.+")) {
+      warnings.add("Dropped source '" + name + "': only http(s) PMTiles archives are supported.");
+      return Optional.empty();
+    }
+    RemotePmtilesReader reader =
+        new RemotePmtilesReader(
+            () -> PmtilesDownloader.resolveSourceUrl(archiveUrl),
+            HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build(),
+            Math.max(5, configuration.getTileTimeoutSeconds()));
+    PmtilesHeader header =
+        reader
+            .header()
+            .orElseThrow(
+                () ->
+                    new HttpFetcher.FetchException(
+                        "Could not read PMTiles archive of source '" + name + "': " + archiveUrl,
+                        -1,
+                        null));
+    PmtilesTileType tileType = PmtilesTileType.fromHeaderValue(header.tileType());
+    Integer tileSize = src.path("tileSize").isNumber() ? src.path("tileSize").asInt() : null;
+    TileSourceInfo info =
+        TileSourceInfo.orNull(
+            header.minZoom() > 0 ? header.minZoom() : null,
+            tileSize,
+            src.path("encoding").asString(null),
+            null,
+            List.of(header.minLon(), header.minLat(), header.maxLon(), header.maxLat()),
+            null,
+            tileType.extension());
+    return Optional.of(
+        new PlannedSource(
+            name,
+            archiveUrl,
+            src.path("attribution").asString(null),
+            header.maxZoom() > 0 ? header.maxZoom() : 15,
+            info,
+            StyleSource.PMTILES));
+  }
+
   private static String truncate(String s, int max) {
     return s.length() <= max ? s : s.substring(0, max);
   }
@@ -528,13 +598,8 @@ public class StyleLayerService {
             "Source '" + name + "' uses mapbox://, which is not supported.");
       }
       if (url.startsWith("pmtiles://")) {
-        // Left in the style as-is: the renderer reads the archive directly (not cached).
-        warnings.add(
-            "Source '"
-                + name
-                + "' is a PMTiles archive; it is rendered from its URL and not cached, so it"
-                + " needs network access.");
-        return Optional.of(PlannedSource.PASSTHROUGH);
+        return planPmtilesSource(
+            name, src, resolve(styleUrl, url.substring("pmtiles://".length())), warnings);
       } else {
         String tileJsonUrl = resolve(styleUrl, url);
         if (isExcluded(tileJsonUrl)) {
@@ -611,7 +676,7 @@ public class StyleLayerService {
             // Vector tiles must be stored and served as MVT even when the URL has no .pbf suffix.
             vectorSource && !"pbf".equals(XyzLayer.extensionOf(template)) ? "pbf" : null);
     int max = maxZoom != null && maxZoom > 0 ? maxZoom : 22;
-    return Optional.of(new PlannedSource(name, template, attribution, max, info));
+    return Optional.of(new PlannedSource(name, template, attribution, max, info, null));
   }
 
   private static void dropSources(ObjectNode style, ObjectNode sources, Set<String> dropped) {

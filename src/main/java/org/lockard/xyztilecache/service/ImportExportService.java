@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -160,6 +161,13 @@ public class ImportExportService {
     if (manifest.isEmpty()) return;
     for (StyleSource source : manifest.get().sources().values()) {
       Layer tileLayer = source.toTileLayer(layer);
+      Path sourceDir = sourcesDir.resolve(source.dir());
+      if (!Files.isDirectory(sourceDir)) continue;
+      if (source.isPmtiles()) {
+        // Same as a PMTILES layer: archives cropped to the bbox, plus cached tiles in it.
+        addPmtilesLayer(zos, tileLayer.effectiveId(), sourceDir, bbox, minZoom, maxZoom, tileLayer);
+        continue;
+      }
       int end = Math.min(tileLayer.maxZoom(), bbox.getMaxZoom());
       if (maxZoom != null) end = Math.min(end, maxZoom);
       int start =
@@ -487,6 +495,7 @@ public class ImportExportService {
     // than touching the inventory per tile. Reported in a finally block because an aborted import
     // (size cap, denied layer) still leaves the files it already wrote on disk.
     Map<String, long[]> written = new HashMap<>();
+    Set<String> styleLayersTouched = new HashSet<>();
 
     try (ZipInputStream zis = new ZipInputStream(in)) {
       ZipEntry entry;
@@ -526,10 +535,13 @@ public class ImportExportService {
         } else if (layerStore.getLayers().get(layerId) instanceof StyleLayer
             && styleEntryPath(layerDir, tail) != null) {
           long bytes = importStyleEntry(zis, layerId, layerDir, tail, added, budget, baseDir);
+          styleLayersTouched.add(layerId);
           if (bytes >= 0) {
-            boolean tile = tail.startsWith(StyleFiles.SOURCES + "/");
+            // An archive holds many tiles in one file: bytes only, like PMTILES layers.
+            boolean tile = tail.startsWith(StyleFiles.SOURCES + "/") && !tail.endsWith(".pmtiles");
             accumulate(written, layerId, tile ? 1 : 0, bytes);
             if (tile) tilesWritten++;
+            if (tail.endsWith(".pmtiles")) pmtilesImported++;
           }
         } else if (TILE_TAIL.matcher(tail).matches() || CACHED_TILE_TAIL.matcher(tail).matches()) {
           Files.createDirectories(target.getParent());
@@ -562,6 +574,12 @@ public class ImportExportService {
       }
     } finally {
       written.forEach((id, delta) -> inventory.recordBulk(id, delta[0], delta[1]));
+      // Archives and manifests may have arrived: reopen the STYLE layers' PMTiles sources.
+      for (String id : styleLayersTouched) {
+        if (layerStore.getLayers().get(id) instanceof StyleLayer style) {
+          pmtilesManager.openStyleSources(style);
+        }
+      }
     }
 
     return new ImportSummary(added, skipped, tilesWritten, pmtilesImported);
@@ -602,6 +620,13 @@ public class ImportExportService {
       if (m.matches() && StyleSource.SAFE_DIR.matcher(m.group(1)).matches()) {
         return layerDir.resolve(tail);
       }
+      // A PMTiles source's archive (e.g. a preload's bbox extract).
+      if (parts.length == 3
+          && parts[0].equals(StyleFiles.SOURCES)
+          && StyleSource.SAFE_DIR.matcher(parts[1]).matches()
+          && SAFE_PMTILES_NAME.matcher(parts[2]).matches()) {
+        return layerDir.resolve(tail);
+      }
     } catch (IllegalArgumentException e) {
       return null;
     }
@@ -624,15 +649,15 @@ public class ImportExportService {
       Path baseDir)
       throws IOException {
     Path target = styleEntryPath(layerDir, tail);
-    boolean tile = tail.startsWith(StyleFiles.SOURCES + "/");
-    if (!tile && !added.contains(layerId) && styleFiles.manifest(layerId).isPresent()) {
+    boolean sourceFile = tail.startsWith(StyleFiles.SOURCES + "/");
+    if (!sourceFile && !added.contains(layerId) && styleFiles.manifest(layerId).isPresent()) {
       return -1;
     }
     Files.createDirectories(target.getParent());
     long previous = TileInventoryStore.sizeOrMissing(target);
     long bytes = copyEntry(zis, target, baseDir, budget);
     if (tail.equals(StyleFiles.MANIFEST_JSON)) styleFiles.invalidate(layerId);
-    return tile ? bytes - Math.max(previous, 0) : bytes;
+    return sourceFile ? bytes - Math.max(previous, 0) : bytes;
   }
 
   private static void accumulate(

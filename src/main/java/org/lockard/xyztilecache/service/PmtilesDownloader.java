@@ -24,6 +24,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.slf4j.Logger;
@@ -195,7 +196,8 @@ public class PmtilesDownloader {
     // count. A zero-exit extract that produced no file leaves nothing to count.
     long archiveSize = TileInventoryStore.sizeOrMissing(outputPath);
     if (archiveSize >= 0) {
-      inventory.recordWrite(layerId, 0, archiveSize - Math.max(previousSize, 0));
+      inventory.recordWrite(
+          StyleSource.ownerId(layerId), 0, archiveSize - Math.max(previousSize, 0));
     } else {
       discardArchive(layerId, previousSize);
     }
@@ -206,7 +208,7 @@ public class PmtilesDownloader {
   /** Removes a deleted archive's bytes from the layer total, if it had been counted. */
   private void discardArchive(String layerId, long previousSize) {
     if (previousSize > 0) {
-      inventory.recordWrite(layerId, 0, -previousSize);
+      inventory.recordWrite(StyleSource.ownerId(layerId), 0, -previousSize);
     }
   }
 

@@ -17,6 +17,7 @@ import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.service.LayerAccessService;
+import org.lockard.xyztilecache.service.PmtilesManager;
 import org.lockard.xyztilecache.service.StyleFiles;
 import org.lockard.xyztilecache.service.StyleLayerService;
 import org.lockard.xyztilecache.service.StyleRewriter;
@@ -61,6 +62,7 @@ class StyleLayerController {
   private final StyleFiles files;
   private final StyleLayerService service;
   private final RasterTileHandler rasterTileHandler;
+  private final PmtilesManager pmtilesManager;
   private final XyzConfiguration configuration;
   private final ObjectMapper mapper;
 
@@ -70,8 +72,10 @@ class StyleLayerController {
       StyleFiles files,
       StyleLayerService service,
       RasterTileHandler rasterTileHandler,
+      PmtilesManager pmtilesManager,
       XyzConfiguration configuration,
       ObjectMapper mapper) {
+    this.pmtilesManager = pmtilesManager;
     this.layerStore = layerStore;
     this.accessService = accessService;
     this.files = files;
@@ -161,13 +165,20 @@ class StyleLayerController {
     if (r.error() != null) return r.error();
     Optional<StyleSource> src = r.manifest().sourceByDir(source);
     if (src.isEmpty()) return ResponseEntity.notFound().build();
-    var tileLayer = src.get().toTileLayer(r.layer());
-    if (z > tileLayer.maxZoom() || z < tileLayer.effectiveMinZoom()) {
+    StyleSource styleSource = src.get();
+    var tileLayer = styleSource.toTileLayer(r.layer());
+    Integer minZoom = styleSource.sourceInfo() != null ? styleSource.sourceInfo().minZoom() : null;
+    if (z > styleSource.maxZoom() || (minZoom != null && z < minZoom)) {
       return ResponseEntity.notFound().build();
     }
     Optional<TileResult> result;
     try {
-      result = rasterTileHandler.getTile(tileLayer, z, x, y);
+      // PMTiles sources: local archives in the source's directory, cached tiles, then the remote
+      // archive (PmtilesManager). XYZ sources: the XYZ tile cache.
+      result =
+          styleSource.isPmtiles()
+              ? pmtilesManager.getTile(tileLayer.effectiveId(), z, x, y)
+              : rasterTileHandler.getTile(tileLayer, z, x, y);
     } catch (UpstreamUnavailableException e) {
       return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
     } catch (TileNotFoundException e) {

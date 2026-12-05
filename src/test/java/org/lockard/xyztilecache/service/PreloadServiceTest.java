@@ -40,6 +40,7 @@ class PreloadServiceTest {
   private LayerStore layerStore;
   private PreloadStore preloadStore;
   private PmtilesDownloader pmtilesDownloader;
+  private StyleFiles styleFiles;
   private PreloadService service;
 
   @BeforeEach
@@ -47,6 +48,7 @@ class PreloadServiceTest {
     layerStore = mock(LayerStore.class);
     preloadStore = mock(PreloadStore.class);
     pmtilesDownloader = mock(PmtilesDownloader.class);
+    styleFiles = mock(StyleFiles.class);
     // Default: the download finishes immediately and successfully. Tests that care about the
     // vector half's timing or outcome override this with their own future.
     when(pmtilesDownloader.startDownload(any(), any(), anyBoolean()))
@@ -59,7 +61,7 @@ class PreloadServiceTest {
             pmtilesDownloader,
             new SimpleMeterRegistry(),
             new XyzConfiguration(),
-            mock(org.lockard.xyztilecache.service.StyleFiles.class));
+            styleFiles);
     service.registerMetrics();
   }
 
@@ -89,6 +91,46 @@ class PreloadServiceTest {
     l.setSourceType(Layer.SourceType.PMTILES);
     l.setUrlTemplate(url);
     return l.toLayer();
+  }
+
+  // ── STYLE layers ───────────────────────────────────────────────────────────
+
+  @Test
+  void submit_styleLayer_extractsItsPmtilesSourceIntoTheSourceDirectory() throws Exception {
+    var style =
+        new org.lockard.xyztilecache.model.StyleLayer(
+            "s", "S", "https://x/style.json", null, 0, 0, null, 0, 0, 0, null, null);
+    var manifest =
+        new org.lockard.xyztilecache.model.StyleManifest(
+            Map.of(
+                "pm",
+                new org.lockard.xyztilecache.model.StyleSource(
+                    "pm", "https://x/a.pmtiles", null, 14, null, "pmtiles"),
+                "x",
+                new org.lockard.xyztilecache.model.StyleSource(
+                    "x", "https://x/{z}/{x}/{y}.png", null, 10, null)),
+            Map.of(),
+            null,
+            List.of(),
+            Map.of(),
+            false,
+            List.of(),
+            null);
+    when(layerStore.getLayers()).thenReturn(Map.of("s", style));
+    when(styleFiles.manifest("s")).thenReturn(java.util.Optional.of(manifest));
+
+    Preload p = service.submit("t", bbox(), 5, Set.of("s"), null, null);
+
+    assertThat(p.getLayers()).containsExactly("s");
+    verify(pmtilesDownloader)
+        .startDownload(
+            any(),
+            org.mockito.ArgumentMatchers.argThat(
+                l ->
+                    l.effectiveId().equals("s/sources/pm")
+                        && l.sourceType() == Layer.SourceType.PMTILES
+                        && l.urlTemplate().equals("https://x/a.pmtiles")),
+            eq(false));
   }
 
   // ── vector layer validation ────────────────────────────────────────────────

@@ -29,6 +29,7 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
@@ -118,12 +119,20 @@ public class PreloadService {
       return null;
     }
 
-    Layer pmtilesLayer =
+    // One PMTiles extract per preload: a PMTILES layer, or else a STYLE layer's PMTiles source
+    // (extracted into {layerId}/sources/{dir}/ like a PMTILES layer's archives).
+    List<Layer> pmtilesCandidates =
         validLayers.stream()
             .map(layerStore.getLayers()::get)
-            .filter(l -> l.sourceType() == Layer.SourceType.PMTILES)
-            .findFirst()
-            .orElse(null);
+            .flatMap(l -> pmtilesTargets(l).stream())
+            .toList();
+    Layer pmtilesLayer = pmtilesCandidates.isEmpty() ? null : pmtilesCandidates.get(0);
+    if (pmtilesCandidates.size() > 1) {
+      LOGGER.warn(
+          "Preload covers {} PMTiles sources; only '{}' is extracted (one extract per preload).",
+          pmtilesCandidates.size(),
+          pmtilesLayer.effectiveId());
+    }
 
     Set<String> rasterLayers =
         validLayers.stream()
@@ -288,7 +297,27 @@ public class PreloadService {
         .map(
             m ->
                 m.sources().values().stream()
-                    .<Layer>map(source -> source.toTileLayer(style))
+                    .filter(source -> !source.isPmtiles())
+                    .map(source -> source.toTileLayer(style))
+                    .toList())
+        .orElse(List.of());
+  }
+
+  /** PMTiles archives a preload of {@code layer} extracts from: itself, or a STYLE's sources. */
+  private List<Layer> pmtilesTargets(Layer layer) {
+    if (layer.sourceType() == Layer.SourceType.PMTILES) {
+      return List.of(layer);
+    }
+    if (!(layer instanceof StyleLayer style)) {
+      return List.of();
+    }
+    return styleFiles
+        .manifest(style.effectiveId())
+        .map(
+            m ->
+                m.sources().values().stream()
+                    .filter(StyleSource::isPmtiles)
+                    .map(source -> source.toTileLayer(style))
                     .toList())
         .orElse(List.of());
   }

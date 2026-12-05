@@ -167,7 +167,6 @@ class StyleLayerEdgeCaseTests {
                                "tiles": ["%1$s/tms/{z}/{x}/{y}"]},
                        "quad": {"type": "raster", "tiles": ["%1$s/q/{quadkey}.png"]},
                        "keyed": {"type": "raster", "tiles": ["%1$s/k/{z}/{x}/{y}.png?key=abc"]},
-                       "pm": {"type": "vector", "url": "pmtiles://%1$s/a.pmtiles"},
                        "pts": {"type": "geojson", "data": "data/points.geojson"},
                        "inline": {"type": "geojson", "data": {"type": "FeatureCollection", "features": []}},
                        "img": {"type": "image", "url": "%1$s/img.webp", "coordinates": [[0,1],[1,1],[1,0],[0,0]]},
@@ -209,7 +208,6 @@ class StyleLayerEdgeCaseTests {
     assertThat(m.warnings())
         .anyMatch(w -> w.contains("'quad'"))
         .anyMatch(w -> w.contains("API key"))
-        .anyMatch(w -> w.contains("PMTiles"))
         .anyMatch(w -> w.contains("'vid'"))
         .anyMatch(w -> w.contains("'geo404'"));
 
@@ -223,7 +221,6 @@ class StyleLayerEdgeCaseTests {
         .andExpect(jsonPath("$.sources.vid").doesNotExist())
         .andExpect(jsonPath("$.layers[*].id", not(hasItem("b"))))
         .andExpect(jsonPath("$.sources.tms.scheme").doesNotExist())
-        .andExpect(jsonPath("$.sources.pm.url").value("pmtiles://" + base + "/a.pmtiles"))
         .andExpect(
             jsonPath("$.sources.pts.data").value("http://localhost/layers/gen/data/pts.geojson"))
         .andExpect(jsonPath("$.sources.img.url").value("http://localhost/layers/gen/data/img.webp"))
