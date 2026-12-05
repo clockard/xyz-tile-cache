@@ -116,6 +116,10 @@ public class TileInventoryScanner {
     String layerId = layerDir.getFileName().toString();
     TileInventoryStore.ScanHandle handle = inventory.beginScan(layerId);
     Totals totals = new Totals();
+    // A STYLE layer's directory also holds its style, glyphs and sprites: those count toward its
+    // bytes, but only the cached source tiles under sources/ are tiles.
+    Path styleSources =
+        Files.exists(layerDir.resolve("style-manifest.json")) ? layerDir.resolve("sources") : null;
     try {
       Files.walkFileTree(
           layerDir,
@@ -126,7 +130,8 @@ public class TileInventoryScanner {
                 // Size comes from the attributes the walk already read, so each file is stat'ed
                 // once rather than once to list and again to measure.
                 totals.bytes += attrs.size();
-                if (!file.getFileName().toString().endsWith(".pmtiles")) {
+                if (!file.getFileName().toString().endsWith(".pmtiles")
+                    && (styleSources == null || file.startsWith(styleSources))) {
                   // A pmtiles archive holds many tiles in one file: it counts toward bytes only,
                   // matching how the write paths report it.
                   totals.tiles++;

@@ -81,6 +81,11 @@ public class SecurityConfig {
                     .anyRequest()
                     .hasRole(configuration.getAdminRole().toUpperCase()));
 
+    // The renderer sidecar's read-only token (query parameter; see RenderTokenAuthFilter).
+    http.addFilterBefore(
+        new RenderTokenAuthFilter(configuration.getRender().getServiceToken()),
+        UsernamePasswordAuthenticationFilter.class);
+
     if (configuration.getAuth().getMode() == XyzConfiguration.Auth.Mode.TOKEN) {
       String adminToken = configuration.getAuth().getAdminToken();
       if (adminToken == null || adminToken.isBlank()) {

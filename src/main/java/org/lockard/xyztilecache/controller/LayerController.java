@@ -5,7 +5,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.NoSuchElementException;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.service.LayerAccessService;
+import org.lockard.xyztilecache.service.StyleLayerService;
 import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
@@ -33,10 +36,15 @@ class LayerController {
 
   private final LayerStore layerStore;
   private final LayerAccessService layerAccessService;
+  private final StyleLayerService styleLayerService;
 
-  LayerController(LayerStore layerStore, LayerAccessService layerAccessService) {
+  LayerController(
+      LayerStore layerStore,
+      LayerAccessService layerAccessService,
+      StyleLayerService styleLayerService) {
     this.layerStore = layerStore;
     this.layerAccessService = layerAccessService;
+    this.styleLayerService = styleLayerService;
   }
 
   @GetMapping
@@ -53,11 +61,18 @@ class LayerController {
   @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<?> add(@RequestBody Layer layer) {
     try {
-      layerStore.addLayer(layer);
+      if (layer instanceof StyleLayer style) {
+        // Imports the style first; the layer is only created when that succeeds.
+        styleLayerService.create(style);
+      } else {
+        layerStore.addLayer(layer);
+      }
     } catch (LayerAlreadyExistsException e) {
       return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException | IllegalStateException e) {
       return ResponseEntity.badRequest().body(e.getMessage());
+    } catch (HttpFetcher.FetchException e) {
+      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(e.getMessage());
     } catch (IOException e) {
       LOGGER.error("Failed to persist layer '{}'.", layer.effectiveId(), e);
       return ResponseEntity.internalServerError().body("Failed to persist layer.");
@@ -69,11 +84,17 @@ class LayerController {
   @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<?> update(@PathVariable("id") String id, @RequestBody Layer layer) {
     try {
-      layerStore.updateLayer(id, layer);
-    } catch (IllegalArgumentException e) {
+      if (layer instanceof StyleLayer style) {
+        styleLayerService.update(id, style);
+      } else {
+        layerStore.updateLayer(id, layer);
+      }
+    } catch (IllegalArgumentException | IllegalStateException e) {
       return ResponseEntity.badRequest().body(e.getMessage());
     } catch (NoSuchElementException e) {
       return ResponseEntity.notFound().build();
+    } catch (HttpFetcher.FetchException e) {
+      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(e.getMessage());
     } catch (IOException e) {
       LOGGER.error("Failed to persist update for layer '{}'.", id, e);
       return ResponseEntity.internalServerError().body("Failed to persist layer.");

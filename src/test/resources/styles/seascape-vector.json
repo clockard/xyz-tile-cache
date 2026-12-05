@@ -1,0 +1,46 @@
+{
+    "tilejson": "3.0.0",
+    "schema": 1,
+    "name": "Open Waters Bathymetry",
+    "tiles": [
+        "https://tiles.openwaters.io/seascape/{z}/{x}/{y}.pbf"
+    ],
+    "minzoom": 4,
+    "maxzoom": 15,
+    "bounds": [
+        -180,
+        -85.026933,
+        180,
+        85.051129
+    ],
+    "vector_layers": [
+        {
+            "id": "contours",
+            "fields": {
+                "depth_m": "Number",
+                "depth_abs_m": "Number",
+                "sys": "String",
+                "depth_ft": "Number",
+                "depth_fm": "Number"
+            }
+        },
+        {
+            "id": "soundings",
+            "fields": {
+                "depth_m": "Number",
+                "depth_ft": "Number",
+                "depth_fm": "Number"
+            }
+        },
+        {
+            "id": "depare",
+            "fields": {
+                "drval1": "Number",
+                "drval2": "Number",
+                "sys": "String",
+                "rank": "Number"
+            }
+        }
+    ],
+    "attribution": "<a href=\"https://openwaters.io/charts/seascape#license\">\u00a9 Open Waters</a> "
+}

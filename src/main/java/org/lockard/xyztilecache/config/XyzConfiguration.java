@@ -223,8 +223,8 @@ public class XyzConfiguration {
   }
 
   /**
-   * Renderer sidecar (chiitiler) settings. RENDERED layers are drawn on demand by the sidecar from
-   * a MapLibre style whose sources point back at this cache; the rendered images are never stored.
+   * Renderer sidecar (chiitiler) settings. STYLE layers are drawn on demand by the sidecar from a
+   * MapLibre style whose sources point back at this cache; the rendered images are never stored.
    */
   public static class Render {
     /** Base URL of the renderer, e.g. {@code http://renderer:3000}. Blank disables rendering. */
@@ -312,13 +312,19 @@ public class XyzConfiguration {
     }
   }
 
-  /** MapLibre style import settings. */
+  /** Settings for STYLE (MapLibre style) layers. */
   public static class Styles {
     /** Sources whose tile URLs point at these hosts are dropped on import. */
     private List<String> excludedSourceHosts = new ArrayList<>(List.of("tile.openstreetmap.org"));
 
     /** Download every glyph range of the style's fonts at import (else fetched on first use). */
     private boolean prefetchGlyphs = true;
+
+    /**
+     * Import STYLE layers that have no stored style yet (e.g. defined in application.yml) after
+     * startup. Skipped in offline mode.
+     */
+    private boolean importOnStartup = true;
 
     public List<String> getExcludedSourceHosts() {
       return excludedSourceHosts;
@@ -334,6 +340,14 @@ public class XyzConfiguration {
 
     public void setPrefetchGlyphs(boolean prefetchGlyphs) {
       this.prefetchGlyphs = prefetchGlyphs;
+    }
+
+    public boolean isImportOnStartup() {
+      return importOnStartup;
+    }
+
+    public void setImportOnStartup(boolean importOnStartup) {
+      this.importOnStartup = importOnStartup;
     }
   }
 

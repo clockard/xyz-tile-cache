@@ -83,6 +83,9 @@ public record XyzLayer(
 
   @Override
   public String tileFileExtension() {
+    if (sourceInfo != null && sourceInfo.format() != null) {
+      return sourceInfo.format();
+    }
     return UrlExtensions.fromUrl(urlTemplate);
   }
 
@@ -115,6 +118,11 @@ public record XyzLayer(
       url = url.replace("{time}", timeString);
     }
     return url;
+  }
+
+  /** Tile file extension implied by a URL template ({@code png} when it says nothing). */
+  public static String extensionOf(String urlTemplate) {
+    return UrlExtensions.fromUrl(urlTemplate);
   }
 
   /**

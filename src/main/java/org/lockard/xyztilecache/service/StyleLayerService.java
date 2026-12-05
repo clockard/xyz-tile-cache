@@ -1,0 +1,718 @@
+package org.lockard.xyztilecache.service;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.StyleManifest;
+import org.lockard.xyztilecache.model.StyleSource;
+import org.lockard.xyztilecache.model.TileSourceInfo;
+import org.lockard.xyztilecache.model.XyzLayer;
+import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
+import org.lockard.xyztilecache.store.LayerStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Creates, updates and refreshes STYLE layers. An import fetches the MapLibre style and writes it,
+ * its glyphs, sprites and GeoJSON/image data, and a {@link StyleManifest} describing its tile
+ * sources into a staging directory, which then replaces the files in the layer's own directory.
+ * Tile sources are not fetched here: they are cached on demand under {@code sources/} through the
+ * normal tile pipeline (see {@code TileLayerResolver}).
+ *
+ * <p>Sources on excluded hosts, {@code video} sources and tile URLs with unsupported placeholders
+ * are dropped (with their style layers) and reported as warnings; {@code mapbox://} is rejected;
+ * {@code pmtiles://} sources stay as they are and are read by the renderer directly.
+ */
+@Service
+public class StyleLayerService {
+
+  private static final Logger LOGGER = LoggerFactory.getLogger(StyleLayerService.class);
+
+  private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}]*)}");
+  private static final Set<String> SUPPORTED_PLACEHOLDERS = Set.of("z", "x", "y");
+  private static final Pattern HOST = Pattern.compile("^[a-zA-Z][a-zA-Z0-9+.-]*://([^/:?#]+)");
+  private static final int GLYPH_FETCH_CONCURRENCY = 8;
+  private static final String DEFAULT_SPRITE = "default";
+
+  private final XyzConfiguration configuration;
+  private final LayerStore layerStore;
+  private final StyleFiles files;
+  private final HttpFetcher http;
+  private final ObjectMapper mapper;
+
+  public StyleLayerService(
+      XyzConfiguration configuration,
+      LayerStore layerStore,
+      StyleFiles files,
+      HttpFetcher http,
+      ObjectMapper mapper) {
+    this.configuration = configuration;
+    this.layerStore = layerStore;
+    this.files = files;
+    this.http = http;
+    this.mapper = mapper;
+  }
+
+  /** A tile source to record in the manifest; {@link #PASSTHROUGH} leaves it in the style. */
+  private record PlannedSource(
+      String sourceName, String template, String attribution, int maxZoom, TileSourceInfo info) {
+    static final PlannedSource PASSTHROUGH = new PlannedSource(null, null, null, 0, null);
+  }
+
+  // ── Layer lifecycle ───────────────────────────────────────────────────────
+
+  /**
+   * Imports the style, then registers the layer. Nothing is registered or left on disk when the
+   * import fails.
+   */
+  public StyleLayer create(StyleLayer layer) throws IOException {
+    String id = layer.effectiveId();
+    if (layerStore.getLayer(id).isPresent()) {
+      throw new LayerAlreadyExistsException("Layer '" + id + "' already exists.");
+    }
+    Path staging = stage(layer);
+    try {
+      layerStore.addLayer(layer);
+      install(id, staging);
+    } finally {
+      StyleFiles.deleteRecursively(staging);
+    }
+    return layer;
+  }
+
+  /**
+   * Updates a STYLE layer. A changed style URL re-imports the style and discards everything cached
+   * for the old one; other changes (name, format, ACL, ...) keep all files.
+   */
+  public StyleLayer update(String id, StyleLayer layer) throws IOException {
+    Layer existing =
+        layerStore
+            .getLayer(id)
+            .orElseThrow(() -> new NoSuchElementException("Layer '" + id + "' not found."));
+    StyleLayer updated = layer.withId(id);
+    if (existing.urlTemplate() != null && existing.urlTemplate().equals(updated.urlTemplate())) {
+      layerStore.updateLayer(id, updated);
+      return updated;
+    }
+    Path staging = stage(updated);
+    try {
+      // A changed source wipes the layer's directory (TileWriter), then the new style moves in.
+      layerStore.updateLayer(id, updated);
+      install(id, staging);
+    } finally {
+      StyleFiles.deleteRecursively(staging);
+    }
+    return updated;
+  }
+
+  /**
+   * Re-imports a STYLE layer's style from its URL. Cached tiles of sources whose URL did not change
+   * are kept; the rest of the style's files are replaced.
+   */
+  public StyleManifest refresh(String id) throws IOException {
+    if (!(layerStore.getLayer(id).orElse(null) instanceof StyleLayer layer)) {
+      throw new NoSuchElementException("Style layer '" + id + "' not found.");
+    }
+    Path staging = stage(layer);
+    try {
+      Path layerDir = files.layerDir(id);
+      Optional<StyleManifest> old = files.manifest(id);
+      StyleManifest fresh = readStagedManifest(staging);
+      Map<String, String> oldTemplates = new HashMap<>();
+      old.ifPresent(
+          m -> m.sources().values().forEach(s -> oldTemplates.put(s.dir(), s.urlTemplate())));
+      Set<String> keep = new HashSet<>();
+      for (StyleSource s : fresh.sources().values()) {
+        if (s.urlTemplate().equals(oldTemplates.get(s.dir()))) keep.add(s.dir());
+      }
+      // Replace everything except the kept sources' tiles.
+      for (String name :
+          List.of(
+              StyleFiles.STYLE_JSON,
+              StyleFiles.MANIFEST_JSON,
+              StyleFiles.FONTS,
+              StyleFiles.SPRITE,
+              StyleFiles.DATA)) {
+        StyleFiles.deleteRecursively(layerDir.resolve(name));
+      }
+      Path sourcesDir = layerDir.resolve(StyleFiles.SOURCES);
+      if (Files.isDirectory(sourcesDir)) {
+        try (var dirs = Files.list(sourcesDir)) {
+          for (Path d : dirs.toList()) {
+            if (!keep.contains(d.getFileName().toString())) StyleFiles.deleteRecursively(d);
+          }
+        }
+      }
+      StyleFiles.moveContents(staging, layerDir);
+      files.invalidate(id);
+      return fresh;
+    } finally {
+      StyleFiles.deleteRecursively(staging);
+    }
+  }
+
+  /** Imports every STYLE layer without a stored style (e.g. new YAML layers) after startup. */
+  @EventListener(ApplicationReadyEvent.class)
+  void importMissingOnStartup() {
+    if (!configuration.getStyles().isImportOnStartup() || configuration.isOffline()) return;
+    List<StyleLayer> missing =
+        layerStore.getLayers().values().stream()
+            .filter(l -> l instanceof StyleLayer)
+            .map(l -> (StyleLayer) l)
+            .filter(l -> files.manifest(l.effectiveId()).isEmpty())
+            .toList();
+    if (missing.isEmpty()) return;
+    Thread.ofVirtual()
+        .name("style-startup-import")
+        .start(() -> missing.forEach(this::importExisting));
+  }
+
+  private void importExisting(StyleLayer layer) {
+    String id = layer.effectiveId();
+    try {
+      Path staging = stage(layer);
+      try {
+        install(id, staging);
+      } finally {
+        StyleFiles.deleteRecursively(staging);
+      }
+    } catch (Exception e) {
+      LOGGER.error("Failed to import style for layer '{}': {}", id, e.getMessage());
+    }
+  }
+
+  /** Moves a staged import into the layer's directory, replacing same-named entries. */
+  private void install(String id, Path staging) throws IOException {
+    StyleFiles.moveContents(staging, files.layerDir(id));
+    files.invalidate(id);
+  }
+
+  private StyleManifest readStagedManifest(Path staging) throws IOException {
+    try {
+      return mapper.readValue(
+          staging.resolve(StyleFiles.MANIFEST_JSON).toFile(), StyleManifest.class);
+    } catch (JacksonException e) {
+      throw new IOException(e.getMessage(), e);
+    }
+  }
+
+  /**
+   * Glyph PBF for a style layer, from disk or (online) fetched and stored on first use. A range the
+   * upstream does not have is stored and served as an empty PBF, which renderers treat as "no
+   * glyphs in this range" instead of failing the whole render.
+   */
+  public byte[] glyphs(String layerId, StyleManifest manifest, String fontstack, String range)
+      throws IOException {
+    Path file = files.font(layerId, fontstack, range);
+    if (Files.exists(file)) {
+      return Files.readAllBytes(file);
+    }
+    if (configuration.isOffline() || manifest.glyphsUrl() == null) {
+      return new byte[0];
+    }
+    HttpFetcher.Response r = http.get(glyphUrl(manifest.glyphsUrl(), fontstack, range));
+    if (r.ok()) {
+      StyleFiles.write(file, r.body());
+      return r.body();
+    }
+    if (r.status() == 404) {
+      StyleFiles.write(file, new byte[0]);
+      return new byte[0];
+    }
+    throw new HttpFetcher.FetchException(
+        "Upstream returned HTTP " + r.status() + " for glyphs " + fontstack + " " + range,
+        r.status(),
+        null);
+  }
+
+  // ── Import ────────────────────────────────────────────────────────────────
+
+  /** Imports into a new staging directory under the base tile directory and returns it. */
+  private Path stage(StyleLayer layer) throws IOException {
+    Path base = Paths.get(configuration.getBaseTileDirectory());
+    Files.createDirectories(base);
+    Path staging = Files.createTempDirectory(base, ".style-import-");
+    try {
+      importInto(layer, staging);
+      return staging;
+    } catch (IOException | RuntimeException e) {
+      StyleFiles.deleteRecursively(staging);
+      throw e;
+    }
+  }
+
+  /** Fetches the style and writes it, its assets and its manifest into {@code root}. */
+  StyleManifest importInto(StyleLayer layer, Path root) throws IOException {
+    if (configuration.isOffline()) {
+      throw new IllegalStateException("Styles cannot be imported in offline mode.");
+    }
+    String styleUrl = layer.urlTemplate();
+    if (styleUrl == null || styleUrl.isBlank()) {
+      throw new IllegalArgumentException("Style URL (urlTemplate) must not be blank.");
+    }
+    if (styleUrl.startsWith("mapbox://")) {
+      throw new IllegalArgumentException("mapbox:// styles are not supported.");
+    }
+    if (!styleUrl.matches("(?i)^https?://.+")) {
+      throw new IllegalArgumentException("Style URL must be an http(s) URL.");
+    }
+
+    ObjectNode style = readObject(http.getOk(styleUrl), styleUrl);
+    if (style.path("version").asInt(0) != 8) {
+      throw new IllegalArgumentException("Not a MapLibre style (version 8 expected): " + styleUrl);
+    }
+    List<String> warnings = new ArrayList<>();
+
+    // ── Sources ────────────────────────────────────────────────────────────
+    Map<String, StyleSource> tileSources = new LinkedHashMap<>();
+    Set<String> usedDirs = new HashSet<>();
+    Map<String, byte[]> dataFiles = new LinkedHashMap<>();
+    Map<String, String> sourceData = new LinkedHashMap<>();
+    Set<String> dropped = new HashSet<>();
+    JsonNode sources = style.path("sources");
+    if (sources instanceof ObjectNode sourcesObj) {
+      for (String name : new ArrayList<>(sourcesObj.propertyNames())) {
+        if (!(sourcesObj.get(name) instanceof ObjectNode src)) {
+          dropped.add(name);
+          continue;
+        }
+        String type = src.path("type").asString("");
+        switch (type) {
+          case "vector", "raster", "raster-dem" -> {
+            Optional<PlannedSource> planned = planTileSource(name, src, styleUrl, warnings);
+            if (planned.isEmpty()) {
+              dropped.add(name);
+            } else if (planned.get() != PlannedSource.PASSTHROUGH) {
+              PlannedSource p = planned.get();
+              String dir = uniqueDir(name, usedDirs);
+              tileSources.put(
+                  name, new StyleSource(dir, p.template(), p.attribution(), p.maxZoom(), p.info()));
+            }
+          }
+          case "geojson" -> {
+            JsonNode data = src.path("data");
+            if (data.isString()) {
+              String file = fileName(name, "geojson");
+              if (fetchData(resolve(styleUrl, data.asString()), file, dataFiles, name, warnings)) {
+                sourceData.put(name, file);
+              } else {
+                dropped.add(name);
+              }
+            }
+          }
+          case "image" -> {
+            String url = src.path("url").asString(null);
+            String file = url == null ? null : fileName(name, imageExtension(url));
+            if (file != null
+                && fetchData(resolve(styleUrl, url), file, dataFiles, name, warnings)) {
+              sourceData.put(name, file);
+            } else {
+              dropped.add(name);
+            }
+          }
+          default -> {
+            warnings.add("Dropped source '" + name + "': type '" + type + "' is not supported.");
+            dropped.add(name);
+          }
+        }
+      }
+      dropSources(style, sourcesObj, dropped);
+    }
+
+    // ── Glyphs ─────────────────────────────────────────────────────────────
+    String glyphsUrl = style.path("glyphs").asString(null);
+    if (glyphsUrl != null) glyphsUrl = resolve(styleUrl, glyphsUrl);
+    List<String> fontstacks = new ArrayList<>();
+    for (String stack : StyleRewriter.fontstacks(style)) {
+      if (StyleFiles.isSafeFontstack(stack)) {
+        fontstacks.add(stack);
+      } else {
+        warnings.add("Skipped font stack with unsupported characters: " + stack);
+      }
+    }
+
+    // ── Sprites ────────────────────────────────────────────────────────────
+    Map<String, String> sprites = new LinkedHashMap<>();
+    JsonNode sprite = style.path("sprite");
+    boolean spriteArray = sprite.isArray();
+    if (sprite.isString()) {
+      sprites.put(DEFAULT_SPRITE, resolve(styleUrl, sprite.asString()));
+    } else if (spriteArray) {
+      for (JsonNode entry : sprite) {
+        String sid = entry.path("id").asString(null);
+        String surl = entry.path("url").asString(null);
+        if (!StyleFiles.isSafeSpriteId(sid) || surl == null) {
+          throw new IllegalArgumentException("Unsupported sprite id: " + sid);
+        }
+        sprites.put(sid, resolve(styleUrl, surl));
+      }
+    }
+
+    // ── Write ──────────────────────────────────────────────────────────────
+    for (var e : dataFiles.entrySet()) {
+      StyleFiles.write(StyleFiles.dataIn(root, e.getKey()), e.getValue());
+    }
+    for (var e : sprites.entrySet()) {
+      downloadSprite(root, e.getKey(), e.getValue(), warnings);
+    }
+    if (glyphsUrl != null && configuration.getStyles().isPrefetchGlyphs()) {
+      for (String stack : fontstacks) {
+        downloadGlyphs(root, glyphsUrl, stack, warnings);
+      }
+    }
+    try {
+      StyleFiles.write(
+          root.resolve(StyleFiles.STYLE_JSON),
+          mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(style));
+    } catch (JacksonException e) {
+      throw new IOException(e.getMessage(), e);
+    }
+    StyleManifest manifest =
+        new StyleManifest(
+            tileSources,
+            sourceData,
+            glyphsUrl,
+            fontstacks,
+            sprites,
+            spriteArray,
+            warnings,
+            Instant.now().toString());
+    files.writeManifest(root, manifest);
+
+    String id = layer.effectiveId();
+    warnings.forEach(w -> LOGGER.warn("Style layer '{}': {}", id, w));
+    LOGGER.info(
+        "Imported style for layer '{}' from {}: {} tile source(s), {} font stack(s), {} sprite(s).",
+        id,
+        styleUrl,
+        tileSources.size(),
+        fontstacks.size(),
+        sprites.size());
+    return manifest;
+  }
+
+  private static String truncate(String s, int max) {
+    return s.length() <= max ? s : s.substring(0, max);
+  }
+
+  /** Path-safe, unique directory name for a source under {@code sources/}. */
+  static String uniqueDir(String sourceName, Set<String> used) {
+    String base = sourceName.replaceAll("[^A-Za-z0-9._-]", "-");
+    if (base.isEmpty() || !Character.isLetterOrDigit(base.charAt(0))) base = "s" + base;
+    base = truncate(base, 60);
+    String dir = base;
+    for (int i = 2; !used.add(dir); i++) dir = base + "-" + i;
+    return dir;
+  }
+
+  private void downloadSprite(Path root, String spriteId, String baseUrl, List<String> warnings)
+      throws IOException {
+    for (String ratio : List.of("", "@2x")) {
+      for (String ext : List.of("json", "png")) {
+        HttpFetcher.Response r = http.get(spriteUrl(baseUrl, ratio + "." + ext));
+        if (r.ok()) {
+          StyleFiles.write(StyleFiles.spriteIn(root, spriteId, ratio, ext), r.body());
+        } else if (ratio.isEmpty()) {
+          warnings.add(
+              "Sprite '" + spriteId + "' " + ext + " unavailable (HTTP " + r.status() + ").");
+        }
+      }
+    }
+  }
+
+  private void downloadGlyphs(Path root, String glyphsUrl, String stack, List<String> warnings)
+      throws IOException {
+    Semaphore permits = new Semaphore(GLYPH_FETCH_CONCURRENCY);
+    AtomicInteger failures = new AtomicInteger();
+    List<Future<?>> futures = new ArrayList<>();
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (int start = 0; start < 65536; start += 256) {
+        String range = start + "-" + (start + 255);
+        futures.add(
+            executor.submit(
+                () -> {
+                  permits.acquire();
+                  try {
+                    HttpFetcher.Response r = http.get(glyphUrl(glyphsUrl, stack, range));
+                    Path file = StyleFiles.fontIn(root, stack, range);
+                    if (r.ok()) {
+                      StyleFiles.write(file, r.body());
+                    } else if (r.status() == 404) {
+                      StyleFiles.write(file, new byte[0]);
+                    } else {
+                      failures.incrementAndGet();
+                    }
+                  } catch (HttpFetcher.FetchException e) {
+                    failures.incrementAndGet();
+                  } finally {
+                    permits.release();
+                  }
+                  return null;
+                }));
+      }
+      for (Future<?> f : futures) {
+        f.get();
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException("Interrupted downloading glyphs for " + stack, e);
+    } catch (ExecutionException e) {
+      throw new IOException("Failed to store glyphs for " + stack, e.getCause());
+    }
+    if (failures.get() > 0) {
+      warnings.add(
+          failures.get()
+              + " glyph range(s) of '"
+              + stack
+              + "' could not be fetched; they are retried on first use.");
+    }
+  }
+
+  private Optional<PlannedSource> planTileSource(
+      String name, ObjectNode src, String styleUrl, List<String> warnings) throws IOException {
+    boolean vectorSource = "vector".equals(src.path("type").asString(""));
+    String url = src.path("url").asString(null);
+    JsonNode tileJson = null;
+    String template;
+    if (url != null) {
+      if (url.startsWith("mapbox://")) {
+        throw new IllegalArgumentException(
+            "Source '" + name + "' uses mapbox://, which is not supported.");
+      }
+      if (url.startsWith("pmtiles://")) {
+        // Left in the style as-is: the renderer reads the archive directly (not cached).
+        warnings.add(
+            "Source '"
+                + name
+                + "' is a PMTiles archive; it is rendered from its URL and not cached, so it"
+                + " needs network access.");
+        return Optional.of(PlannedSource.PASSTHROUGH);
+      } else {
+        String tileJsonUrl = resolve(styleUrl, url);
+        if (isExcluded(tileJsonUrl)) {
+          warnings.add("Dropped source '" + name + "': host is excluded (" + tileJsonUrl + ").");
+          return Optional.empty();
+        }
+        tileJson = readObject(http.getOk(tileJsonUrl), tileJsonUrl);
+        JsonNode tiles = tileJson.path("tiles");
+        if (!tiles.isArray() || tiles.isEmpty()) {
+          warnings.add("Dropped source '" + name + "': TileJSON has no tiles.");
+          return Optional.empty();
+        }
+        template = resolve(tileJsonUrl, tiles.get(0).asString());
+      }
+    } else {
+      JsonNode tiles = src.path("tiles");
+      if (!tiles.isArray() || tiles.isEmpty()) {
+        warnings.add("Dropped source '" + name + "': no url or tiles.");
+        return Optional.empty();
+      }
+      template = resolve(styleUrl, tiles.get(0).asString());
+    }
+
+    if (isExcluded(template)) {
+      warnings.add("Dropped source '" + name + "': host is excluded (" + template + ").");
+      return Optional.empty();
+    }
+    {
+      Set<String> unsupported = new HashSet<>();
+      Matcher m = PLACEHOLDER.matcher(template);
+      while (m.find()) {
+        if (!SUPPORTED_PLACEHOLDERS.contains(m.group(1))) unsupported.add(m.group(1));
+      }
+      if (!unsupported.isEmpty() || !hasXyz(template)) {
+        warnings.add(
+            "Dropped source '"
+                + name
+                + "': tile URL placeholders "
+                + (unsupported.isEmpty() ? "{z}/{x}/{y} missing" : unsupported + " unsupported")
+                + ".");
+        return Optional.empty();
+      }
+      if (template.contains("key=") || template.contains("access_token=")) {
+        warnings.add(
+            "Source '"
+                + name
+                + "' URL carries an API key, which is stored with the layer; check the provider's"
+                + " terms allow caching.");
+      }
+    }
+
+    // TileJSON values win over the style source's own (MapLibre does the same).
+    JsonNode meta = tileJson != null ? tileJson : src;
+    Integer minZoom = intOrNull(meta, "minzoom", src);
+    Integer maxZoom = intOrNull(meta, "maxzoom", src);
+    String attribution = textOrNull(meta, "attribution", src);
+    String scheme = textOrNull(meta, "scheme", src);
+    String encoding = textOrNull(src, "encoding", meta);
+    Integer tileSize = src.path("tileSize").isNumber() ? src.path("tileSize").asInt() : null;
+    List<Double> bounds =
+        doubles(meta.path("bounds").isArray() ? meta.path("bounds") : src.path("bounds"));
+    List<Map<String, Object>> vectorLayers =
+        tileJson != null && tileJson.path("vector_layers").isArray()
+            ? mapper.convertValue(tileJson.path("vector_layers"), new TypeReference<>() {})
+            : null;
+    TileSourceInfo info =
+        TileSourceInfo.orNull(
+            minZoom != null && minZoom > 0 ? minZoom : null,
+            tileSize,
+            encoding,
+            "tms".equalsIgnoreCase(scheme) ? "tms" : null,
+            bounds,
+            vectorLayers,
+            // Vector tiles must be stored and served as MVT even when the URL has no .pbf suffix.
+            vectorSource && !"pbf".equals(XyzLayer.extensionOf(template)) ? "pbf" : null);
+    int max = maxZoom != null && maxZoom > 0 ? maxZoom : 22;
+    return Optional.of(new PlannedSource(name, template, attribution, max, info));
+  }
+
+  private static void dropSources(ObjectNode style, ObjectNode sources, Set<String> dropped) {
+    if (dropped.isEmpty()) return;
+    dropped.forEach(sources::remove);
+    JsonNode layers = style.path("layers");
+    if (layers.isArray()) {
+      var kept = style.putArray("layers");
+      for (JsonNode layer : (Iterable<JsonNode>) layers::iterator) {
+        if (!dropped.contains(layer.path("source").asString(""))) kept.add(layer);
+      }
+    }
+  }
+
+  private boolean isExcluded(String url) {
+    Matcher m = HOST.matcher(url);
+    if (!m.find()) return false;
+    String host = m.group(1).toLowerCase(Locale.ROOT);
+    for (String excluded : configuration.getStyles().getExcludedSourceHosts()) {
+      String e = excluded.toLowerCase(Locale.ROOT).trim();
+      if (!e.isEmpty() && (host.equals(e) || host.endsWith("." + e))) return true;
+    }
+    return false;
+  }
+
+  private static boolean hasXyz(String template) {
+    return template.contains("{z}") && template.contains("{x}") && template.contains("{y}");
+  }
+
+  // ── Assets ────────────────────────────────────────────────────────────────
+
+  private boolean fetchData(
+      String url, String file, Map<String, byte[]> out, String sourceName, List<String> warnings) {
+    if (!StyleFiles.isSafeDataFile(file)) {
+      warnings.add("Dropped source '" + sourceName + "': unsupported data file name.");
+      return false;
+    }
+    try {
+      out.put(file, http.getOk(url));
+      return true;
+    } catch (HttpFetcher.FetchException e) {
+      warnings.add("Dropped source '" + sourceName + "': " + e.getMessage());
+      return false;
+    }
+  }
+
+  /** MapLibre's substitution: the stack is URL-encoded as one path segment. */
+  static String glyphUrl(String template, String fontstack, String range) {
+    String encoded = URLEncoder.encode(fontstack, StandardCharsets.UTF_8).replace("+", "%20");
+    return template.replace("{fontstack}", encoded).replace("{range}", range);
+  }
+
+  /** Inserts {@code suffix} (e.g. {@code @2x.png}) before any query string. */
+  static String spriteUrl(String base, String suffix) {
+    int q = base.indexOf('?');
+    return q < 0 ? base + suffix : base.substring(0, q) + suffix + base.substring(q);
+  }
+
+  // ── JSON / URL helpers ────────────────────────────────────────────────────
+
+  private ObjectNode readObject(byte[] body, String url) throws IOException {
+    try {
+      JsonNode node = mapper.readTree(body);
+      if (node instanceof ObjectNode obj) return obj;
+    } catch (JacksonException e) {
+      throw new IllegalArgumentException("Not valid JSON: " + url, e);
+    }
+    throw new IllegalArgumentException("Expected a JSON object: " + url);
+  }
+
+  /**
+   * Resolves {@code ref} against {@code base}. Tile templates contain braces, which {@link URI}
+   * rejects, so they are escaped for the resolution and restored afterwards.
+   */
+  static String resolve(String base, String ref) {
+    if (ref.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")) return ref;
+    String escaped = ref.replace("{", "%7B").replace("}", "%7D");
+    String resolved =
+        URI.create(base.replace("{", "%7B").replace("}", "%7D")).resolve(escaped).toString();
+    return resolved.replace("%7B", "{").replace("%7D", "}");
+  }
+
+  private static String fileName(String sourceName, String ext) {
+    String safe = sourceName.replaceAll("[^A-Za-z0-9_-]", "-");
+    if (safe.isEmpty() || !Character.isLetterOrDigit(safe.charAt(0))) safe = "s" + safe;
+    return truncate(safe, 60) + "." + ext;
+  }
+
+  private static String imageExtension(String url) {
+    String path = url.toLowerCase(Locale.ROOT).replaceAll("[?#].*$", "");
+    for (String ext : List.of("png", "jpg", "jpeg", "webp", "gif")) {
+      if (path.endsWith("." + ext)) return ext;
+    }
+    return "png";
+  }
+
+  private static Integer intOrNull(JsonNode primary, String field, JsonNode fallback) {
+    if (primary.path(field).isNumber()) return primary.path(field).asInt();
+    if (fallback.path(field).isNumber()) return fallback.path(field).asInt();
+    return null;
+  }
+
+  private static String textOrNull(JsonNode primary, String field, JsonNode fallback) {
+    if (primary.path(field).isString()) return primary.path(field).asString();
+    if (fallback.path(field).isString()) return fallback.path(field).asString();
+    return null;
+  }
+
+  private static List<Double> doubles(JsonNode arr) {
+    if (!arr.isArray() || arr.size() != 4) return null;
+    List<Double> out = new ArrayList<>();
+    for (JsonNode n : arr) {
+      if (!n.isNumber()) return null;
+      out.add(n.asDouble());
+    }
+    return Collections.unmodifiableList(out);
+  }
+}

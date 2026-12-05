@@ -7,6 +7,7 @@ import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileSourceInfo;
 import org.lockard.xyztilecache.model.WmsLayer;
 import org.lockard.xyztilecache.model.WmtsKvpLayer;
@@ -41,6 +42,13 @@ public class LayerProperties {
   private String encoding;
   private String scheme;
 
+  /** Full TileJSON metadata as written in layers.json / exported layer.json (wins over above). */
+  private TileSourceInfo sourceInfo;
+
+  // STYLE specifics (tileSize above is shared; urlTemplate is the style URL)
+  private String format;
+  private int scale = 1;
+
   // WMTS KVP specifics
   private String wmtsLayerName;
   private String wmtsTileMatrixSet = "EPSG:3857";
@@ -73,7 +81,9 @@ public class LayerProperties {
               allowedGroups,
               headers,
               timeFormat,
-              TileSourceInfo.orNull(minZoom, tileSize, encoding, scheme, null, null));
+              sourceInfo != null
+                  ? sourceInfo
+                  : TileSourceInfo.orNull(minZoom, tileSize, encoding, scheme, null, null));
       case WMTS_REST ->
           new WmtsRestLayer(
               id,
@@ -141,6 +151,20 @@ public class LayerProperties {
               id,
               name,
               urlTemplate,
+              attribution,
+              maxZoom,
+              initZoom,
+              tileExpirationMinutes,
+              allowedUsers,
+              allowedGroups);
+      case STYLE ->
+          new StyleLayer(
+              id,
+              name,
+              urlTemplate,
+              format,
+              tileSize == null ? 0 : tileSize,
+              scale,
               attribution,
               maxZoom,
               initZoom,
@@ -380,5 +404,29 @@ public class LayerProperties {
 
   public void setScheme(String scheme) {
     this.scheme = scheme;
+  }
+
+  public String getFormat() {
+    return format;
+  }
+
+  public void setFormat(String format) {
+    this.format = format;
+  }
+
+  public int getScale() {
+    return scale;
+  }
+
+  public void setScale(int scale) {
+    this.scale = scale;
+  }
+
+  public TileSourceInfo getSourceInfo() {
+    return sourceInfo;
+  }
+
+  public void setSourceInfo(TileSourceInfo sourceInfo) {
+    this.sourceInfo = sourceInfo;
   }
 }

@@ -1,0 +1,572 @@
+{
+  "version": 8,
+  "name": "Open Waters Seascape",
+  "glyphs": "https://tiles.openwaters.io/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "osm": {
+      "type": "raster",
+      "tiles": [
+        "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+      ],
+      "tileSize": 256,
+      "attribution": "&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a>"
+    },
+    "seascape-dem": {
+      "type": "raster-dem",
+      "url": "https://tiles.openwaters.io/seascape/raster.json",
+      "tileSize": 512,
+      "encoding": "terrarium"
+    },
+    "seascape-vector": {
+      "type": "vector",
+      "url": "https://tiles.openwaters.io/seascape/vector.json"
+    },
+    "seascape-coverage": {
+      "type": "vector",
+      "url": "https://tiles.openwaters.io/seascape/coverage.json"
+    }
+  },
+  "layers": [
+    {
+      "id": "osm-base",
+      "type": "raster",
+      "source": "osm"
+    },
+    {
+      "id": "depth-shading",
+      "type": "color-relief",
+      "source": "seascape-dem",
+      "paint": {
+        "color-relief-color": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "elevation"
+          ],
+          -10000,
+          "#e9f7ff",
+          -50,
+          "#e9f7ff",
+          -49.9,
+          "#c9e9fd",
+          -20,
+          "#c9e9fd",
+          -19.9,
+          "#a5d9fb",
+          -10,
+          "#a5d9fb",
+          -9.9,
+          "#7fc7f8",
+          -5,
+          "#7fc7f8",
+          -4.9,
+          "#5db5f0",
+          -2,
+          "rgb(93,181,240)",
+          -1.99,
+          "#1f86cb",
+          -0.00390625,
+          "#1f86cb",
+          0,
+          "#1f86cb",
+          0.00390625,
+          "#58af9c",
+          1,
+          "#58af9c",
+          1.99609375,
+          "#58af9c",
+          2,
+          "rgba(247,240,221,0.66)"
+        ],
+        "color-relief-opacity": 0.85,
+        "resampling": "nearest"
+      }
+    },
+    {
+      "id": "depth-areas",
+      "type": "fill",
+      "source": "seascape-vector",
+      "source-layer": "depare",
+      "filter": [
+        "!",
+        [
+          "has",
+          "sys"
+        ]
+      ],
+      "minzoom": 4,
+      "layout": {
+        "fill-sort-key": [
+          "get",
+          "rank"
+        ]
+      },
+      "paint": {
+        "fill-color": [
+          "case",
+          [
+            "!",
+            [
+              "has",
+              "drval1"
+            ]
+          ],
+          "#1f86cb",
+          [
+            "<",
+            [
+              "get",
+              "drval1"
+            ],
+            0
+          ],
+          "#58af9c",
+          [
+            "case",
+            [
+              "<",
+              [
+                "get",
+                "drval1"
+              ],
+              1.99
+            ],
+            "#1f86cb",
+            [
+              "step",
+              [
+                "get",
+                "drval1"
+              ],
+              "#3fa2e4",
+              1.99,
+              "#5db5f0",
+              4.99,
+              "#7fc7f8",
+              9.99,
+              "#a5d9fb",
+              19.99,
+              "#c9e9fd",
+              49.99,
+              "#e9f7ff"
+            ]
+          ]
+        ],
+        "fill-opacity": [
+          "case",
+          [
+            "!",
+            [
+              "has",
+              "drval1"
+            ]
+          ],
+          0.55,
+          0.85
+        ]
+      }
+    },
+    {
+      "id": "depth-hillshade",
+      "type": "hillshade",
+      "source": "seascape-dem",
+      "layout": {
+        "visibility": "visible"
+      },
+      "paint": {
+        "hillshade-exaggeration": 0.5,
+        "hillshade-shadow-color": "#9adcfe",
+        "hillshade-highlight-color": "#ffffff",
+        "hillshade-illumination-direction": 315
+      }
+    },
+    {
+      "id": "contour-lines",
+      "type": "line",
+      "source": "seascape-vector",
+      "source-layer": "contours",
+      "filter": [
+        "!=",
+        [
+          "get",
+          "sys"
+        ],
+        "ft"
+      ],
+      "minzoom": 4,
+      "layout": {
+        "line-join": "round",
+        "line-cap": "round"
+      },
+      "paint": {
+        "line-color": [
+          "step",
+          [
+            "zoom"
+          ],
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              10
+            ],
+            "#4C5B63",
+            "#768c97"
+          ],
+          6,
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              10
+            ],
+            "#4C5B63",
+            "#768c97"
+          ],
+          7,
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              10
+            ],
+            "#4C5B63",
+            "#768c97"
+          ],
+          9,
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              10
+            ],
+            "#4C5B63",
+            "#768c97"
+          ],
+          11,
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              2
+            ],
+            "#4C5B63",
+            "#768c97"
+          ]
+        ],
+        "line-width": [
+          "step",
+          [
+            "zoom"
+          ],
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              10
+            ],
+            1.5,
+            0.8
+          ],
+          6,
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              10
+            ],
+            1.5,
+            0.8
+          ],
+          7,
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              10
+            ],
+            1.5,
+            0.8
+          ],
+          9,
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              10
+            ],
+            1.5,
+            0.8
+          ],
+          11,
+          [
+            "case",
+            [
+              "==",
+              [
+                "get",
+                "depth_abs_m"
+              ],
+              2
+            ],
+            1.5,
+            0.8
+          ]
+        ]
+      }
+    },
+    {
+      "id": "contour-labels",
+      "type": "symbol",
+      "source": "seascape-vector",
+      "source-layer": "contours",
+      "filter": [
+        "!=",
+        [
+          "get",
+          "sys"
+        ],
+        "ft"
+      ],
+      "minzoom": 8,
+      "layout": {
+        "symbol-placement": "line",
+        "text-field": [
+          "to-string",
+          [
+            "get",
+            "depth_abs_m"
+          ]
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          12,
+          13,
+          16
+        ],
+        "text-font": [
+          "Noto Sans Medium"
+        ],
+        "text-letter-spacing": 0.1,
+        "text-max-angle": 30,
+        "text-padding": 50
+      },
+      "paint": {
+        "text-color": "#768c97",
+        "text-halo-color": "rgba(255,255,255,0.5)",
+        "text-halo-width": 1
+      }
+    },
+    {
+      "id": "soundings",
+      "type": "symbol",
+      "source": "seascape-vector",
+      "source-layer": "soundings",
+      "minzoom": 7,
+      "layout": {
+        "text-field": [
+          "concat",
+          [
+            "to-string",
+            [
+              "floor",
+              [
+                "get",
+                "depth_m"
+              ]
+            ]
+          ],
+          [
+            "match",
+            [
+              "round",
+              [
+                "*",
+                10,
+                [
+                  "%",
+                  [
+                    "get",
+                    "depth_m"
+                  ],
+                  1
+                ]
+              ]
+            ],
+            1,
+            "\u200a\u2081",
+            2,
+            "\u200a\u2082",
+            3,
+            "\u200a\u2083",
+            4,
+            "\u200a\u2084",
+            5,
+            "\u200a\u2085",
+            6,
+            "\u200a\u2086",
+            7,
+            "\u200a\u2087",
+            8,
+            "\u200a\u2088",
+            9,
+            "\u200a\u2089",
+            ""
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Medium Italic"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          12,
+          13,
+          16
+        ],
+        "text-padding": 8,
+        "symbol-sort-key": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "prime"
+            ],
+            1
+          ],
+          -1000000,
+          [
+            "get",
+            "depth_m"
+          ]
+        ]
+      },
+      "paint": {
+        "text-color": "#768c97",
+        "text-halo-color": "rgba(255,255,255,0.5)",
+        "text-halo-width": 1
+      }
+    },
+    {
+      "id": "source-fill",
+      "type": "fill",
+      "source": "seascape-coverage",
+      "source-layer": "coverage",
+      "layout": {
+        "visibility": "none"
+      },
+      "paint": {
+        "fill-color": "#f58231",
+        "fill-opacity": 0.12
+      }
+    },
+    {
+      "id": "source-highlight",
+      "type": "fill",
+      "source": "seascape-coverage",
+      "source-layer": "coverage",
+      "filter": [
+        "==",
+        [
+          "get",
+          "source_id"
+        ],
+        "__none__"
+      ],
+      "layout": {
+        "visibility": "none"
+      },
+      "paint": {
+        "fill-color": "#f58231",
+        "fill-opacity": 0.4
+      }
+    },
+    {
+      "id": "source-outline",
+      "type": "line",
+      "source": "seascape-coverage",
+      "source-layer": "coverage",
+      "layout": {
+        "visibility": "none"
+      },
+      "paint": {
+        "line-color": "#f58231",
+        "line-width": 1.5
+      }
+    },
+    {
+      "id": "source-labels",
+      "type": "symbol",
+      "source": "seascape-coverage",
+      "source-layer": "coverage",
+      "layout": {
+        "visibility": "none",
+        "text-field": [
+          "get",
+          "source_name"
+        ],
+        "text-size": 11,
+        "text-font": [
+          "Noto Sans Medium"
+        ]
+      },
+      "paint": {
+        "text-color": "#f58231",
+        "text-halo-color": "rgba(255,255,255,0.5)",
+        "text-halo-width": 1.2
+      }
+    }
+  ]
+}

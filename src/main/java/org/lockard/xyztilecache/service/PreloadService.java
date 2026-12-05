@@ -331,7 +331,11 @@ public class PreloadService {
       List<Layer> targets =
           layers.stream()
               .map(layerStore.getLayers()::get)
-              .filter(l -> l != null && l.sourceType() != Layer.SourceType.PMTILES)
+              .filter(
+                  l ->
+                      l != null
+                          && l.sourceType() != Layer.SourceType.PMTILES
+                          && l.sourceType() != Layer.SourceType.STYLE)
               .toList();
       if (counter != null) {
         long perLayer = ranges.stream().mapToLong(XyzUtil.TileRange::count).sum();

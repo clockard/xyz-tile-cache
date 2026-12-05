@@ -51,7 +51,7 @@ xyz:
   uiEnabled: true               # Set to false to disable the web UI (all UI paths return 404)
   adminRole: admin              # Keycloak realm role required for write operations
   render:
-    # Renderer sidecar (chiitiler, see docker-compose.yml) for RENDERED layers: MapLibre styles
+    # Renderer sidecar (chiitiler, see docker-compose.yml) for STYLE layers: MapLibre styles
     # drawn on demand from the cached raw data. Rendered images are never written to disk.
     url: ${XYZ_RENDER_URL:}                       # e.g. http://renderer:3000; blank = disabled
     internalBaseUrl: ${XYZ_RENDER_INTERNAL_BASE_URL:}  # how the renderer reaches this cache, e.g. http://xyz:8383
@@ -64,6 +64,7 @@ xyz:
     excludedSourceHosts:          # style sources on these hosts are dropped on import
       - tile.openstreetmap.org    # OSM tile policy forbids bulk caching/preloading
     prefetchGlyphs: true          # download all glyph ranges at import time
+    importOnStartup: true         # import STYLE layers with no stored style (e.g. from this file) after startup
   layers:
     # Each layer requires an "id" (used in tile URLs/API paths) and a "name" (shown in the UI).
     # For backward compatibility, if "id" is omitted the value of "name" is used as the id.

@@ -17,6 +17,8 @@ import java.util.Map;
  * @param scheme {@code xyz} (default) or {@code tms} (y axis flipped upstream)
  * @param bounds {@code [west, south, east, north]} in degrees
  * @param vectorLayers TileJSON {@code vector_layers}, passed through as-is
+ * @param format tile file extension to use when the URL template has none that says so, e.g. {@code
+ *     pbf} for a vector source at {@code https://host/{z}/{x}/{y}}
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record TileSourceInfo(
@@ -25,11 +27,22 @@ public record TileSourceInfo(
     @JsonProperty("encoding") String encoding,
     @JsonProperty("scheme") String scheme,
     @JsonProperty("bounds") List<Double> bounds,
-    @JsonProperty("vectorLayers") List<Map<String, Object>> vectorLayers) {
+    @JsonProperty("vectorLayers") List<Map<String, Object>> vectorLayers,
+    @JsonProperty("format") String format) {
 
   public TileSourceInfo {
     bounds = bounds == null ? null : List.copyOf(bounds);
     vectorLayers = vectorLayers == null ? null : List.copyOf(vectorLayers);
+  }
+
+  public TileSourceInfo(
+      Integer minZoom,
+      Integer tileSize,
+      String encoding,
+      String scheme,
+      List<Double> bounds,
+      List<Map<String, Object>> vectorLayers) {
+    this(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, null);
   }
 
   @JsonIgnore
@@ -45,14 +58,27 @@ public record TileSourceInfo(
       String scheme,
       List<Double> bounds,
       List<Map<String, Object>> vectorLayers) {
+    return orNull(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, null);
+  }
+
+  /** Null when every field is null, so layers without metadata keep their old JSON shape. */
+  public static TileSourceInfo orNull(
+      Integer minZoom,
+      Integer tileSize,
+      String encoding,
+      String scheme,
+      List<Double> bounds,
+      List<Map<String, Object>> vectorLayers,
+      String format) {
     if (minZoom == null
         && tileSize == null
         && encoding == null
         && scheme == null
         && bounds == null
-        && vectorLayers == null) {
+        && vectorLayers == null
+        && format == null) {
       return null;
     }
-    return new TileSourceInfo(minZoom, tileSize, encoding, scheme, bounds, vectorLayers);
+    return new TileSourceInfo(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, format);
   }
 }

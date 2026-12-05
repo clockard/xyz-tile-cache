@@ -22,6 +22,7 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.WmsLayer;
 import org.lockard.xyztilecache.model.WmtsKvpLayer;
@@ -30,6 +31,7 @@ import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -42,6 +44,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
 
   private final XyzConfiguration configuration;
   private final LayerStore layerStore;
+  private final TileLayerResolver resolver;
 
   private final OfflineCacheLoader offlineCacheLoader;
 
@@ -58,9 +61,25 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       final TileWriter tileWriter,
       final LayerStore layerStore,
       final MeterRegistry meterRegistry) {
+    this(
+        configuration,
+        tileWriter,
+        layerStore,
+        meterRegistry,
+        new TileLayerResolver(layerStore, null));
+  }
+
+  @Autowired
+  public OnlineCacheLoader(
+      final XyzConfiguration configuration,
+      final TileWriter tileWriter,
+      final LayerStore layerStore,
+      final MeterRegistry meterRegistry,
+      final TileLayerResolver resolver) {
     this.configuration = configuration;
     this.layerStore = layerStore;
-    offlineCacheLoader = new OfflineCacheLoader(configuration, layerStore);
+    this.resolver = resolver;
+    offlineCacheLoader = new OfflineCacheLoader(configuration, layerStore, resolver);
     this.tileWriter = tileWriter;
     this.meterRegistry = meterRegistry;
     httpClient =
@@ -72,7 +91,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
 
   @Override
   public byte[] load(final Tile tile) throws InterruptedException, IOException, URISyntaxException {
-    final Layer layer = layerStore.getLayers().get(tile.layerId());
+    final Layer layer = resolver.resolve(tile.layerId()).orElse(null);
     if (layer == null) {
       throw new IOException("Layer %s is not configured.".formatted(tile.layerId()));
     }
@@ -215,6 +234,9 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       case WmsLayer wms -> wms.buildUrl(tile.z(), tile.x(), tile.y(), timeStr);
       case LocalLayer ignored ->
           throw new IllegalStateException("LOCAL layers should not reach buildTileUrl: " + layer);
+      case StyleLayer ignored ->
+          throw new IllegalStateException(
+              "STYLE layers are drawn by the renderer; their sub-sources are fetched: " + layer);
       case PmtilesLayer ignored ->
           throw new IllegalStateException(
               "PMTILES layers are not served through the raster tile cache: " + layer);

@@ -13,6 +13,7 @@ import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
@@ -26,14 +27,25 @@ public class TileWriter {
   private final XyzConfiguration configuration;
   private final LayerStore layerStore;
   private final TileInventoryStore inventory;
+  private final TileLayerResolver resolver;
 
   public TileWriter(
       final XyzConfiguration configuration,
       final LayerStore layerStore,
       final TileInventoryStore inventory) {
+    this(configuration, layerStore, inventory, new TileLayerResolver(layerStore, null));
+  }
+
+  @Autowired
+  public TileWriter(
+      final XyzConfiguration configuration,
+      final LayerStore layerStore,
+      final TileInventoryStore inventory,
+      final TileLayerResolver resolver) {
     this.configuration = configuration;
     this.layerStore = layerStore;
     this.inventory = inventory;
+    this.resolver = resolver;
   }
 
   /**
@@ -59,7 +71,7 @@ public class TileWriter {
 
   @Async
   void storeTile(final Tile tile, final byte[] data) {
-    var layer = layerStore.getLayers().get(tile.layerId());
+    var layer = resolver.resolve(tile.layerId()).orElse(null);
     if (layer == null) {
       LOGGER.debug("Layer {} no longer configured; not persisting tile {}.", tile.layerId(), tile);
       return;
@@ -86,8 +98,11 @@ public class TileWriter {
       // tileExpirationMinutes (weather radar) grows without bound.
       long previousSize = TileInventoryStore.sizeOrMissing(output);
       Files.write(output, data);
+      // A STYLE layer's sub-source tiles count toward the STYLE layer itself.
       inventory.recordWrite(
-          tile.layerId(), previousSize < 0 ? 1 : 0, data.length - Math.max(previousSize, 0));
+          resolver.ownerId(tile.layerId()),
+          previousSize < 0 ? 1 : 0,
+          data.length - Math.max(previousSize, 0));
       LOGGER.debug("Wrote tile {} to {}.", tile, output);
     } catch (IOException e) {
       LOGGER.debug("Failed to write tile {} to {}.", tile, output, e);
@@ -129,7 +144,7 @@ public class TileWriter {
   }
 
   protected Path toPath(final Tile tile) {
-    var layer = layerStore.getLayers().get(tile.layerId());
+    var layer = resolver.resolve(tile.layerId()).orElse(null);
     String ext = layer != null ? layer.tileFileExtension() : "png";
     return Paths.get(
         configuration.getBaseTileDirectory(),
