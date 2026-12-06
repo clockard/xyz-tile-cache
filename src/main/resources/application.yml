@@ -61,8 +61,7 @@ xyz:
     margin: 0                     # extra pixels rendered around each tile, keeps edge labels whole
     timeoutSeconds: 30
   styles:
-    excludedSourceHosts:          # style sources on these hosts are dropped on import
-      - tile.openstreetmap.org    # OSM tile policy forbids bulk caching/preloading
+    #excludedSourceHosts:          # style sources on these hosts are dropped on import
     prefetchGlyphs: true          # download all glyph ranges at import time
     importOnStartup: true         # import STYLE layers with no stored style (e.g. from this file) after startup
   layers:

@@ -315,7 +315,7 @@ public class XyzConfiguration {
   /** Settings for STYLE (MapLibre style) layers. */
   public static class Styles {
     /** Sources whose tile URLs point at these hosts are dropped on import. */
-    private List<String> excludedSourceHosts = new ArrayList<>(List.of("tile.openstreetmap.org"));
+    private List<String> excludedSourceHosts = new ArrayList<>();
 
     /** Download every glyph range of the style's fonts at import (else fetched on first use). */
     private boolean prefetchGlyphs = true;
