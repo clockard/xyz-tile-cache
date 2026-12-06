@@ -247,6 +247,56 @@ class StylePreloadExportTests {
   }
 
   @Test
+  void import_intoExistingLayerWithoutStyle_writesEveryStyleFile() throws Exception {
+    byte[] zip = export("{\"layers\":[\"exp\"]}");
+    // style-manifest.json sorts before style.json: the manifest landing first must not make the
+    // import skip style.json as "already imported".
+    List<String> entries = entries(zip);
+    assertThat(entries.indexOf("exp/style-manifest.json"))
+        .isLessThan(entries.indexOf("exp/style.json"));
+
+    // Recreate the layer without importing its style (as a YAML layer on an offline box).
+    mvc.perform(delete("/layers/exp").with(admin())).andExpect(status().isNoContent());
+    layerStore.addLayer(
+        new org.lockard.xyztilecache.model.StyleLayer(
+            "exp",
+            "exp",
+            wireMock.baseUrl() + "/s/style.json",
+            null,
+            0,
+            0,
+            null,
+            0,
+            0,
+            0,
+            null,
+            null));
+    assertThat(styleFiles.manifest("exp")).isEmpty();
+
+    mvc.perform(
+            multipart("/import")
+                .file(new MockMultipartFile("file", "x.zip", "application/zip", zip))
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.layersSkipped[0]").value("exp"));
+    assertThat(styleFiles.manifest("exp")).isPresent();
+    assertThat(tileDir.toPath().resolve("exp/style.json")).exists();
+    mvc.perform(get("/layers/exp/style.json")).andExpect(status().isOk());
+  }
+
+  @Test
+  void glyphs_onlyStacksOfTheStyleAreStored() throws Exception {
+    Path known = tileDir.toPath().resolve("exp/fonts/F/256-511.pbf");
+    Files.deleteIfExists(known);
+    mvc.perform(get("/layers/exp/fonts/F/256-511.pbf")).andExpect(status().isOk());
+    assertThat(known).hasBinaryContent(GLYPHS);
+
+    // Any reader can name a stack: it is passed through, never written to disk.
+    mvc.perform(get("/layers/exp/fonts/Made Up/0-255.pbf")).andExpect(status().isOk());
+    assertThat(tileDir.toPath().resolve("exp/fonts/Made Up")).doesNotExist();
+  }
+
+  @Test
   void import_ignoresUnknownOrUnsafeStyleEntries() throws Exception {
     var out = new ByteArrayOutputStream();
     try (var zos = new ZipOutputStream(out)) {

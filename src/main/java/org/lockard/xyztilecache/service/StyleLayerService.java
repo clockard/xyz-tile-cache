@@ -21,11 +21,13 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.lockard.xyztilecache.config.XyzConfiguration;
@@ -33,6 +35,7 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StylePreview;
+import org.lockard.xyztilecache.model.StyleRefreshedEvent;
 import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileSourceInfo;
@@ -45,6 +48,7 @@ import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -82,6 +86,13 @@ public class StyleLayerService {
   private final ObjectMapper mapper;
   private final LoadingCache<Tile, byte[]> tileCache;
   private final PmtilesManager pmtilesManager;
+  private final ApplicationEventPublisher events;
+
+  /**
+   * One lock per layer id: create, update, refresh and the startup import all delete and move files
+   * in the layer's directory, and two of them interleaving would leave it half replaced.
+   */
+  private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
 
   public StyleLayerService(
       XyzConfiguration configuration,
@@ -90,7 +101,9 @@ public class StyleLayerService {
       HttpFetcher http,
       ObjectMapper mapper,
       LoadingCache<Tile, byte[]> tileCache,
-      PmtilesManager pmtilesManager) {
+      PmtilesManager pmtilesManager,
+      ApplicationEventPublisher events) {
+    this.events = events;
     this.tileCache = tileCache;
     this.pmtilesManager = pmtilesManager;
     this.configuration = configuration;
@@ -117,17 +130,33 @@ public class StyleLayerService {
    */
   public StyleLayer create(StyleLayer layer) throws IOException {
     String id = layer.effectiveId();
-    if (layerStore.getLayer(id).isPresent()) {
-      throw new LayerAlreadyExistsException("Layer '" + id + "' already exists.");
-    }
-    Path staging = stage(layer);
+    ReentrantLock lock = lockFor(id);
+    lock.lock();
     try {
-      layerStore.addLayer(layer);
-      install(id, staging);
+      if (layerStore.getLayer(id).isPresent()) {
+        throw new LayerAlreadyExistsException("Layer '" + id + "' already exists.");
+      }
+      Path staging = stage(layer);
+      try {
+        layerStore.addLayer(layer);
+        try {
+          install(id, staging);
+        } catch (IOException | RuntimeException e) {
+          // Unregister again; removing the layer also deletes whatever install left behind.
+          try {
+            layerStore.removeLayer(id);
+          } catch (IOException | RuntimeException suppressed) {
+            e.addSuppressed(suppressed);
+          }
+          throw e;
+        }
+      } finally {
+        StyleFiles.deleteRecursively(staging);
+      }
+      return layer;
     } finally {
-      StyleFiles.deleteRecursively(staging);
+      lock.unlock();
     }
-    return layer;
   }
 
   /**
@@ -135,6 +164,16 @@ public class StyleLayerService {
    * for the old one; other changes (name, format, ACL, ...) keep all files.
    */
   public StyleLayer update(String id, StyleLayer layer) throws IOException {
+    ReentrantLock lock = lockFor(id);
+    lock.lock();
+    try {
+      return updateLocked(id, layer);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private StyleLayer updateLocked(String id, StyleLayer layer) throws IOException {
     Layer existing =
         layerStore
             .getLayer(id)
@@ -166,6 +205,16 @@ public class StyleLayerService {
    * are kept; the rest of the style's files are replaced.
    */
   public StyleManifest refresh(String id) throws IOException {
+    ReentrantLock lock = lockFor(id);
+    lock.lock();
+    try {
+      return refreshLocked(id);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private StyleManifest refreshLocked(String id) throws IOException {
     if (!(layerStore.getLayer(id).orElse(null) instanceof StyleLayer layer)) {
       throw new NoSuchElementException("Style layer '" + id + "' not found.");
     }
@@ -212,6 +261,8 @@ public class StyleLayerService {
               t ->
                   t.layerId().startsWith(prefix)
                       && !keep.contains(t.layerId().substring(prefix.length())));
+      // Nor tiles rendered from the old style.
+      events.publishEvent(new StyleRefreshedEvent(id));
       return fresh;
     } finally {
       StyleFiles.deleteRecursively(staging);
@@ -236,8 +287,15 @@ public class StyleLayerService {
 
   private void importExisting(StyleLayer layer) {
     String id = layer.effectiveId();
+    ReentrantLock lock = lockFor(id);
+    lock.lock();
     try {
-      Path staging = stage(layer);
+      // Re-checked under the lock: the layer may have been removed, changed or imported meanwhile.
+      if (!(layerStore.getLayers().get(id) instanceof StyleLayer current)
+          || files.manifest(id).isPresent()) {
+        return;
+      }
+      Path staging = stage(current);
       try {
         install(id, staging);
       } finally {
@@ -245,7 +303,13 @@ public class StyleLayerService {
       }
     } catch (Exception e) {
       LOGGER.error("Failed to import style for layer '{}': {}", id, e.getMessage());
+    } finally {
+      lock.unlock();
     }
+  }
+
+  private ReentrantLock lockFor(String id) {
+    return locks.computeIfAbsent(id, k -> new ReentrantLock());
   }
 
   /**
@@ -273,6 +337,10 @@ public class StyleLayerService {
    * Glyph PBF for a style layer, from disk or (online) fetched and stored on first use. A range the
    * upstream does not have is stored and served as an empty PBF, which renderers treat as "no
    * glyphs in this range" instead of failing the whole render.
+   *
+   * <p>Only font stacks the style's manifest lists are stored, and only while free disk space is
+   * above {@code xyz.minFreeDiskBytes}: any reader can name a stack, and storing every one asked
+   * for would let them fill the disk. Other stacks are passed through from upstream unstored.
    */
   public byte[] glyphs(String layerId, StyleManifest manifest, String fontstack, String range)
       throws IOException {
@@ -284,13 +352,12 @@ public class StyleLayerService {
       return new byte[0];
     }
     HttpFetcher.Response r = http.get(glyphUrl(manifest.glyphsUrl(), fontstack, range));
-    if (r.ok()) {
-      StyleFiles.write(file, r.body());
-      return r.body();
-    }
-    if (r.status() == 404) {
-      StyleFiles.write(file, new byte[0]);
-      return new byte[0];
+    if (r.ok() || r.status() == 404) {
+      byte[] body = r.ok() ? r.body() : new byte[0];
+      if (manifest.fontstacks().contains(fontstack) && hasFreeDiskSpace()) {
+        StyleFiles.write(file, body);
+      }
+      return body;
     }
     throw new HttpFetcher.FetchException(
         "Upstream returned HTTP " + r.status() + " for glyphs " + fontstack + " " + range,
@@ -561,20 +628,24 @@ public class StyleLayerService {
       warnings.add("Dropped source '" + name + "': only http(s) PMTiles archives are supported.");
       return Optional.empty();
     }
-    RemotePmtilesReader reader =
-        new RemotePmtilesReader(
-            () -> PmtilesDownloader.resolveSourceUrl(archiveUrl),
-            HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build(),
-            Math.max(5, configuration.getTileTimeoutSeconds()));
+    // Only the header is read here; the client is closed once it has been.
+    Optional<PmtilesHeader> maybeHeader;
+    try (HttpClient client =
+        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
+      maybeHeader =
+          new RemotePmtilesReader(
+                  () -> PmtilesDownloader.resolveSourceUrl(archiveUrl),
+                  client,
+                  Math.max(5, configuration.getTileTimeoutSeconds()))
+              .header();
+    }
     PmtilesHeader header =
-        reader
-            .header()
-            .orElseThrow(
-                () ->
-                    new HttpFetcher.FetchException(
-                        "Could not read PMTiles archive of source '" + name + "': " + archiveUrl,
-                        -1,
-                        null));
+        maybeHeader.orElseThrow(
+            () ->
+                new HttpFetcher.FetchException(
+                    "Could not read PMTiles archive of source '" + name + "': " + archiveUrl,
+                    -1,
+                    null));
     PmtilesTileType tileType = PmtilesTileType.fromHeaderValue(header.tileType());
     Integer tileSize = src.path("tileSize").isNumber() ? src.path("tileSize").asInt() : null;
     TileSourceInfo info =
@@ -594,6 +665,23 @@ public class StyleLayerService {
             header.maxZoom() > 0 ? header.maxZoom() : 15,
             info,
             StyleSource.PMTILES));
+  }
+
+  private boolean hasFreeDiskSpace() {
+    try {
+      long free =
+          Files.getFileStore(Paths.get(configuration.getBaseTileDirectory())).getUsableSpace();
+      if (free < configuration.getMinFreeDiskBytes()) {
+        LOGGER.warn(
+            "Free disk space ({} MB) is below minimum ({} MB). Glyphs will not be stored.",
+            free / (1024 * 1024),
+            configuration.getMinFreeDiskBytes() / (1024 * 1024));
+        return false;
+      }
+    } catch (IOException e) {
+      LOGGER.warn("Could not check disk free space — proceeding with glyph write.", e);
+    }
+    return true;
   }
 
   private static String truncate(String s, int max) {

@@ -496,6 +496,10 @@ public class ImportExportService {
     // (size cap, denied layer) still leaves the files it already wrote on disk.
     Map<String, long[]> written = new HashMap<>();
     Set<String> styleLayersTouched = new HashSet<>();
+    // Per STYLE layer, decided at its first style entry: may this package write the style's own
+    // files? Deciding per entry would flip to "no" as soon as the package's manifest lands, and
+    // skip the entries after it (style.json sorts after style-manifest.json).
+    Map<String, Boolean> styleWritable = new HashMap<>();
 
     try (ZipInputStream zis = new ZipInputStream(in)) {
       ZipEntry entry;
@@ -534,7 +538,10 @@ public class ImportExportService {
           handleLayerJson(zis, layerId, added, skipped);
         } else if (layerStore.getLayers().get(layerId) instanceof StyleLayer
             && styleEntryPath(layerDir, tail) != null) {
-          long bytes = importStyleEntry(zis, layerId, layerDir, tail, added, budget, baseDir);
+          boolean writable =
+              styleWritable.computeIfAbsent(
+                  layerId, id -> added.contains(id) || styleFiles.manifest(id).isEmpty());
+          long bytes = importStyleEntry(zis, layerId, layerDir, tail, writable, budget, baseDir);
           styleLayersTouched.add(layerId);
           if (bytes >= 0) {
             // An archive holds many tiles in one file: bytes only, like PMTILES layers.
@@ -635,22 +642,22 @@ public class ImportExportService {
 
   /**
    * Writes one STYLE layer file. Source tiles are always written (like other tiles); the style's
-   * own files only when the layer was created by this import or has no style yet, so importing a
-   * package never replaces the style of an existing layer. Returns the bytes written, or -1 when
-   * skipped.
+   * own files only when {@code styleWritable} (the layer was created by this import or had no style
+   * when the import reached it), so importing a package never replaces the style of an existing
+   * layer. Returns the bytes written, or -1 when skipped.
    */
   private long importStyleEntry(
       ZipInputStream zis,
       String layerId,
       Path layerDir,
       String tail,
-      List<String> added,
+      boolean styleWritable,
       long[] budget,
       Path baseDir)
       throws IOException {
     Path target = styleEntryPath(layerDir, tail);
     boolean sourceFile = tail.startsWith(StyleFiles.SOURCES + "/");
-    if (!sourceFile && !added.contains(layerId) && styleFiles.manifest(layerId).isPresent()) {
+    if (!sourceFile && !styleWritable) {
       return -1;
     }
     Files.createDirectories(target.getParent());

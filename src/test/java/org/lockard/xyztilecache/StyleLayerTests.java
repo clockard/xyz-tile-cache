@@ -80,6 +80,8 @@ class StyleLayerTests {
   static void props(DynamicPropertyRegistry registry) {
     registry.add("xyz.baseTileDirectory", () -> tileDir.getAbsolutePath());
     registry.add("xyz.layers", List::of);
+    // Nothing is excluded by default; these tests exercise exclusion with the OSM source.
+    registry.add("xyz.styles.excludedSourceHosts[0]", () -> "tile.openstreetmap.org");
     registry.add("xyz.render.url", () -> wireMock.baseUrl() + "/");
     registry.add("xyz.render.internalBaseUrl", () -> "http://cache-internal:8383/");
     registry.add("xyz.render.serviceToken", () -> TOKEN);

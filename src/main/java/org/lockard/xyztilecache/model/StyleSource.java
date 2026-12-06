@@ -69,9 +69,9 @@ public record StyleSource(
   }
 
   /**
-   * This source as a layer for the tile pipeline, carrying the parent's ACL: a {@link PmtilesLayer}
-   * (served by {@code PmtilesManager}: local archives in its directory, cached tiles, then the
-   * remote archive) or an {@link XyzLayer} (served by the XYZ tile cache).
+   * This source as a layer for the tile pipeline, carrying the parent's ACL and tile expiration: a
+   * {@link PmtilesLayer} (served by {@code PmtilesManager}: local archives in its directory, cached
+   * tiles, then the remote archive) or an {@link XyzLayer} (served by the XYZ tile cache).
    */
   public Layer toTileLayer(StyleLayer parent) {
     String id = compositeId(parent.effectiveId(), dir);
@@ -84,7 +84,7 @@ public record StyleSource(
           attribution,
           maxZoom,
           0,
-          0,
+          parent.tileExpirationMinutes(),
           parent.allowedUsers(),
           parent.allowedGroups());
     }
@@ -95,7 +95,7 @@ public record StyleSource(
         attribution,
         maxZoom,
         0,
-        0,
+        parent.tileExpirationMinutes(),
         parent.allowedUsers(),
         parent.allowedGroups(),
         Map.of(),

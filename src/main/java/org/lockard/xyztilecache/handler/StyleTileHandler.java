@@ -167,8 +167,18 @@ public class StyleTileHandler implements TileSourceHandler {
   /** Rendered tiles of a changed layer must not come from the memory cache. */
   @org.springframework.context.event.EventListener
   void onLayerChanged(org.lockard.xyztilecache.model.LayerChangedEvent event) {
+    evict(event.layerName());
+  }
+
+  /** Nor those of a layer whose style was re-imported. */
+  @org.springframework.context.event.EventListener
+  void onStyleRefreshed(org.lockard.xyztilecache.model.StyleRefreshedEvent event) {
+    evict(event.layerId());
+  }
+
+  private void evict(String layerId) {
     if (memoryCache == null) return;
-    String prefix = event.layerName() + "/";
+    String prefix = layerId + "/";
     memoryCache.asMap().keySet().removeIf(k -> k.startsWith(prefix));
   }
 

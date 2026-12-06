@@ -55,6 +55,16 @@ class StyleLayerUnitTest {
   }
 
   @Test
+  void subSourcesExpireLikeTheirStyleLayer() {
+    var parent =
+        new StyleLayer("s", "S", "https://x/style.json", null, 0, 0, null, 0, 0, 90, null, null);
+    var xyz = new StyleSource("v", "https://x/{z}/{x}/{y}.pbf", null, 14, null);
+    var pmtiles = new StyleSource("p", "https://x/a.pmtiles", null, 14, null, StyleSource.PMTILES);
+    assertThat(xyz.toTileLayer(parent).tileExpirationMinutes()).isEqualTo(90);
+    assertThat(pmtiles.toTileLayer(parent).tileExpirationMinutes()).isEqualTo(90);
+  }
+
+  @Test
   void jsonRoundTrip() throws Exception {
     var l =
         new StyleLayer(

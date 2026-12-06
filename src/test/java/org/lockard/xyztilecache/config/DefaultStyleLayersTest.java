@@ -48,7 +48,7 @@ class DefaultStyleLayersTest {
     var styleSettings =
         binder("application.yml").bind("xyz.styles", XyzConfiguration.Styles.class).get();
     assertThat(styleSettings.isImportOnStartup()).isTrue();
-    assertThat(styleSettings.getExcludedSourceHosts()).containsExactly("tile.openstreetmap.org");
+    assertThat(styleSettings.getExcludedSourceHosts()).isEmpty();
   }
 
   @Test
