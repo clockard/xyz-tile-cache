@@ -1,0 +1,23 @@
+# Grype exceptions for the xyz-tile-cache image. Each entry is a finding with no
+# upstream fix that is not reachable in these images. Re-check on every scan; delete an entry
+# as soon as a fixed version exists (noted per entry). Run grype from the repo root to load it.
+ignore:
+  # Tomcat cluster join w/o auth under TLS 1.3 + TLS-PSK. Only affects Tomcat clustering
+  # (catalina-ha/tribes), which embedded Spring Boot Tomcat does not ship or enable.
+  # Remove when Spring Boot manages tomcat >= 11.0.30 (bump tomcat.version in pom.xml).
+  - vulnerability: CVE-2026-133325
+    package:
+      name: tomcat-embed-core
+    reason: Tomcat clustering not present; no fixed release yet (11.0.30)
+  # sqlite3 CLI `.recover` command injection (shell.c). The CLI is not installed; grype
+  # attributes it to sqlite-libs by source package. Unfixed through 3.54.1.
+  - vulnerability: CVE-2026-119586
+    package:
+      name: sqlite-libs
+    reason: CLI-only (.recover); sqlite3 CLI not installed
+  # hashlib FIPS enforcement regression; only affects OpenSSL in FIPS mode (not used).
+  # Remove when Alpine v3.24 ships python3 > 3.14.10.
+  - vulnerability: CVE-2026-119170
+    package:
+      name: python3
+    reason: Only affects OpenSSL FIPS mode, not enabled

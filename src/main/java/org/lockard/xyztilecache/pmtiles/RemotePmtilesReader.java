@@ -31,6 +31,7 @@ public class RemotePmtilesReader {
   private final int timeoutSeconds;
 
   private volatile PmtilesHeader header;
+  private volatile byte[] metadata;
   private volatile List<PmtilesEntry> rootDir;
   private final Cache<Long, List<PmtilesEntry>> leafCache;
   private final Object initLock = new Object();
@@ -69,6 +70,24 @@ public class RemotePmtilesReader {
   public Optional<PmtilesHeader> header() {
     ensureInitialized();
     return Optional.ofNullable(header);
+  }
+
+  /**
+   * The archive's JSON metadata, decompressed; fetched once. Empty when the archive cannot be read
+   * (yet) or has no metadata.
+   */
+  public Optional<byte[]> metadata() throws IOException {
+    byte[] known = metadata;
+    if (known != null) return Optional.of(known);
+    ensureInitialized();
+    PmtilesHeader current = header;
+    if (current == null || current.metadataLength() <= 0) return Optional.empty();
+    byte[] fetched =
+        PmtilesReader.decompress(
+            fetchRange(current.metadataOffset(), current.metadataLength()),
+            current.internalCompression());
+    metadata = fetched;
+    return Optional.of(fetched);
   }
 
   public Optional<TileResult> getTile(int z, int x, int y) throws IOException {

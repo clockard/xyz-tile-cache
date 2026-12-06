@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
+import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +48,9 @@ public class StyleFiles {
   public static final String SPRITE = "sprite";
   public static final String DATA = "data";
   public static final String SOURCES = "sources";
+
+  /** Named variants: {@code styles/{name}/style.json} plus any fonts or sprites of their own. */
+  public static final String STYLES = "styles";
 
   /** Font stacks are comma-separated font names; they become one directory name. */
   static final Pattern SAFE_FONTSTACK = Pattern.compile("[A-Za-z0-9][A-Za-z0-9 ,_.+-]{0,255}");
@@ -110,6 +114,12 @@ public class StyleFiles {
     return root.resolve(SPRITE).resolve(spriteId + ratioSuffix + "." + ext);
   }
 
+  /** Where variant {@code name}'s document and own assets live under {@code root}. */
+  public static Path variantIn(Path root, String name) {
+    require(StyleLayer.isValidStyleName(name) && !name.equals("default"), "style name");
+    return root.resolve(STYLES).resolve(name);
+  }
+
   public static Path dataIn(Path root, String fileName) {
     require(isSafeDataFile(fileName), "data file name");
     return root.resolve(DATA).resolve(fileName);
@@ -122,6 +132,15 @@ public class StyleFiles {
 
   public Path styleDocument(String layerId) {
     return layerDir(layerId).resolve(STYLE_JSON);
+  }
+
+  /**
+   * The directory a style's document, fonts and sprites are under: the layer's own for the default
+   * style ({@code null} or {@code "default"}), {@code styles/{name}} for a variant.
+   */
+  public Path styleRoot(String layerId, String style) {
+    Path dir = layerDir(layerId);
+    return style == null || style.equals(StyleManifest.DEFAULT_STYLE) ? dir : variantIn(dir, style);
   }
 
   public Path font(String layerId, String fontstack, String range) {

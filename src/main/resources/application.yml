@@ -51,15 +51,19 @@ xyz:
   uiEnabled: true               # Set to false to disable the web UI (all UI paths return 404)
   adminRole: admin              # Keycloak realm role required for write operations
   render:
-    # Renderer sidecar (chiitiler, see docker-compose.yml) for STYLE layers: MapLibre styles
-    # drawn on demand from the cached raw data. Rendered images are never written to disk.
-    url: ${XYZ_RENDER_URL:}                       # e.g. http://renderer:3000; blank = disabled
-    internalBaseUrl: ${XYZ_RENDER_INTERNAL_BASE_URL:}  # how the renderer reaches this cache, e.g. http://xyz:8383
+    # Renderer (chiitiler) for STYLE layers: MapLibre styles drawn on demand from the cached raw
+    # data. Rendered images are never written to disk. The Docker image embeds chiitiler and sets
+    # both URLs to 127.0.0.1 (see entrypoint.sh); elsewhere they are blank unless configured.
+    url: ${XYZ_RENDER_URL:}                       # e.g. http://127.0.0.1:3000; blank = disabled
+    internalBaseUrl: ${XYZ_RENDER_INTERNAL_BASE_URL:}  # how the renderer reaches this cache, e.g. http://127.0.0.1:8383
     serviceToken: ${XYZ_RENDER_SERVICE_TOKEN:}    # read-only token the renderer uses for ACL'd layers
     memoryCacheBytes: 0           # optional in-memory cache of rendered tiles (0 = render every time)
     maxAgeSeconds: 300            # browser Cache-Control max-age for rendered tiles
     margin: 0                     # extra pixels rendered around each tile, keeps edge labels whole
     timeoutSeconds: 30
+    # Fonts of the Protomaps flavors, fetched on first use and stored per layer (their sprites
+    # are bundled in the jar).
+    protomapsAssetsUrl: https://protomaps.github.io/basemaps-assets
   styles:
     #excludedSourceHosts:          # style sources on these hosts are dropped on import
     prefetchGlyphs: true          # download all glyph ranges at import time
@@ -337,7 +341,7 @@ xyz:
     # ─── MapLibre styles (STYLE) ───────────────────────────────────────────────
     # urlTemplate is a MapLibre style.json. The style, its fonts, sprites and the tile sources it
     # uses are stored in {baseTileDirectory}/{id}/ (sources under sources/); tiles are drawn on
-    # demand by the renderer sidecar (xyz.render.url; without it these layers return 503).
+    # demand by the renderer (xyz.render.url; embedded in the Docker image; without it 503).
     # Imported after startup when not stored yet (xyz.styles.importOnStartup, not when offline).
     # Open Waters charts are not for navigation. Seascape tiles: CC BY 4.0, "© Open Waters".
     # Seamap tiles: ODbL, "© Open Waters: Seamap, © OpenStreetMap contributors"; its base map
@@ -346,18 +350,20 @@ xyz:
       name: "Open Waters Seascape"
       sourceType: STYLE
       urlTemplate: "https://tiles.openwaters.io/seascape/style.json"   # unit=m|ft|fm, shading=relief|bands
-      format: png                 # png | webp | jpg
+      format: png                 # png | webp | jpg (a tile URL's .png/.webp/.jpg also picks it)
       tileSize: 256               # 256 | 512
       scale: 1                    # 2 = high-DPI (@2x) tiles
       attribution: "© Open Waters"
-
-    - id: "seascape-topo"
-      name: "Open Waters Seascape topo"
-      sourceType: STYLE
-      urlTemplate: "https://tiles.openwaters.io/seascape/style.json?view=topo"
-      format: png
-      tileSize: 256
-      attribution: "© Open Waters"
+      # The style's OpenStreetMap base layer: tile.openstreetmap.org refuses tile caches like this
+      # one (its usage policy), so it would draw "Access Blocked" tiles. Left out.
+      excludedSources: [osm]
+      # Named variants, picked per request with ?style=<name> (no ?style = the style above).
+      # Each is a style URL, absolute or relative to urlTemplate; variants share the layer's
+      # cached sources, fonts and sprites where they are the same.
+      styles:
+        topo: "?view=topo"
+        # feet: "?unit=ft"
+        # bands: "?shading=bands"
 
     - id: "seamap"
       name: "Open Waters Seamap"
@@ -382,6 +388,10 @@ xyz:
   # initZoom: if > 0, runs a world-wide pmtiles extract up to this zoom level
   #           on first startup (remote urlTemplate only). Set via
   #           XYZ_PROTOMAPS_INIT_ZOOM env var (default 0 = disabled).
+  # Rendered flavors: an archive in the Protomaps basemap schema (e.g. build.protomaps.com) can
+  # also be drawn as raster tiles in a predefined look with ?style=light|dark|white|grayscale|black,
+  # e.g. /tilesZYX/protomaps/{z}/{y}/{x}.png?style=dark (.webp/.jpg too). Needs the renderer
+  # (xyz.render.url); the vector tiles stay the default.
 
     - id: "protomaps"
       name: "Protomaps Vector"

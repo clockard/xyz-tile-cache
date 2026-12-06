@@ -2,8 +2,12 @@ package org.lockard.xyztilecache.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /**
  * A MapLibre style, served as raster tiles. {@code urlTemplate} is the style's URL (variants go in
@@ -19,6 +23,9 @@ import java.util.Set;
  *     every style layer that draws from them, so they are neither fetched nor drawn
  * @param excludedLayers style layer ids left out when the style is served (and rendered), e.g. a
  *     {@code background} or land fill to leave land transparent; changing it needs no re-import
+ * @param styles named variants of the style, picked per tile request with {@code ?style=name}: name
+ *     → style URL, absolute or relative to {@code urlTemplate} (e.g. {@code "?view=topo"}).
+ *     Variants share the layer's cached tile sources, fonts and sprites where they are the same.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record StyleLayer(
@@ -35,12 +42,19 @@ public record StyleLayer(
     @JsonProperty("allowedUsers") List<String> allowedUsers,
     @JsonProperty("allowedGroups") List<String> allowedGroups,
     @JsonProperty("excludedSources") List<String> excludedSources,
-    @JsonProperty("excludedLayers") List<String> excludedLayers)
+    @JsonProperty("excludedLayers") List<String> excludedLayers,
+    @JsonProperty("styles") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> styles)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
 
   private static final Set<String> FORMATS = Set.of("png", "webp", "jpg");
+  private static final Pattern STYLE_NAME = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
+
+  /** True when {@code name} may name a style variant (or a PMTiles flavor) in {@code ?style=}. */
+  public static boolean isValidStyleName(String name) {
+    return name != null && STYLE_NAME.matcher(name).matches();
+  }
 
   public StyleLayer {
     if (format == null || format.isBlank()) format = "png";
@@ -61,6 +75,53 @@ public record StyleLayer(
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
     excludedSources = excludedSources == null ? List.of() : List.copyOf(excludedSources);
     excludedLayers = excludedLayers == null ? List.of() : List.copyOf(excludedLayers);
+    if (styles == null) styles = Map.of();
+    for (var e : styles.entrySet()) {
+      if (!isValidStyleName(e.getKey()) || e.getKey().equals("default")) {
+        throw new IllegalArgumentException(
+            "Style name '"
+                + e.getKey()
+                + "' must be 1-32 lowercase letters, digits, '-' or '_' and not 'default'.");
+      }
+      if (e.getValue() == null || e.getValue().isBlank()) {
+        throw new IllegalArgumentException("Style '" + e.getKey() + "' needs a URL.");
+      }
+    }
+    styles = Collections.unmodifiableMap(new TreeMap<>(styles));
+  }
+
+  /** As the canonical constructor, without named styles. */
+  public StyleLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String format,
+      int tileSize,
+      int scale,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      List<String> excludedSources,
+      List<String> excludedLayers) {
+    this(
+        id,
+        name,
+        urlTemplate,
+        format,
+        tileSize,
+        scale,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        excludedSources,
+        excludedLayers,
+        null);
   }
 
   /** A layer that excludes the given sources and no style layers. */
@@ -130,7 +191,8 @@ public record StyleLayer(
   public boolean sameStyleAs(StyleLayer other) {
     return java.util.Objects.equals(urlTemplate, other.urlTemplate)
         && new java.util.HashSet<>(excludedSources)
-            .equals(new java.util.HashSet<>(other.excludedSources));
+            .equals(new java.util.HashSet<>(other.excludedSources))
+        && styles.equals(other.styles);
   }
 
   @Override
@@ -159,6 +221,7 @@ public record StyleLayer(
         allowedUsers,
         allowedGroups,
         excludedSources,
-        excludedLayers);
+        excludedLayers,
+        styles);
   }
 }

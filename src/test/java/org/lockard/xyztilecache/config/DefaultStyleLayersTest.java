@@ -40,10 +40,12 @@ class DefaultStyleLayersTest {
             .filter(l -> l.sourceType() == Layer.SourceType.STYLE)
             .map(l -> (StyleLayer) l)
             .toList();
-    assertThat(styles)
-        .extracting(StyleLayer::id)
-        .containsExactly("seascape", "seascape-topo", "seamap");
-    assertThat(styles.get(1).urlTemplate()).endsWith("/seascape/style.json?view=topo");
+    assertThat(styles).extracting(StyleLayer::id).containsExactly("seascape", "seamap");
+    // The topo view is a named style of seascape, sharing its cached sources.
+    assertThat(styles.get(0).styles()).containsExactly(java.util.Map.entry("topo", "?view=topo"));
+    assertThat(styles.get(1).styles()).isEmpty();
+    // OSM's tile servers block caches: Seascape's OSM base layer is left out.
+    assertThat(styles.get(0).excludedSources()).containsExactly("osm");
     assertThat(styles).allMatch(s -> s.format().equals("png") && s.tileSize() == 256);
     var styleSettings =
         binder("application.yml").bind("xyz.styles", XyzConfiguration.Styles.class).get();

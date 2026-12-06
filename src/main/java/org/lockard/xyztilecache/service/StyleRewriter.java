@@ -94,6 +94,22 @@ public final class StyleRewriter {
       StyleManifest manifest,
       Target target,
       Set<String> excludedLayers) {
+    return rewrite(upstream, layerId, manifest, target, excludedLayers, "", "");
+  }
+
+  /**
+   * As {@link #rewrite(ObjectNode, String, StyleManifest, Target, Set)}, with the glyphs and
+   * sprites under {@code /layers/{id}{fontsPath}/fonts} and {@code /layers/{id}{spritePath}/sprite}
+   * ({@code ""} for the layer's own, {@code /styles/{name}} for a variant's own copies).
+   */
+  public static ObjectNode rewrite(
+      ObjectNode upstream,
+      String layerId,
+      StyleManifest manifest,
+      Target target,
+      Set<String> excludedLayers,
+      String fontsPath,
+      String spritePath) {
     ObjectNode out = upstream.deepCopy();
     if (!excludedLayers.isEmpty() && out.path("layers").isArray()) {
       ArrayNode kept = out.putArray("layers");
@@ -123,7 +139,9 @@ public final class StyleRewriter {
     }
 
     if (manifest.glyphsUrl() != null) {
-      out.put("glyphs", withQuery(layerBase + "/fonts/{fontstack}/{range}.pbf", target.query()));
+      out.put(
+          "glyphs",
+          withQuery(layerBase + fontsPath + "/fonts/{fontstack}/{range}.pbf", target.query()));
     }
 
     if (!manifest.sprites().isEmpty()) {
@@ -136,10 +154,10 @@ public final class StyleRewriter {
           if (id == null || !manifest.sprites().containsKey(id)) continue;
           ObjectNode e = arr.addObject();
           e.put("id", id);
-          e.put("url", withQuery(layerBase + "/sprite/" + id, target.query()));
+          e.put("url", withQuery(layerBase + spritePath + "/sprite/" + id, target.query()));
         }
       } else {
-        out.put("sprite", withQuery(layerBase + "/sprite/default", target.query()));
+        out.put("sprite", withQuery(layerBase + spritePath + "/sprite/default", target.query()));
       }
     }
     return out;

@@ -110,7 +110,7 @@ public class PmtilesManager {
         .manifest(layer.effectiveId())
         .ifPresent(
             m ->
-                m.sources().values().stream()
+                m.allSources().stream()
                     .filter(StyleSource::isPmtiles)
                     .forEach(s -> initLayer(s.toTileLayer(layer))));
   }
@@ -367,6 +367,32 @@ public class PmtilesManager {
     // source is checked against it.
     remoteType.ifPresent(type -> layerTileTypes.putIfAbsent(layerId, type));
     return remoteType;
+  }
+
+  /**
+   * The JSON metadata of {@code layerId}'s archive: from a local archive when there is one,
+   * otherwise (online) from the remote archive. Empty when none can be read.
+   */
+  public Optional<byte[]> metadata(String layerId) {
+    List<PmtilesReader> locals = localReaders.get(layerId);
+    if (locals != null) {
+      for (PmtilesReader local : locals) {
+        try {
+          byte[] data = local.metadata();
+          if (data.length > 0) return Optional.of(data);
+        } catch (IOException e) {
+          LOGGER.debug("Metadata of {} unreadable: {}", local.getLocalFile(), e.getMessage());
+        }
+      }
+    }
+    RemotePmtilesReader remote = remoteReaders.get(layerId);
+    if (remote == null || xyzConfig.isOffline()) return Optional.empty();
+    try {
+      return remote.metadata();
+    } catch (IOException e) {
+      LOGGER.debug("Remote metadata of layer '{}' unreadable: {}", layerId, e.getMessage());
+      return Optional.empty();
+    }
   }
 
   /** Extension for individually cached tiles of {@code layerId}, defaulting to vector. */

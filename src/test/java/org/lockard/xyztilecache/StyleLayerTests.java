@@ -567,4 +567,129 @@ class StyleLayerTests {
     mvc.perform(get("/tilesZXY/pending/1/1/1.png")).andExpect(status().isServiceUnavailable());
     mvc.perform(get("/layers/pending/style.json")).andExpect(status().isServiceUnavailable());
   }
+
+  // ── Named styles (variants) ────────────────────────────────────────────────
+
+  /** The Seascape style with its own glyphs and sprite and one extra raster source. */
+  String altFixture() throws IOException {
+    var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+    var style =
+        (tools.jackson.databind.node.ObjectNode) mapper.readTree(fixture("seascape-style.json"));
+    style.put("glyphs", wireMock.baseUrl() + "/alt-fonts/{fontstack}/{range}.pbf");
+    style.put("sprite", wireMock.baseUrl() + "/alt-sprite");
+    var extra = ((tools.jackson.databind.node.ObjectNode) style.get("sources")).putObject("extra");
+    extra.put("type", "raster");
+    extra.putArray("tiles").add(wireMock.baseUrl() + "/extra/{z}/{x}/{y}.png");
+    return mapper.writeValueAsString(style);
+  }
+
+  @Test
+  void variants_shareSources_ownDifferingAssets_andRenderPerStyle() throws Exception {
+    wireMock.stubFor(
+        WireMock.get(urlPathEqualTo("/seascape/style.json"))
+            .withQueryParam("view", equalTo("alt"))
+            .willReturn(okJson(altFixture())));
+    wireMock.stubFor(WireMock.get(urlPathMatching("/alt-fonts/.*")).willReturn(notFound()));
+    wireMock.stubFor(
+        WireMock.get(urlPathEqualTo("/alt-fonts/Noto%20Sans%20Medium/0-255.pbf"))
+            .willReturn(ok().withBody(GLYPHS)));
+    wireMock.stubFor(WireMock.get(urlPathMatching("/alt-sprite.*")).willReturn(ok().withBody(PNG)));
+    create("chart", ",\"styles\":{\"topo\":\"?view=topo\",\"alt\":\"?view=alt\"}");
+
+    Path dir = tileDir.toPath().resolve("chart");
+    assertThat(dir.resolve("styles/topo/style.json")).exists();
+    assertThat(dir.resolve("styles/alt/style.json")).exists();
+    // topo uses the default style's glyphs; alt has its own, plus its own sprite.
+    assertThat(dir.resolve("styles/topo/fonts")).doesNotExist();
+    assertThat(dir.resolve("styles/alt/fonts/Noto Sans Medium/0-255.pbf")).exists();
+    assertThat(dir.resolve("styles/alt/sprite/default.json")).exists();
+    var manifest = styleFiles.manifest("chart").orElseThrow();
+    assertThat(manifest.variants()).containsOnlyKeys("topo", "alt");
+    // One cached copy of each source across all three styles.
+    assertThat(manifest.allSources().stream().map(s -> s.dir()))
+        .containsExactlyInAnyOrder("seascape-dem", "seascape-vector", "seascape-coverage", "extra");
+
+    mvc.perform(get("/layers/chart/styles"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.default").value("default"))
+        .andExpect(jsonPath("$.styles[0]").value("default"))
+        .andExpect(jsonPath("$.styles[1]").value("alt"))
+        .andExpect(jsonPath("$.styles[2]").value("topo"));
+
+    mvc.perform(get("/layers/chart/style.json").param("style", "topo"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.sources.seascape-vector.tiles[0]")
+                .value("http://localhost/layers/chart/sources/seascape-vector/{z}/{x}/{y}.pbf"))
+        .andExpect(
+            jsonPath("$.glyphs")
+                .value("http://localhost/layers/chart/fonts/{fontstack}/{range}.pbf"));
+    mvc.perform(get("/layers/chart/style.json").param("style", "alt"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.sources.extra.tiles[0]")
+                .value("http://localhost/layers/chart/sources/extra/{z}/{x}/{y}.png"))
+        .andExpect(
+            jsonPath("$.glyphs")
+                .value("http://localhost/layers/chart/styles/alt/fonts/{fontstack}/{range}.pbf"))
+        .andExpect(
+            jsonPath("$.sprite").value("http://localhost/layers/chart/styles/alt/sprite/default"));
+    mvc.perform(get("/layers/chart/style.json").param("style", "nope"))
+        .andExpect(status().isNotFound());
+    mvc.perform(get("/layers/chart/styles/alt/fonts/Noto Sans Medium/0-255.pbf"))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(GLYPHS));
+    mvc.perform(get("/layers/chart/styles/alt/sprite/default.png"))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(PNG));
+
+    wireMock.stubFor(
+        WireMock.get(urlPathEqualTo("/tiles/5/3/4.webp"))
+            .willReturn(aResponse().withHeader("Content-Type", "image/webp").withBody(PNG)));
+    mvc.perform(get("/tilesZXY/chart/5/3/4.webp").param("style", "topo"))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(PNG));
+    wireMock.verify(
+        getRequestedFor(urlPathEqualTo("/tiles/5/3/4.webp"))
+            .withQueryParam(
+                "url", matching(".*/layers/chart/style\\.json\\?internal=true&style=topo&v=.*")));
+    mvc.perform(get("/tilesZXY/chart/5/3/4.png").param("style", "nope"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().string(containsString("Available: default, alt, topo")));
+  }
+
+  @Test
+  void refresh_keepsSharedSourceTiles_andDropsRemovedVariants() throws Exception {
+    create("chart", ",\"styles\":{\"topo\":\"?view=topo\"}");
+    Path tile = tileDir.toPath().resolve("chart/sources/seascape-vector/6/10/12.pbf");
+    Files.createDirectories(tile.getParent());
+    Files.write(tile, MVT);
+
+    mvc.perform(
+            put("/layers/chart")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"sourceType\":\"STYLE\",\"id\":\"chart\",\"name\":\"Seascape\","
+                        + "\"urlTemplate\":\""
+                        + styleUrl("")
+                        + "\"}"))
+        .andExpect(status().isOk());
+    assertThat(tile).exists();
+    assertThat(tileDir.toPath().resolve("chart/styles")).doesNotExist();
+    assertThat(styleFiles.manifest("chart").orElseThrow().variants()).isEmpty();
+  }
+
+  @Test
+  void invalidStyleNames_rejected() throws Exception {
+    mvc.perform(
+            post("/layers")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"sourceType\":\"STYLE\",\"id\":\"bad\",\"name\":\"B\",\"urlTemplate\":\""
+                        + styleUrl("")
+                        + "\",\"styles\":{\"default\":\"?x=1\"}}"))
+        .andExpect(status().isBadRequest());
+  }
 }

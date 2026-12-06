@@ -224,10 +224,9 @@ public class StyleLayerService {
       Optional<StyleManifest> old = files.manifest(id);
       StyleManifest fresh = readStagedManifest(staging);
       Map<String, String> oldTemplates = new HashMap<>();
-      old.ifPresent(
-          m -> m.sources().values().forEach(s -> oldTemplates.put(s.dir(), s.urlTemplate())));
+      old.ifPresent(m -> m.allSources().forEach(s -> oldTemplates.put(s.dir(), s.urlTemplate())));
       Set<String> keep = new HashSet<>();
-      for (StyleSource s : fresh.sources().values()) {
+      for (StyleSource s : fresh.allSources()) {
         if (s.urlTemplate().equals(oldTemplates.get(s.dir()))) keep.add(s.dir());
       }
       // Replace everything except the kept sources' tiles (and archives).
@@ -238,7 +237,8 @@ public class StyleLayerService {
               StyleFiles.MANIFEST_JSON,
               StyleFiles.FONTS,
               StyleFiles.SPRITE,
-              StyleFiles.DATA)) {
+              StyleFiles.DATA,
+              StyleFiles.STYLES)) {
         StyleFiles.deleteRecursively(layerDir.resolve(name));
       }
       Path sourcesDir = layerDir.resolve(StyleFiles.SOURCES);
@@ -344,7 +344,13 @@ public class StyleLayerService {
    */
   public byte[] glyphs(String layerId, StyleManifest manifest, String fontstack, String range)
       throws IOException {
-    Path file = files.font(layerId, fontstack, range);
+    return glyphs(files.layerDir(layerId), manifest, fontstack, range);
+  }
+
+  /** As {@link #glyphs(String, StyleManifest, String, String)}, stored under {@code root}. */
+  public byte[] glyphs(Path root, StyleManifest manifest, String fontstack, String range)
+      throws IOException {
+    Path file = StyleFiles.fontIn(root, fontstack, range);
     if (Files.exists(file)) {
       return Files.readAllBytes(file);
     }
@@ -363,6 +369,56 @@ public class StyleLayerService {
         "Upstream returned HTTP " + r.status() + " for glyphs " + fontstack + " " + range,
         r.status(),
         null);
+  }
+
+  /**
+   * A sprite file under {@code root}, or (online) fetched from the manifest's sprite URL and stored
+   * on first use. Empty when the manifest has no such sprite or upstream does not have the file.
+   *
+   * @param ratio {@code ""} or {@code "@2x"}
+   * @param ext {@code json} or {@code png}
+   */
+  public Optional<byte[]> sprite(
+      Path root, StyleManifest manifest, String spriteId, String ratio, String ext)
+      throws IOException {
+    Path file = StyleFiles.spriteIn(root, spriteId, ratio, ext);
+    if (Files.isRegularFile(file)) {
+      return Optional.of(Files.readAllBytes(file));
+    }
+    String base = manifest.sprites().get(spriteId);
+    if (base == null || configuration.isOffline()) {
+      return Optional.empty();
+    }
+    HttpFetcher.Response r = http.get(spriteUrl(base, ratio + "." + ext));
+    if (r.status() == 404) return Optional.empty();
+    if (!r.ok()) {
+      throw new HttpFetcher.FetchException(
+          "Upstream returned HTTP " + r.status() + " for sprite " + spriteId + ratio,
+          r.status(),
+          null);
+    }
+    if (hasFreeDiskSpace()) StyleFiles.write(file, r.body());
+    return Optional.of(r.body());
+  }
+
+  /**
+   * Fetches (online) every glyph range of the manifest's font stacks that is not stored under
+   * {@code root} yet, so the style's labels draw without network access, e.g. before an export for
+   * an offline instance. Ranges upstream does not have are stored empty. A no-op offline or for a
+   * style without glyphs.
+   *
+   * @return how many font stacks had ranges that could not be fetched (retried on first use)
+   */
+  public int completeGlyphs(Path root, StyleManifest manifest) throws IOException {
+    if (configuration.isOffline() || manifest.glyphsUrl() == null) return 0;
+    List<String> warnings = new ArrayList<>();
+    for (String stack : manifest.fontstacks()) {
+      if (StyleFiles.isSafeFontstack(stack) && hasFreeDiskSpace()) {
+        downloadGlyphs(root, manifest.glyphsUrl(), stack, warnings);
+      }
+    }
+    warnings.forEach(w -> LOGGER.warn("Glyphs under {}: {}", root, w));
+    return warnings.size();
   }
 
   // ── Preview ───────────────────────────────────────────────────────────────
@@ -457,12 +513,77 @@ public class StyleLayerService {
     }
   }
 
-  /** Fetches the style and writes it, its assets and its manifest into {@code root}. */
+  /**
+   * Fetches the style and its named variants and writes them, their assets and the manifest into
+   * {@code root}. Variants go to {@code styles/{name}/}; a variant tile source with the same URL as
+   * one already planned shares its {@code sources/} directory, and a variant whose glyphs or
+   * sprites are the default style's uses the default style's copies.
+   */
   StyleManifest importInto(StyleLayer layer, Path root) throws IOException {
     if (configuration.isOffline()) {
       throw new IllegalStateException("Styles cannot be imported in offline mode.");
     }
-    String styleUrl = layer.urlTemplate();
+    String styleUrl = checkedStyleUrl(layer.urlTemplate());
+    List<String> warnings = new ArrayList<>();
+    Shared shared = new Shared(new LinkedHashMap<>(), new HashSet<>(), warnings);
+
+    Imported base = importStyle(layer, styleUrl, "", shared);
+    Map<String, Imported> variants = new LinkedHashMap<>();
+    for (var e : layer.styles().entrySet()) {
+      String variantUrl = checkedStyleUrl(resolve(styleUrl, e.getValue()));
+      variants.put(e.getKey(), importStyle(layer, variantUrl, e.getKey() + "-", shared));
+    }
+
+    // Font stacks of variants that use the default style's glyphs are stored with its glyphs.
+    List<String> baseStacks = new ArrayList<>(base.fontstacks());
+    for (Imported v : variants.values()) {
+      if (java.util.Objects.equals(v.glyphsUrl(), base.glyphsUrl())) {
+        v.fontstacks().stream().filter(f -> !baseStacks.contains(f)).forEach(baseStacks::add);
+      }
+    }
+
+    write(root, base, baseStacks, warnings);
+    Map<String, StyleManifest> variantManifests = new LinkedHashMap<>();
+    for (var e : variants.entrySet()) {
+      Imported v = e.getValue();
+      Path variantRoot = StyleFiles.variantIn(root, e.getKey());
+      for (var d : v.dataFiles().entrySet()) {
+        StyleFiles.write(StyleFiles.dataIn(root, d.getKey()), d.getValue());
+      }
+      boolean sharedGlyphs = java.util.Objects.equals(v.glyphsUrl(), base.glyphsUrl());
+      boolean sharedSprites =
+          v.sprites().equals(base.sprites()) && v.spriteArray() == base.spriteArray();
+      writeVariant(variantRoot, v, sharedGlyphs, sharedSprites, warnings);
+      variantManifests.put(e.getKey(), v.manifest(v.fontstacks(), null, null));
+    }
+    StyleManifest manifest =
+        new StyleManifest(
+            base.tileSources(),
+            base.sourceData(),
+            base.glyphsUrl(),
+            baseStacks,
+            base.sprites(),
+            base.spriteArray(),
+            warnings,
+            Instant.now().toString(),
+            variantManifests);
+    files.writeManifest(root, manifest);
+
+    String id = layer.effectiveId();
+    warnings.forEach(w -> LOGGER.warn("Style layer '{}': {}", id, w));
+    LOGGER.info(
+        "Imported style for layer '{}' from {}: {} tile source(s), {} font stack(s), {} sprite(s),"
+            + " {} variant(s).",
+        id,
+        styleUrl,
+        manifest.allSources().size(),
+        baseStacks.size(),
+        base.sprites().size(),
+        variants.size());
+    return manifest;
+  }
+
+  private static String checkedStyleUrl(String styleUrl) {
     if (styleUrl == null || styleUrl.isBlank()) {
       throw new IllegalArgumentException("Style URL (urlTemplate) must not be blank.");
     }
@@ -470,18 +591,47 @@ public class StyleLayerService {
       throw new IllegalArgumentException("mapbox:// styles are not supported.");
     }
     if (!styleUrl.matches("(?i)^https?://.+")) {
-      throw new IllegalArgumentException("Style URL must be an http(s) URL.");
+      throw new IllegalArgumentException("Style URL must be an http(s) URL: " + styleUrl);
     }
+    return styleUrl;
+  }
 
+  /** State shared by the default style and its variants during one import. */
+  private record Shared(
+      Map<String, StyleSource> byTemplate, Set<String> usedDirs, List<String> warnings) {}
+
+  /** One fetched style document, before anything is written. */
+  private record Imported(
+      ObjectNode style,
+      Map<String, StyleSource> tileSources,
+      Map<String, String> sourceData,
+      Map<String, byte[]> dataFiles,
+      String glyphsUrl,
+      List<String> fontstacks,
+      Map<String, String> sprites,
+      boolean spriteArray) {
+
+    StyleManifest manifest(List<String> stacks, List<String> warnings, String importedAt) {
+      return new StyleManifest(
+          tileSources, sourceData, glyphsUrl, stacks, sprites, spriteArray, warnings, importedAt);
+    }
+  }
+
+  /**
+   * Fetches one style document and plans its sources and assets.
+   *
+   * @param dataPrefix prefix for the names of its data files (variants share {@code data/})
+   */
+  private Imported importStyle(StyleLayer layer, String styleUrl, String dataPrefix, Shared shared)
+      throws IOException {
     ObjectNode style = readObject(http.getOk(styleUrl), styleUrl);
     if (style.path("version").asInt(0) != 8) {
       throw new IllegalArgumentException("Not a MapLibre style (version 8 expected): " + styleUrl);
     }
-    List<String> warnings = new ArrayList<>();
+    List<String> warnings = shared.warnings();
 
     // ── Sources ────────────────────────────────────────────────────────────
     Map<String, StyleSource> tileSources = new LinkedHashMap<>();
-    Set<String> usedDirs = new HashSet<>();
     Map<String, byte[]> dataFiles = new LinkedHashMap<>();
     Map<String, String> sourceData = new LinkedHashMap<>();
     Set<String> dropped = new HashSet<>();
@@ -504,17 +654,27 @@ public class StyleLayerService {
               dropped.add(name);
             } else {
               PlannedSource p = planned.get();
-              String dir = uniqueDir(name, usedDirs);
-              tileSources.put(
-                  name,
-                  new StyleSource(
-                      dir, p.template(), p.attribution(), p.maxZoom(), p.info(), p.type()));
+              // The same tiles under another name, or in another variant: one cached copy.
+              StyleSource source =
+                  shared
+                      .byTemplate()
+                      .computeIfAbsent(
+                          p.template(),
+                          t ->
+                              new StyleSource(
+                                  uniqueDir(name, shared.usedDirs()),
+                                  p.template(),
+                                  p.attribution(),
+                                  p.maxZoom(),
+                                  p.info(),
+                                  p.type()));
+              tileSources.put(name, source);
             }
           }
           case "geojson" -> {
             JsonNode data = src.path("data");
             if (data.isString()) {
-              String file = fileName(name, "geojson");
+              String file = fileName(dataPrefix + name, "geojson");
               if (fetchData(resolve(styleUrl, data.asString()), file, dataFiles, name, warnings)) {
                 sourceData.put(name, file);
               } else {
@@ -524,7 +684,7 @@ public class StyleLayerService {
           }
           case "image" -> {
             String url = src.path("url").asString(null);
-            String file = url == null ? null : fileName(name, imageExtension(url));
+            String file = url == null ? null : fileName(dataPrefix + name, imageExtension(url));
             if (file != null
                 && fetchData(resolve(styleUrl, url), file, dataFiles, name, warnings)) {
               sourceData.put(name, file);
@@ -569,48 +729,53 @@ public class StyleLayerService {
         sprites.put(sid, resolve(styleUrl, surl));
       }
     }
+    return new Imported(
+        style, tileSources, sourceData, dataFiles, glyphsUrl, fontstacks, sprites, spriteArray);
+  }
 
-    // ── Write ──────────────────────────────────────────────────────────────
-    for (var e : dataFiles.entrySet()) {
+  /** Writes the default style, its data, sprites and (prefetched) glyphs into {@code root}. */
+  private void write(Path root, Imported style, List<String> fontstacks, List<String> warnings)
+      throws IOException {
+    for (var e : style.dataFiles().entrySet()) {
       StyleFiles.write(StyleFiles.dataIn(root, e.getKey()), e.getValue());
     }
-    for (var e : sprites.entrySet()) {
-      downloadSprite(root, e.getKey(), e.getValue(), warnings);
+    writeVariant(root, style, false, false, warnings, fontstacks);
+  }
+
+  /** Writes a variant's document plus whatever glyphs and sprites it does not share. */
+  private void writeVariant(
+      Path root, Imported style, boolean sharedGlyphs, boolean sharedSprites, List<String> warnings)
+      throws IOException {
+    writeVariant(root, style, sharedGlyphs, sharedSprites, warnings, style.fontstacks());
+  }
+
+  private void writeVariant(
+      Path root,
+      Imported style,
+      boolean sharedGlyphs,
+      boolean sharedSprites,
+      List<String> warnings,
+      List<String> fontstacks)
+      throws IOException {
+    if (!sharedSprites) {
+      for (var e : style.sprites().entrySet()) {
+        downloadSprite(root, e.getKey(), e.getValue(), warnings);
+      }
     }
-    if (glyphsUrl != null && configuration.getStyles().isPrefetchGlyphs()) {
+    if (!sharedGlyphs
+        && style.glyphsUrl() != null
+        && configuration.getStyles().isPrefetchGlyphs()) {
       for (String stack : fontstacks) {
-        downloadGlyphs(root, glyphsUrl, stack, warnings);
+        downloadGlyphs(root, style.glyphsUrl(), stack, warnings);
       }
     }
     try {
       StyleFiles.write(
           root.resolve(StyleFiles.STYLE_JSON),
-          mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(style));
+          mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(style.style()));
     } catch (JacksonException e) {
       throw new IOException(e.getMessage(), e);
     }
-    StyleManifest manifest =
-        new StyleManifest(
-            tileSources,
-            sourceData,
-            glyphsUrl,
-            fontstacks,
-            sprites,
-            spriteArray,
-            warnings,
-            Instant.now().toString());
-    files.writeManifest(root, manifest);
-
-    String id = layer.effectiveId();
-    warnings.forEach(w -> LOGGER.warn("Style layer '{}': {}", id, w));
-    LOGGER.info(
-        "Imported style for layer '{}' from {}: {} tile source(s), {} font stack(s), {} sprite(s).",
-        id,
-        styleUrl,
-        tileSources.size(),
-        fontstacks.size(),
-        sprites.size());
-    return manifest;
   }
 
   /**
@@ -726,8 +891,9 @@ public class StyleLayerService {
                 () -> {
                   permits.acquire();
                   try {
-                    HttpFetcher.Response r = http.get(glyphUrl(glyphsUrl, stack, range));
                     Path file = StyleFiles.fontIn(root, stack, range);
+                    if (Files.exists(file)) return null; // already stored (completeGlyphs)
+                    HttpFetcher.Response r = http.get(glyphUrl(glyphsUrl, stack, range));
                     if (r.ok()) {
                       StyleFiles.write(file, r.body());
                     } else if (r.status() == 404) {
@@ -928,6 +1094,14 @@ public class StyleLayerService {
    */
   static String resolve(String base, String ref) {
     if (ref.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")) return ref;
+    if (ref.startsWith("?")) {
+      // Query-only reference (RFC 3986 5.2.2): same path, new query. URI.resolve drops the path's
+      // last segment here.
+      int cut = base.indexOf('?');
+      int hash = base.indexOf('#');
+      if (cut < 0 || (hash >= 0 && hash < cut)) cut = hash;
+      return (cut < 0 ? base : base.substring(0, cut)) + ref;
+    }
     String escaped = ref.replace("{", "%7B").replace("}", "%7D");
     String resolved =
         URI.create(base.replace("{", "%7B").replace("}", "%7D")).resolve(escaped).toString();

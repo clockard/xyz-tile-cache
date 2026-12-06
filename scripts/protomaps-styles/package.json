@@ -1,0 +1,12 @@
+{
+  "name": "xyz-protomaps-styles",
+  "private": true,
+  "type": "module",
+  "description": "Generates the vendored Protomaps basemap flavor styles in src/main/resources/protomaps/",
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "dependencies": {
+    "@protomaps/basemaps": "5.7.2"
+  }
+}

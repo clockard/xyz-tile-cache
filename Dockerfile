@@ -1,4 +1,6 @@
 ARG JRE_IMAGE=alpine:3.24.4
+# Embedded STYLE renderer bundle (see the renderer-build stage).
+ARG CHIITILER_IMAGE=ghcr.io/kanahiro/chiitiler:v2.0.5@sha256:e3dc7e94061663a8dddc9a21a1cd08e41e688d32a2fe61f963e310255f3a5242
 
 # ── Stage 1: build go-pmtiles CLI ─────────────────────────────────────────────
 # golang:1.27-alpine tracks the latest Go 1.27.x patch, ensuring stdlib CVE
@@ -45,7 +47,47 @@ RUN go get go.opentelemetry.io/otel/sdk@v1.46.0 \
  && go mod tidy \
  && CGO_ENABLED=0 go build -o /usr/local/bin/pmtiles .
 
-# ── Stage 2: runtime image ────────────────────────────────────────────────────
+# ── Stage 2: embedded STYLE-layer renderer (chiitiler) ───────────────────────
+# chiitiler draws MapLibre styles for STYLE layers and runs inside this image (see entrypoint.sh).
+# Its JS bundle is copied from the upstream image (pinned by digest), but its native addons there
+# are glibc-only: @ml2drender/node publishes no musl build, so it is compiled here from source
+# (pure Rust, BSD-3) and dropped into native/, which its loader tries before the npm package;
+# @napi-rs/image does publish musl builds, fetched and hash-checked against npm's integrity.
+# The Rust stage runs on the build host and cross-compiles with cargo-zigbuild, so arm64 release
+# builds don't compile under QEMU. ML2DRENDER_VERSION/_COMMIT must match the @ml2drender/node
+# version chiitiler bundles (node_modules/@ml2drender/node/package.json) — bump them together.
+FROM --platform=$BUILDPLATFORM ${CHIITILER_IMAGE} AS chiitiler
+
+FROM --platform=$BUILDPLATFORM rust:1.100-alpine AS renderer-build
+ARG TARGETARCH
+ARG ML2DRENDER_VERSION=0.5.0
+ARG ML2DRENDER_COMMIT=f515ee19244d37f3f9d75d70829298f12dcc27e8
+ARG NAPI_IMAGE_VERSION=1.16.0
+ARG NAPI_IMAGE_SHA512_X64=51773015220410789af3f26124ee87dee7a14264ebb06f142bcb690f5aa9ce2f161f151580b272ba8552df32a6f1c9aa958ab4368d5ccaa53a8763a702b4a13b
+ARG NAPI_IMAGE_SHA512_ARM64=20b728b39703614430ea1d9ab72f010659b9078978239cb9da2d2d492538e0704cf2d98613ab145350d110f7ccc7534b841d875f8c6ed58f43350abbb485e1a5
+RUN apk add --no-cache git curl zig cargo-zigbuild
+RUN git clone --depth=1 --branch v${ML2DRENDER_VERSION} https://github.com/Kanahiro/ml2drender /src \
+ && test "$(git -C /src rev-parse HEAD)" = "${ML2DRENDER_COMMIT}"
+WORKDIR /src
+# -crt-static: a musl cdylib must link libc dynamically to load into node.
+RUN case "${TARGETARCH}" in \
+      amd64) RUST_ARCH=x86_64 NODE_ARCH=x64 SHA="${NAPI_IMAGE_SHA512_X64}" ;; \
+      arm64) RUST_ARCH=aarch64 NODE_ARCH=arm64 SHA="${NAPI_IMAGE_SHA512_ARM64}" ;; \
+      *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && TARGET="${RUST_ARCH}-unknown-linux-musl" \
+ && rustup target add "${TARGET}" \
+ && RUSTFLAGS="-C target-feature=-crt-static" \
+    cargo zigbuild --locked -p ml2drender-napi --profile native --target "${TARGET}" \
+ && mkdir -p /out/node_modules/@ml2drender/node/native "/out/node_modules/@napi-rs/image-linux-${NODE_ARCH}-musl" \
+ && cp "target/${TARGET}/native/libml2drender_napi.so" \
+       "/out/node_modules/@ml2drender/node/native/ml2drender.linux-${NODE_ARCH}.node" \
+ && curl -fsSL -o /tmp/napi-image.tgz \
+    "https://registry.npmjs.org/@napi-rs/image-linux-${NODE_ARCH}-musl/-/image-linux-${NODE_ARCH}-musl-${NAPI_IMAGE_VERSION}.tgz" \
+ && echo "${SHA}  /tmp/napi-image.tgz" | sha512sum -c - \
+ && tar xzf /tmp/napi-image.tgz -C "/out/node_modules/@napi-rs/image-linux-${NODE_ARCH}-musl" --strip-components=1
+
+# ── Stage 3: runtime image ────────────────────────────────────────────────────
 FROM $JRE_IMAGE
 ARG VERSION
 WORKDIR /app
@@ -60,21 +102,46 @@ RUN apk upgrade --no-cache
 # libx11/libxrender are transitive deps of gdal-tools/py3-gdal; pin to fix
 # CVE-2026-88806 (libX11 heap overflow) and CVE-2026-88807 (libXrender heap
 # overflow in RenderQueryPictFormats).
+# nodejs runs the embedded chiitiler renderer; @ml2drender/node needs ^24.22.1.
+# sqlite-libs (dep of gdal/proj/spatialite/python3) is taken from edge — the only package that
+# changes, no musl bump — for 3.54.1+, fixing CVE-2026-119373/119374 (FTS5 heap overflows) and
+# CVE-2026-119379 (session changeset heap overflow); v3.24 still ships 3.53.4. Keep it the LAST
+# apk step so later stable-only installs don't resolve against it. Drop --repository once v3.24
+# ships 3.54.x. The sqlite3 CLI is deliberately not installed (nothing uses it; CVE-2026-119586
+# .recover command injection is CLI-only and unfixed through 3.54.1).
 RUN apk add --no-cache gdal gdal-tools py3-gdal gdal-driver-png gdal-driver-jpeg\
  && apk add --no-cache "openjdk25-jre-headless>=25.0.5.1_p2-r0" \
  && apk add --no-cache "libxml2>=2.13.9-r1" \
  && apk add --no-cache "tiff>=4.7.2-r0" \
- && apk add --no-cache "openssl>=3.5.8-r0" "libcrypto3>=3.5.8-r0" "libssl3>=3.5.8-r0" "sqlite>=3.53.2" \
+ && apk add --no-cache "openssl>=3.5.8-r0" "libcrypto3>=3.5.8-r0" "libssl3>=3.5.8-r0" \
  && apk add --no-cache "c-ares>=1.34.8-r0" "libcurl>=8.23.0-r0" "libexpat>=2.9.0-r0" "giflib>=5.2.2-r2" \
     "p11-kit>=0.26.2-r0" "p11-kit-trust>=0.26.2-r0" \
  && apk add --no-cache "libx11>=1.8.14-r0" "libxrender>=0.9.13-r0" \
  && apk add --no-cache "pyc>=3.14.7-r0" "python3>=3.14.7-r0" "python3-pyc>=3.14.7-r0" \
-    "python3-pycache-pyc0>=3.14.7-r0"
+    "python3-pycache-pyc0>=3.14.7-r0" \
+ && apk add --no-cache "nodejs>=24.22.1" \
+ && apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main "sqlite-libs>=3.54.1-r0"
 COPY target/xyz-tile-cache-${VERSION}.jar /app/xyz-tile-cache.jar
 COPY --from=builder /usr/local/bin/pmtiles /usr/local/bin/pmtiles
+COPY --from=chiitiler /app/build /opt/renderer/build
+COPY --from=chiitiler /app/crs /opt/renderer/crs
+COPY --from=chiitiler /app/node_modules/@ml2drender/node /opt/renderer/node_modules/@ml2drender/node
+COPY --from=chiitiler /app/node_modules/@napi-rs/image /opt/renderer/node_modules/@napi-rs/image
+COPY --from=renderer-build /out/ /opt/renderer/
+COPY renderer/bind-localhost.mjs /opt/renderer/bind-localhost.mjs
 COPY entrypoint.sh /app/entrypoint.sh
 ENV JAVA_HOME=/usr/lib/jvm/java-25-openjdk
 ENV PATH="$JAVA_HOME/bin:$PATH"
+# Embedded renderer: entrypoint.sh starts it on 127.0.0.1:${CHIITILER_PORT} and the cache points
+# at it. XYZ_RENDER_EMBEDDED=false skips it (then set XYZ_RENDER_URL to an external renderer, or
+# blank to disable STYLE rendering). Sources come from this cache, so chiitiler caches nothing;
+# CHIITILER_PROCESSES=0 runs one render process per CPU.
+ENV XYZ_RENDER_EMBEDDED=true \
+    XYZ_RENDER_URL=http://127.0.0.1:3000 \
+    XYZ_RENDER_INTERNAL_BASE_URL=http://127.0.0.1:8383 \
+    CHIITILER_PORT=3000 \
+    CHIITILER_CACHE_METHOD=none \
+    CHIITILER_PROCESSES=0
 RUN chmod +x /app/entrypoint.sh && mkdir -p /app/tiles && mkdir -p /app/imports
 # Run as non-root (DS-0002). Fixed UID/GID so bind-mounted host dirs (e.g. /tmp/tiles)
 # can be chowned to match from outside the container.
@@ -83,5 +150,7 @@ RUN addgroup -g 1000 xyz && adduser -D -u 1000 -G xyz xyz \
 USER xyz
 EXPOSE 8383
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:8383/actuator/health || exit 1
+    CMD wget -q -O /dev/null http://127.0.0.1:8383/actuator/health \
+     && { [ "$XYZ_RENDER_EMBEDDED" != "true" ] \
+          || wget -q -O /dev/null "http://127.0.0.1:${CHIITILER_PORT}/health"; } || exit 1
 ENTRYPOINT ["/app/entrypoint.sh"]

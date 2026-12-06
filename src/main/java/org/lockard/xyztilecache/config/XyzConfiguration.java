@@ -255,6 +255,20 @@ public class XyzConfiguration {
     /** Timeout for one render request to the sidecar. */
     private int timeoutSeconds = 30;
 
+    /**
+     * Where the Protomaps flavors' fonts are fetched from (then stored per layer): {@code
+     * {url}/fonts/{fontstack}/{range}.pbf}. Their sprites are bundled in the jar.
+     */
+    private String protomapsAssetsUrl = "https://protomaps.github.io/basemaps-assets";
+
+    public String getProtomapsAssetsUrl() {
+      return protomapsAssetsUrl;
+    }
+
+    public void setProtomapsAssetsUrl(String protomapsAssetsUrl) {
+      this.protomapsAssetsUrl = protomapsAssetsUrl;
+    }
+
     public String getUrl() {
       return url;
     }

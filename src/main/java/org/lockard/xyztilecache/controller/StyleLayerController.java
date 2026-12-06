@@ -3,13 +3,16 @@ package org.lockard.xyztilecache.controller;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.RasterTileHandler;
+import org.lockard.xyztilecache.handler.StyledTileService;
 import org.lockard.xyztilecache.handler.TileNotFoundException;
+import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleSource;
@@ -18,6 +21,7 @@ import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.service.PmtilesManager;
+import org.lockard.xyztilecache.service.ProtomapsFlavors;
 import org.lockard.xyztilecache.service.StyleFiles;
 import org.lockard.xyztilecache.service.StyleLayerService;
 import org.lockard.xyztilecache.service.StyleRewriter;
@@ -43,9 +47,11 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The files behind a STYLE layer: the style rewritten to point at this cache, its cached sub-source
- * tiles, glyphs, sprites and GeoJSON/image data, plus an admin refresh. Every read follows the
- * STYLE layer's own ACL. The renderer reads these with its service token.
+ * The files behind a STYLE layer: the style (or a named variant, {@code ?style=}) rewritten to
+ * point at this cache, its cached sub-source tiles, glyphs, sprites and GeoJSON/image data, plus an
+ * admin refresh. A PMTiles basemap layer gets the same style, glyph and sprite endpoints for its
+ * Protomaps flavors. Every read follows the layer's own ACL. The renderer reads these with its
+ * service token.
  */
 @RestController
 @RequestMapping("/layers/{id}")
@@ -65,6 +71,8 @@ class StyleLayerController {
   private final PmtilesManager pmtilesManager;
   private final XyzConfiguration configuration;
   private final ObjectMapper mapper;
+  private final ProtomapsFlavors flavors;
+  private final StyledTileService styledTiles;
 
   StyleLayerController(
       LayerStore layerStore,
@@ -74,7 +82,11 @@ class StyleLayerController {
       RasterTileHandler rasterTileHandler,
       PmtilesManager pmtilesManager,
       XyzConfiguration configuration,
-      ObjectMapper mapper) {
+      ObjectMapper mapper,
+      ProtomapsFlavors flavors,
+      StyledTileService styledTiles) {
+    this.flavors = flavors;
+    this.styledTiles = styledTiles;
     this.pmtilesManager = pmtilesManager;
     this.layerStore = layerStore;
     this.accessService = accessService;
@@ -88,20 +100,29 @@ class StyleLayerController {
   /** A readable STYLE layer and its manifest, or the response to send instead. */
   private record Resolved(StyleLayer layer, StyleManifest manifest, ResponseEntity<?> error) {}
 
-  private Resolved resolve(String id) {
+  /**
+   * A readable layer with styled assets and the manifest of the requested style: a STYLE layer's
+   * own style or variant, or the Protomaps flavors of a PMTiles basemap layer.
+   *
+   * @param root directory the style's own fonts and sprites are stored under
+   */
+  private record Styled(Layer layer, StyleManifest manifest, Path root, ResponseEntity<?> error) {}
+
+  private ResponseEntity<?> denied(Layer layer) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    if (accessService.canRead(layer, auth)) return null;
+    boolean anonymous =
+        auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal());
+    return ResponseEntity.status(anonymous ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN)
+        .build();
+  }
+
+  private Resolved resolve(String id) {
     if (!(layerStore.getLayers().get(id) instanceof StyleLayer layer)) {
       return new Resolved(null, null, ResponseEntity.notFound().build());
     }
-    if (!accessService.canRead(layer, auth)) {
-      boolean anonymous =
-          auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal());
-      return new Resolved(
-          null,
-          null,
-          ResponseEntity.status(anonymous ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN)
-              .build());
-    }
+    ResponseEntity<?> denied = denied(layer);
+    if (denied != null) return new Resolved(null, null, denied);
     Optional<StyleManifest> manifest = files.manifest(id);
     if (manifest.isEmpty()) {
       return new Resolved(
@@ -114,6 +135,54 @@ class StyleLayerController {
   }
 
   /**
+   * @param style {@code null}/{@code "default"} for a STYLE layer's own style or a variant name;
+   *     ignored for PMTiles layers, whose flavors share one set of fonts and sprites
+   */
+  private Styled resolveStyled(String id, String style) {
+    Layer layer = layerStore.getLayers().get(id);
+    if (layer instanceof StyleLayer) {
+      Resolved r = resolve(id);
+      if (r.error() != null) return new Styled(null, null, null, r.error());
+      Optional<StyleManifest> variant = r.manifest().variant(style);
+      if (variant.isEmpty()) {
+        return new Styled(
+            null,
+            null,
+            null,
+            ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body("Layer '" + id + "' has no imported style '" + style + "'."));
+      }
+      return new Styled(layer, variant.get(), files.styleRoot(id, style), null);
+    }
+    if (layer == null || style != null || flavors.flavors(layer).isEmpty()) {
+      return new Styled(null, null, null, ResponseEntity.notFound().build());
+    }
+    ResponseEntity<?> denied = denied(layer);
+    if (denied != null) return new Styled(null, null, null, denied);
+    try {
+      return new Styled(layer, flavors.manifest(), files.layerDir(id), null);
+    } catch (IOException e) {
+      LOGGER.error("Bundled Protomaps styles are unreadable.", e);
+      return new Styled(null, null, null, ResponseEntity.internalServerError().build());
+    }
+  }
+
+  /** The styles tiles of any layer can be requested in with {@code ?style=}. */
+  @GetMapping(value = "/styles", produces = MediaType.APPLICATION_JSON_VALUE)
+  ResponseEntity<?> styles(@PathVariable("id") String id) {
+    Layer layer = layerStore.getLayers().get(id);
+    if (layer == null) return ResponseEntity.notFound().build();
+    ResponseEntity<?> denied = denied(layer);
+    if (denied != null) return denied;
+    return ResponseEntity.ok(
+        Map.of(
+            "default",
+            StyledTileService.defaultStyle(layer),
+            "styles",
+            styledTiles.styleNames(layer)));
+  }
+
+  /**
    * The style with every URL pointing at this cache. {@code internal=true} uses {@code
    * xyz.render.internalBaseUrl} (how the renderer reaches the cache) instead of the request's own
    * base URL.
@@ -121,17 +190,13 @@ class StyleLayerController {
   @GetMapping(value = "/style.json", produces = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<?> styleJson(
       @PathVariable("id") String id,
-      @RequestParam(name = "internal", defaultValue = "false") boolean internal) {
-    Resolved r = resolve(id);
-    if (r.error() != null) return r.error();
-    ObjectNode upstream;
-    try {
-      JsonNode node = mapper.readTree(files.styleDocument(id).toFile());
-      if (!(node instanceof ObjectNode obj)) throw new IOException("style.json is not an object");
-      upstream = obj;
-    } catch (IOException | JacksonException e) {
-      LOGGER.error("Failed to read stored style of layer '{}'.", id, e);
-      return ResponseEntity.internalServerError().body("Stored style is unreadable.");
+      @RequestParam(name = "internal", defaultValue = "false") boolean internal,
+      @RequestParam(name = "style", required = false) String style) {
+    if (style != null && (style.isBlank() || style.equals(StyleManifest.DEFAULT_STYLE))) {
+      style = null;
+    }
+    if (style != null && !StyleLayer.isValidStyleName(style)) {
+      return ResponseEntity.badRequest().body("Invalid style name.");
     }
     // The renderer cannot send headers: hand its token back on every URL so the tile, glyph and
     // sprite requests it makes are authorized too. Only the renderer (already holding the token)
@@ -142,16 +207,64 @@ class StyleLayerController {
         accessService.isRenderer(auth) && token != null && !token.isBlank()
             ? Map.of(RenderTokenAuthFilter.PARAM, token)
             : Map.of();
+
+    Layer any = layerStore.getLayers().get(id);
+    if (any != null && !(any instanceof StyleLayer)) {
+      return flavorStyle(any, style, internal, query);
+    }
+    Styled r = resolveStyled(id, style);
+    if (r.error() != null) return r.error();
+    StyleLayer layer = (StyleLayer) r.layer();
+    ObjectNode upstream;
+    try {
+      JsonNode node = mapper.readTree(r.root().resolve(StyleFiles.STYLE_JSON).toFile());
+      if (!(node instanceof ObjectNode obj)) throw new IOException("style.json is not an object");
+      upstream = obj;
+    } catch (IOException | JacksonException e) {
+      LOGGER.error("Failed to read stored style '{}' of layer '{}'.", style, id, e);
+      return ResponseEntity.internalServerError().body("Stored style is unreadable.");
+    }
+    StyleManifest root = files.manifest(id).orElse(r.manifest());
+    String own = style == null ? "" : "/" + StyleFiles.STYLES + "/" + style;
+    boolean sharedGlyphs = java.util.Objects.equals(r.manifest().glyphsUrl(), root.glyphsUrl());
+    boolean sharedSprites =
+        r.manifest().sprites().equals(root.sprites())
+            && r.manifest().spriteArray() == root.spriteArray();
     ObjectNode served =
         StyleRewriter.rewrite(
             upstream,
             id,
             r.manifest(),
             new StyleRewriter.Target(baseUrl(internal), query),
-            new java.util.HashSet<>(r.layer().excludedLayers()));
+            new java.util.HashSet<>(layer.excludedLayers()),
+            sharedGlyphs ? "" : own,
+            sharedSprites ? "" : own);
     return ResponseEntity.ok()
-        .header(HttpHeaders.CACHE_CONTROL, visibility(r.layer()) + ", no-cache")
+        .header(HttpHeaders.CACHE_CONTROL, visibility(layer) + ", no-cache")
         .body(served);
+  }
+
+  /** A Protomaps flavor of a PMTiles basemap layer, drawn from the layer's own vector tiles. */
+  private ResponseEntity<?> flavorStyle(
+      Layer layer, String style, boolean internal, Map<String, String> query) {
+    List<String> available = flavors.flavors(layer);
+    if (style == null || !available.contains(style)) {
+      return ResponseEntity.status(HttpStatus.NOT_FOUND)
+          .body(
+              available.isEmpty()
+                  ? "Layer '" + layer.effectiveId() + "' has no predefined styles."
+                  : "Unknown style. Available: " + String.join(", ", available) + ".");
+    }
+    ResponseEntity<?> denied = denied(layer);
+    if (denied != null) return denied;
+    try {
+      return ResponseEntity.ok()
+          .header(HttpHeaders.CACHE_CONTROL, visibility(layer) + ", no-cache")
+          .body(flavors.style(layer, style, baseUrl(internal), query));
+    } catch (IOException e) {
+      LOGGER.error("Bundled Protomaps style '{}' is unreadable.", style, e);
+      return ResponseEntity.internalServerError().build();
+    }
   }
 
   /** A cached sub-source tile, fetched from upstream on a miss like any XYZ tile. */
@@ -205,18 +318,22 @@ class StyleLayerController {
     return new ResponseEntity<>(tile.data(), headers, HttpStatus.OK);
   }
 
-  @GetMapping("/fonts/{fontstack}/{range}.pbf")
+  @GetMapping({"/fonts/{fontstack}/{range}.pbf", "/styles/{style}/fonts/{fontstack}/{range}.pbf"})
   ResponseEntity<?> glyphs(
       @PathVariable("id") String id,
+      @PathVariable(name = "style", required = false) String style,
       @PathVariable("fontstack") String fontstack,
       @PathVariable("range") String range) {
     if (!StyleFiles.isSafeFontstack(fontstack) || !StyleFiles.isValidRange(range)) {
       return ResponseEntity.badRequest().build();
     }
-    Resolved r = resolve(id);
+    if (style != null && !StyleLayer.isValidStyleName(style)) {
+      return ResponseEntity.badRequest().build();
+    }
+    Styled r = resolveStyled(id, style);
     if (r.error() != null) return r.error();
     try {
-      return asset(r.layer(), PROTOBUF, service.glyphs(id, r.manifest(), fontstack, range));
+      return asset(r.layer(), PROTOBUF, service.glyphs(r.root(), r.manifest(), fontstack, range));
     } catch (HttpFetcher.FetchException e) {
       LOGGER.debug(
           "Glyphs {} {} for layer '{}' unavailable: {}", fontstack, range, id, e.getMessage());
@@ -227,10 +344,14 @@ class StyleLayerController {
     }
   }
 
-  /** {@code name} is {@code {spriteId}} or {@code {spriteId}@2x}; {@code ext} json or png. */
-  @GetMapping("/sprite/{name}.{ext}")
+  /**
+   * {@code name} is {@code {spriteId}} or {@code {spriteId}@2x}; {@code ext} json or png. A sprite
+   * missing on disk is fetched (online) and stored on first use.
+   */
+  @GetMapping({"/sprite/{name}.{ext}", "/styles/{style}/sprite/{name}.{ext}"})
   ResponseEntity<?> sprite(
       @PathVariable("id") String id,
+      @PathVariable(name = "style", required = false) String style,
       @PathVariable("name") String name,
       @PathVariable("ext") String ext) {
     String ratio = name.endsWith("@2x") ? "@2x" : "";
@@ -238,10 +359,26 @@ class StyleLayerController {
     if (!StyleFiles.isSafeSpriteId(spriteId) || !(ext.equals("json") || ext.equals("png"))) {
       return ResponseEntity.badRequest().build();
     }
-    Resolved r = resolve(id);
+    if (style != null && !StyleLayer.isValidStyleName(style)) {
+      return ResponseEntity.badRequest().build();
+    }
+    Styled r = resolveStyled(id, style);
     if (r.error() != null) return r.error();
     MediaType type = ext.equals("json") ? MediaType.APPLICATION_JSON : MediaType.IMAGE_PNG;
-    return file(r.layer(), files.sprite(id, spriteId, ratio, ext), type);
+    try {
+      Optional<byte[]> data =
+          r.layer() instanceof StyleLayer
+              ? service.sprite(r.root(), r.manifest(), spriteId, ratio, ext)
+              : flavors.bundledSprite(spriteId, ratio, ext);
+      return data.<ResponseEntity<?>>map(d -> asset(r.layer(), type, d))
+          .orElseGet(() -> ResponseEntity.notFound().build());
+    } catch (HttpFetcher.FetchException e) {
+      LOGGER.debug("Sprite {} for layer '{}' unavailable: {}", name, id, e.getMessage());
+      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
+    } catch (IOException e) {
+      LOGGER.warn("Failed to serve sprite {} for layer '{}'.", name, id, e);
+      return ResponseEntity.internalServerError().build();
+    }
   }
 
   @GetMapping("/data/{file:.+}")
@@ -283,7 +420,7 @@ class StyleLayerController {
     return ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
   }
 
-  private ResponseEntity<?> file(StyleLayer layer, Path path, MediaType type) {
+  private ResponseEntity<?> file(Layer layer, Path path, MediaType type) {
     if (!Files.isRegularFile(path)) {
       return ResponseEntity.notFound().build();
     }
@@ -295,14 +432,14 @@ class StyleLayerController {
     }
   }
 
-  private static ResponseEntity<?> asset(StyleLayer layer, MediaType type, byte[] data) {
+  private static ResponseEntity<?> asset(Layer layer, MediaType type, byte[] data) {
     return ResponseEntity.ok()
         .contentType(type)
         .header(HttpHeaders.CACHE_CONTROL, visibility(layer) + ", max-age=" + ASSET_MAX_AGE_SECONDS)
         .body(data);
   }
 
-  private static String visibility(StyleLayer layer) {
+  private static String visibility(Layer layer) {
     return layer.isPublic() ? "public" : "private";
   }
 

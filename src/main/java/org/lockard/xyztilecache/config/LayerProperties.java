@@ -48,6 +48,7 @@ public class LayerProperties {
   // STYLE specifics (tileSize above is shared; urlTemplate is the style URL)
   private List<String> excludedSources = new ArrayList<>();
   private List<String> excludedLayers = new ArrayList<>();
+  private java.util.Map<String, String> styles;
   private String format;
   private int scale = 1;
 
@@ -174,7 +175,8 @@ public class LayerProperties {
               allowedUsers,
               allowedGroups,
               excludedSources,
-              excludedLayers);
+              excludedLayers,
+              styles);
     };
   }
 
@@ -448,5 +450,13 @@ public class LayerProperties {
 
   public void setExcludedLayers(List<String> excludedLayers) {
     this.excludedLayers = excludedLayers;
+  }
+
+  public java.util.Map<String, String> getStyles() {
+    return styles;
+  }
+
+  public void setStyles(java.util.Map<String, String> styles) {
+    this.styles = styles;
   }
 }

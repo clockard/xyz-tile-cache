@@ -20,6 +20,8 @@
     <div class="layer-selector">
       <label for="layer-select">Layer</label>
       <select id="layer-select"></select>
+      <label for="style-select" id="style-select-label" class="hidden">Style</label>
+      <select id="style-select" class="hidden" title="Predefined look, rendered on the server"></select>
     </div>
     <div class="toolbar-actions">
       <button id="manage-layers-btn" class="admin-only hidden">
@@ -304,7 +306,13 @@
             <div class="form-row">
               <div class="field-hint">The style (style.json URL), its fonts, sprites and every tile
                 source it uses are stored with this layer; tiles are drawn on demand by the
-                renderer. Put style variants in the URL, e.g. <code>?view=topo</code>.</div>
+                renderer.</div>
+            </div>
+            <div class="form-row">
+              <label for="lf-styles">Named styles <span class="field-hint">(optional; one per line,
+                <code>name = URL</code>, the URL may be relative, e.g. <code>topo = ?view=topo</code>;
+                pick one with <code>?style=name</code>)</span></label>
+              <textarea id="lf-styles" rows="2" placeholder="topo = ?view=topo"></textarea>
             </div>
             <div class="form-row form-row-half">
               <div>

@@ -9,8 +9,8 @@ A caching proxy for map tiles. It sits between your map client and any tile sour
 - Raster tile sources — XYZ (standard slippy map), WMTS-REST, WMTS-KVP, and WMS.
 - Time-aware sources — weather radar, daily satellite imagery (URL `{time}` substitution or WMTS `TIME` dimension).
 - User-uploaded local layers — upload a GeoTIFF and the proxy tiles it with `gdal2tiles` and serves it as a `LOCAL` layer.
-- PMTiles layers — `PMTILES` layers served from a local or remote PMTiles archive, vector or raster as the archive's header declares; areas can be preloaded on demand via a normal preload that includes the layer, and per-layer `initZoom > 0` triggers a world-covering download at startup.
-- MapLibre style layers — a `STYLE` layer takes a MapLibre `style.json` URL (e.g. the Open Waters Seascape or Seamap charts) and serves it as ordinary PNG/WebP tiles for raster clients (OpenLayers, Leaflet, QGIS). The style, its fonts, sprites and every tile source it uses (vector `.pbf`, raster, Terrarium `.webp` elevation) are stored in the layer's directory; a renderer sidecar draws each tile on demand from them, so it also works offline. Rendered images are never stored.
+- PMTiles layers — `PMTILES` layers served from a local or remote PMTiles archive, vector or raster as the archive's header declares; areas can be preloaded on demand via a normal preload that includes the layer, and per-layer `initZoom > 0` triggers a world-covering download at startup. A Protomaps basemap archive can also be rendered as raster tiles in a predefined look (`?style=dark`, `light`, `white`, `grayscale`, `black`) while its vector tiles stay available.
+- MapLibre style layers — a `STYLE` layer takes a MapLibre `style.json` URL (e.g. the Open Waters Seascape or Seamap charts) and serves it as ordinary PNG/WebP tiles for raster clients (OpenLayers, Leaflet, QGIS). The style, its fonts, sprites and every tile source it uses (vector `.pbf`, raster, Terrarium `.webp` elevation) are stored in the layer's directory; a renderer embedded in the image draws each tile on demand from them, so it also works offline. Rendered images are never stored. One layer can carry several named looks (`?style=topo`) that share its cached sources.
 - Authenticated layer management — JSON-driven CRUD with Keycloak (JWT) or a single shared admin token, plus per-layer ACLs.
 - Tile import/export — download a portable zip of cached raster tiles and/or cached vector tiles (optionally clipped to a bounding box), then re-import it on any other instance. Per-layer ACLs are enforced on both endpoints.
 - Startup auto-import — drop zip files into a watched directory and the proxy ingests them on boot, skipping files it has already processed.
@@ -337,11 +337,42 @@ PMTiles bundles for a layer are stored in `{baseTileDirectory}/{id}/`. All `.pmt
 
 Override the remote source URL per environment with the `PMTILES_SOURCE_URL` env var (substituted in the YAML default above).
 
+#### Rendered flavors (`?style=`)
+
+An archive in the [Protomaps basemap](https://docs.protomaps.com/basemaps/layers) schema (such as
+`build.protomaps.com`) can also be served as raster tiles in one of the Protomaps flavors, the
+looks on maps.protomaps.com:
+
+```
+/tilesZYX/protomaps/{z}/{y}/{x}.png?style=dark     # light | dark | white | grayscale | black
+```
+
+- The extension picks the image format (`png`, `webp`, `jpg`). Without `?style` (or with
+  `?style=vector`) the layer serves its raw vector tiles as before.
+- The embedded renderer draws each tile from the layer's own cached vector tiles, so a flavor
+  works offline wherever the vector tiles are cached. Rendered images are never stored. Rendered
+  zooms go up to 22, overzooming the archive's deepest tiles.
+- A layer offers flavors when its archive's metadata lists the schema's `earth`, `water`, `roads`
+  and `places` layers. `GET /layers/{id}/styles` lists them; other archives return 400 for
+  `?style=`.
+- The flavors' sprites are bundled in the jar. Their fonts are fetched on first use from
+  `xyz.render.protomapsAssetsUrl` (default `https://protomaps.github.io/basemaps-assets`) and
+  stored in the layer's directory (`fonts/`).
+- The styles are generated from `@protomaps/basemaps` (English labels) and bundled, with their
+  sprites, in `src/main/resources/protomaps/`. To upgrade, bump the version in
+  `scripts/protomaps-styles/package.json`, then run `npm ci && npm run generate` there.
+
 ### MapLibre style layers (STYLE)
 
-A `STYLE` layer's `urlTemplate` is a MapLibre `style.json`. Style variants go in its query (e.g.
-Seascape's `?view=topo` or `?unit=ft`). Rendering options: `format` (`png`, `webp`, `jpg`),
-`tileSize` (256 or 512) and `scale` (2 for high-DPI tiles).
+A `STYLE` layer's `urlTemplate` is a MapLibre `style.json`. Rendering options: `format` (`png`,
+`webp`, `jpg`), `tileSize` (256 or 512) and `scale` (2 for high-DPI tiles).
+
+`styles` adds named variants of the style (e.g. Seascape's `?view=topo` or `?unit=ft`). A tile
+request picks one with `?style=<name>`; without it the layer draws its own style. Each value is a
+style URL, absolute or relative to `urlTemplate`. Variants share the layer's cached sources: a
+source with the same tile URL is cached once, whichever style uses it. Their fonts and sprites
+are shared too when they are the same as the default style's; otherwise they are stored under
+`styles/{name}/`. A request's `.png`/`.webp`/`.jpg` with `?style=` also picks the image format.
 
 ```yaml
 xyz:
@@ -352,6 +383,10 @@ xyz:
       urlTemplate: "https://tiles.openwaters.io/seascape/style.json"
       format: png
       tileSize: 256
+      excludedSources: [osm]       # tile.openstreetmap.org blocks tile caches
+      styles:                      # optional: /tilesZYX/seascape/{z}/{y}/{x}.png?style=topo
+        topo: "?view=topo"
+        feet: "?unit=ft"
 ```
 
 `excludedSources` lists style sources to leave out of the layer. They are dropped on import
@@ -382,11 +417,11 @@ sprite/{id}[@2x].{json,png}                sprites
 data/{file}                                GeoJSON / image sources
 sources/{source}/{z}/{x}/{y}.{ext}         cached tiles of each tile source
 sources/{source}/*.pmtiles                 archives of a pmtiles:// source (bbox extracts)
+styles/{name}/style.json                   a named variant (plus fonts/ and sprite/ if its own)
 ```
 
-Each tile request is drawn by the renderer sidecar
-([chiitiler](https://github.com/Kanahiro/chiitiler), see `docker-compose.yml`) from
-`/layers/{id}/style.json`. That copy of the style points every source, glyph and sprite back at
+Each tile request is drawn by the embedded renderer
+([chiitiler](https://github.com/Kanahiro/chiitiler)) from `/layers/{id}/style.json`. That copy of the style points every source, glyph and sprite back at
 this cache. Source tiles are fetched and cached on demand like any XYZ tile and served offline.
 
 The import has these rules:
@@ -409,17 +444,25 @@ defined in `application.yml` are imported after startup (`xyz.styles.importOnSta
 offline mode).
 
 Preloading a STYLE layer fills its sources, each limited to its own zoom range. Exporting one
-always includes all style files, plus the source tiles inside the bbox and zoom range.
+always includes all style files (named variants too), plus the source tiles inside the bbox and
+zoom range.
+
+Exports are meant to be imported by offline instances, so an online export first fetches any
+glyph ranges not stored yet (all ranges of every font stack the style uses). The same goes for a
+PMTiles basemap layer's flavors: the export carries their glyphs and the layer's basemap marker,
+so the flavors stay available offline even with only cached tiles and no archive. Their sprites
+are in the jar.
 
 ```yaml
 xyz:
   render:
-    url: http://renderer:3000              # chiitiler; blank = STYLE tiles return 503
-    internalBaseUrl: http://xyz-tile-cache:8383  # how the renderer reaches the cache
+    url: ${XYZ_RENDER_URL:}                # chiitiler; blank = STYLE tiles return 503
+    internalBaseUrl: ${XYZ_RENDER_INTERNAL_BASE_URL:}  # how the renderer reaches the cache
     serviceToken: ${XYZ_RENDER_SERVICE_TOKEN:}   # needed when STYLE layers have ACLs
     memoryCacheBytes: 0                    # optional in-memory cache of rendered tiles
     maxAgeSeconds: 300                     # browser Cache-Control for rendered tiles
     margin: 0                              # extra pixels rendered per side (edge labels)
+    protomapsAssetsUrl: https://protomaps.github.io/basemaps-assets  # PMTiles flavors' fonts
   styles:
     excludedSourceHosts: [tile.openstreetmap.org]
     prefetchGlyphs: true                   # else glyph ranges are fetched on first use
@@ -428,8 +471,24 @@ xyz:
 
 The renderer can't send headers, so it authenticates with `serviceToken` passed as a
 `renderToken` query parameter on the internal style's URLs. The token is read-only: GET/HEAD,
-every layer. It is only handed back to a caller that already presents it. Keep the renderer on an
-internal network.
+every layer. It is only handed back to a caller that already presents it.
+
+#### Embedded renderer (Docker image)
+
+The Docker image runs chiitiler next to the JVM, so STYLE layers need no extra container.
+`entrypoint.sh` starts it on `127.0.0.1:3000` (only reachable inside the container) and restarts
+it if it exits; the image sets `XYZ_RENDER_URL=http://127.0.0.1:3000` and
+`XYZ_RENDER_INTERNAL_BASE_URL=http://127.0.0.1:8383`. With no `XYZ_RENDER_SERVICE_TOKEN` set, a
+random one is generated at each start. The container health check covers the renderer too.
+
+| Variable | Default | |
+|---|---|---|
+| `XYZ_RENDER_EMBEDDED` | `true` | `false` skips the renderer; then point `XYZ_RENDER_URL` at an external one, or blank it |
+| `CHIITILER_PROCESSES` | `0` | render processes; `0` = one per CPU |
+| `CHIITILER_PORT` | `3000` | change `XYZ_RENDER_URL` with it |
+
+Outside Docker (`mvn spring-boot:run`) STYLE tiles return 503 unless `xyz.render.url` points at
+a running chiitiler. Keep an external renderer on an internal network.
 
 ### Startup bounding-box preloading
 
@@ -480,13 +539,15 @@ Responses:
 | `DELETE` | `/layers/{id}` | admin | Remove a layer and delete its cached tiles from disk. |
 | `POST` | `/layers/geotiff` | admin | Multipart upload (`name`, `file`, optional `allowedUsers`, `allowedGroups`). Tiles the GeoTIFF with `gdal2tiles.py` and registers it as a `LOCAL` layer. |
 
-STYLE layers also serve (per the layer's ACL):
+STYLE layers also serve (per the layer's ACL). PMTiles basemap layers serve `styles`,
+`style.json?style=<flavor>`, `fonts` and `sprite` for their flavors:
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/layers/{id}/style.json` | per-layer | The style, pointing at this cache (`?internal=true`: at `xyz.render.internalBaseUrl`). |
+| `GET` | `/layers/{id}/styles` | per-layer | Any layer: `{"default": "default"\|"vector", "styles": [...]}`, the names `?style=` accepts on its tiles. |
+| `GET` | `/layers/{id}/style.json` | per-layer | The style, pointing at this cache (`?internal=true`: at `xyz.render.internalBaseUrl`; `?style=<name>`: a variant or flavor). |
 | `GET` | `/layers/{id}/sources/{source}/{z}/{x}/{y}.{ext}` | per-layer | A cached tile of one of the style's sources. |
-| `GET` | `/layers/{id}/fonts/{fontstack}/{range}.pbf`, `/sprite/{name}.{json,png}`, `/data/{file}` | per-layer | Glyphs (missing ranges are empty), sprites, GeoJSON/image data. |
+| `GET` | `/layers/{id}/fonts/{fontstack}/{range}.pbf`, `/sprite/{name}.{json,png}`, `/data/{file}` | per-layer | Glyphs (missing ranges are empty), sprites (fetched on first use if missing), GeoJSON/image data. A variant's own fonts and sprites are under `/layers/{id}/styles/{name}/`. |
 | `POST` | `/layers/{id}/refresh` | admin | Re-import the style from its URL. |
 | `POST` | `/layers/style-preview` | admin | `{"url": …}` → the style's name, its sources (type, URL, number of style layers, and whether the import would drop it anyway) and its style layers (id, type, source, source-layer). |
 
@@ -841,7 +902,7 @@ docker run \
 
 ### Docker Compose
 
-The bundled `docker-compose.yml` brings up Keycloak and the renderer sidecar (chiitiler, for `STYLE` layers; not published to the host) alongside the tile-cache, and wires `KEYCLOAK_ISSUER_URI`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI` and `XYZ_RENDER_*` so the containers can talk:
+The bundled `docker-compose.yml` brings up Keycloak alongside the tile-cache (which renders `STYLE` layers itself) and wires `KEYCLOAK_ISSUER_URI` and `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI` so the containers can talk:
 
 ```bash
 docker compose up -d

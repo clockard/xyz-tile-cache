@@ -1115,6 +1115,7 @@ body {
 }
 
 .lm-form-scroll select,
+.lm-form-scroll textarea,
 .lm-form-scroll input[type="text"],
 .lm-form-scroll input[type="number"] {
   width: 100%;
@@ -1129,7 +1130,13 @@ body {
   color: #666;
 }
 
+.lm-form-scroll textarea {
+  font-family: var(--mono, ui-monospace, monospace);
+  resize: vertical;
+}
+
 .lm-form-scroll select:focus,
+.lm-form-scroll textarea:focus,
 .lm-form-scroll input:focus {
   outline: none;
   box-shadow: var(--focus-ring);

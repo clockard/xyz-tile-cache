@@ -37,6 +37,7 @@ const SSO_SILENT_CHECK_KEY = 'xyz-sso-silent';
 // ── DOM refs ──────────────────────────────────────────────────────────────────
 
 let layerSelect, drawBtn, downloadsBtn, uploadGeoTiffBtn, manageLayersBtn;
+let styleSelect, styleSelectLabel;
 let downloadsPanel, downloadsList;
 let preloadOverlay, bboxDisplay, zoomSlider, zoomValue, preloadNameInput;
 let preloadLayersContainer, preloadWarningRow;
@@ -57,7 +58,7 @@ let lfPmtilesSection, lfPmtilesFiles, lfPmtilesHint;
 let lfWmsSection, lfWmsLayers, lfWmsStyles, lfWmsFormat, lfWmsVersion;
 let lfWmsTileSize, lfWmsTransparent, lfWmsTime;
 let lfAttribution, lfMaxZoom, lfExpiration, lfAllowedUsers, lfAllowedGroups;
-let lfStyleSection, lfFormat, lfTileSize, lfHidpi, lfStyleSources;
+let lfStyleSection, lfFormat, lfTileSize, lfHidpi, lfStyleSources, lfStyles;
 let lfStyleLayersRow, lfStyleLayers, lfStyleLayerFilter;
 // The style whose sources the form lists: { url, sources } once loaded, null otherwise.
 let stylePreview = null;
@@ -80,6 +81,8 @@ const VECTOR_MAX_ZOOM = 15;
 
 document.addEventListener('DOMContentLoaded', async () => {
   layerSelect      = document.getElementById('layer-select');
+  styleSelect      = document.getElementById('style-select');
+  styleSelectLabel = document.getElementById('style-select-label');
   drawBtn          = document.getElementById('draw-btn');
   downloadsBtn     = document.getElementById('downloads-btn');
   uploadGeoTiffBtn = document.getElementById('upload-geotiff-btn');
@@ -158,6 +161,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   lfTileSize          = document.getElementById('lf-tile-size');
   lfHidpi             = document.getElementById('lf-hidpi');
   lfStyleSources      = document.getElementById('lf-style-sources');
+  lfStyles            = document.getElementById('lf-styles');
   lfStyleLayersRow    = document.getElementById('lf-style-layers-row');
   lfStyleLayers       = document.getElementById('lf-style-layers');
   lfStyleLayerFilter  = document.getElementById('lf-style-layer-filter');
@@ -168,6 +172,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   layerSelect.addEventListener('change', () => switchLayer(layerSelect.value));
+  styleSelect.addEventListener('change', () => {
+    saveStyleChoice(layerSelect.value, styleSelect.value);
+    switchLayer(layerSelect.value);
+  });
   drawBtn.addEventListener('click', toggleDraw);
   downloadsBtn.addEventListener('click', toggleDownloadsPanel);
   uploadGeoTiffBtn.addEventListener('click', showGeoTiffModal);
@@ -920,9 +928,89 @@ async function resolvePmtilesFormat(layer) {
   layer.tileFormat = 'pbf';
 }
 
+// ── Named styles (?style=) ────────────────────────────────────────────────────
+
+const STYLE_CHOICE_STORAGE_KEY = 'xyz-tile-cache.style-choice';
+
+function loadStyleChoices() {
+  try {
+    return JSON.parse(localStorage.getItem(STYLE_CHOICE_STORAGE_KEY) || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveStyleChoice(layerId, style) {
+  const choices = loadStyleChoices();
+  choices[layerId] = style;
+  localStorage.setItem(STYLE_CHOICE_STORAGE_KEY, JSON.stringify(choices));
+}
+
+/**
+ * The styles a layer's tiles can be rendered in: a STYLE layer's variants, or the Protomaps
+ * flavors of a PMTiles basemap. Fetched once per layer; `{ default, styles: [] }` for none.
+ */
+async function layerStyles(layer) {
+  if (layer.styleInfo) return layer.styleInfo;
+  const id = layer.id || layer.name;
+  let info = { default: layer.sourceType === 'STYLE' ? 'default' : 'vector', styles: [] };
+  if (layer.sourceType === 'STYLE' || isPmtilesLayer(layer)) {
+    try {
+      const resp = await authFetch(apiPath(`/layers/${encodeURIComponent(id)}/styles`));
+      if (resp.ok) info = await resp.json();
+    } catch (e) {
+      // no picker
+    }
+  }
+  layer.styleInfo = info;
+  return info;
+}
+
+/** The style the map shows for a layer: the stored choice if the layer still has it. */
+function currentStyle(name, layer) {
+  const info = layer.styleInfo;
+  if (!info) return null;
+  const chosen = loadStyleChoices()[name];
+  return chosen && chosen !== info.default && info.styles.includes(chosen) ? chosen : null;
+}
+
+/** Fills the style picker for the selected layer; hidden when it has nothing to pick. */
+async function updateStylePicker(name, layer) {
+  const info = await layerStyles(layer);
+  if (layerSelect.value !== name) return; // switched away meanwhile
+  const options = info.default === 'vector' && info.styles.length
+    ? ['vector', ...info.styles]
+    : info.styles;
+  const show = options.length > 1;
+  styleSelect.classList.toggle('hidden', !show);
+  styleSelectLabel.classList.toggle('hidden', !show);
+  styleSelect.replaceChildren(
+    ...options.map((s) => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = s === 'vector' ? 'Vector' : s.charAt(0).toUpperCase() + s.slice(1);
+      return opt;
+    })
+  );
+  styleSelect.value = currentStyle(name, layer) || info.default;
+}
+
 function switchLayer(name) {
   const layer = layerMap[name] || {};
-  if (isPmtilesLayer(layer)) {
+  if (!layer.styleInfo) {
+    // Learn the layer's styles first, then draw it in the stored choice.
+    styleSelect.classList.add('hidden');
+    styleSelectLabel.classList.add('hidden');
+    layerStyles(layer).then(() => {
+      if (layerSelect.value === name) switchLayer(name);
+    });
+  } else {
+    updateStylePicker(name, layer);
+  }
+  const style = currentStyle(name, layer);
+  if (style) {
+    switchToRenderedStyle(name, layer, style);
+  } else if (isPmtilesLayer(layer)) {
     if ((layer.tileFormat || 'pbf') === 'pbf') {
       switchToVectorPmtiles(name, layer);
     } else {
@@ -955,6 +1043,26 @@ function switchLayer(name) {
     );
   }
   updateAttribution(layer.attribution || '');
+}
+
+/** A STYLE variant or a PMTiles flavor: raster tiles drawn by the server's renderer. */
+function switchToRenderedStyle(name, layer, style) {
+  const isStyleLayer = layer.sourceType === 'STYLE';
+  const ext = isStyleLayer ? (layer.format || 'png') : 'png';
+  setMapTileLayer(
+    new ol.layer.Tile({
+      source: new ol.source.XYZ({
+        url: apiPath(
+          `/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.${ext}?style=${encodeURIComponent(style)}`
+        ),
+        crossOrigin: 'anonymous',
+        tileSize: isStyleLayer ? (layer.tileSize || 256) : 256,
+        tilePixelRatio: isStyleLayer && layer.scale > 1 ? layer.scale : 1,
+        maxZoom: isStyleLayer ? (layer.maxZoom || 22) : 22,
+        tileLoadFunction: authTileLoadFunction
+      })
+    })
+  );
 }
 
 /** A PMTiles layer whose archive holds raster tiles is drawn like any other raster source. */
@@ -2243,6 +2351,9 @@ function populateLayerForm(layer) {
   lfFormat.value = layer && layer.format ? layer.format : 'png';
   lfTileSize.value = layer && layer.tileSize ? String(layer.tileSize) : '256';
   lfHidpi.checked = !!(layer && layer.scale > 1);
+  lfStyles.value = layer && layer.styles
+    ? Object.entries(layer.styles).map(([k, v]) => `${k} = ${v}`).join('\n')
+    : '';
   stylePreview = null;
   stylePreviewPendingUrl = null;
   stylePreviewExcluded = [];
@@ -2335,6 +2446,9 @@ function readLayerForm() {
     layer.format = lfFormat.value;
     layer.tileSize = parseInt(lfTileSize.value, 10) || 256;
     layer.scale = lfHidpi.checked ? 2 : 1;
+    const styles = parseNamedStyles(lfStyles.value);
+    if (styles === null) return null;
+    layer.styles = styles;
   }
   if (sourceType === 'WMTS_KVP') {
     layer.wmtsLayerName = lfWmtsLayer.value.trim();
@@ -2359,6 +2473,24 @@ function readLayerForm() {
     layer.wmsTime = lfWmsTime.checked;
   }
   return layer;
+}
+
+/** `name = URL` lines → { name: URL }; null (after a toast) when a line is malformed. */
+function parseNamedStyles(text) {
+  const styles = {};
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const eq = line.indexOf('=');
+    const name = eq > 0 ? line.slice(0, eq).trim() : '';
+    const url = eq > 0 ? line.slice(eq + 1).trim() : '';
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name) || name === 'default' || !url) {
+      showToast(`Named style "${line}": use name = URL (lowercase name, not "default")`, 'error');
+      return null;
+    }
+    styles[name] = url;
+  }
+  return styles;
 }
 
 /** Uploads archives to /layers/{id}/pmtiles. Returns an error message, or null on success. */

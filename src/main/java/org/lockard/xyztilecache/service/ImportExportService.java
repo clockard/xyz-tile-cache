@@ -56,6 +56,7 @@ public class ImportExportService {
   private static final Pattern SAFE_PMTILES_NAME =
       Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.pmtiles");
   private static final Pattern CACHED_TILE_TAIL = Pattern.compile("\\d+/\\d+/\\d+\\.pbf");
+  private static final Pattern CACHED_ANY_TILE = Pattern.compile("\\d+/\\d+/\\d+\\.[a-z]+");
   private static final Set<String> XYZ_TILE_EXTS =
       Set.of("png", "jpg", "jpeg", "webp", "gif", "pbf");
 
@@ -66,6 +67,8 @@ public class ImportExportService {
   private final LayerAccessService layerAccessService;
   private final TileInventoryStore inventory;
   private final StyleFiles styleFiles;
+  private final StyleLayerService styleLayerService;
+  private final ProtomapsFlavors flavors;
 
   public ImportExportService(
       XyzConfiguration configuration,
@@ -74,8 +77,12 @@ public class ImportExportService {
       ObjectMapper objectMapper,
       LayerAccessService layerAccessService,
       TileInventoryStore inventory,
-      StyleFiles styleFiles) {
+      StyleFiles styleFiles,
+      StyleLayerService styleLayerService,
+      ProtomapsFlavors flavors) {
     this.styleFiles = styleFiles;
+    this.styleLayerService = styleLayerService;
+    this.flavors = flavors;
     this.configuration = configuration;
     this.pmtilesManager = pmtilesManager;
     this.layerStore = layerStore;
@@ -148,6 +155,7 @@ public class ImportExportService {
       throws IOException {
     String layerId = layer.effectiveId();
     Path sourcesDir = layerDir.resolve(StyleFiles.SOURCES);
+    completeStyleGlyphs(layerId, layerDir);
     try (var paths = Files.walk(layerDir)) {
       for (Path p : paths.filter(Files::isRegularFile).sorted().toList()) {
         if (p.startsWith(sourcesDir) && bbox != null) continue;
@@ -159,7 +167,7 @@ public class ImportExportService {
     if (bbox == null) return;
     Optional<StyleManifest> manifest = styleFiles.manifest(layerId);
     if (manifest.isEmpty()) return;
-    for (StyleSource source : manifest.get().sources().values()) {
+    for (StyleSource source : manifest.get().allSources()) {
       Layer tileLayer = source.toTileLayer(layer);
       Path sourceDir = sourcesDir.resolve(source.dir());
       if (!Files.isDirectory(sourceDir)) continue;
@@ -182,6 +190,55 @@ public class ImportExportService {
     }
   }
 
+  /**
+   * An export may be imported by an offline instance, which can only draw labels from glyphs in the
+   * package: fill in (online) the ranges that were never requested here, for the default style and
+   * every variant with glyphs of its own.
+   */
+  private void completeStyleGlyphs(String layerId, Path layerDir) {
+    Optional<StyleManifest> manifest = styleFiles.manifest(layerId);
+    if (manifest.isEmpty()) return;
+    try {
+      styleLayerService.completeGlyphs(layerDir, manifest.get());
+      for (var e : manifest.get().variants().entrySet()) {
+        StyleManifest v = e.getValue();
+        if (v.glyphsUrl() != null && !v.glyphsUrl().equals(manifest.get().glyphsUrl())) {
+          styleLayerService.completeGlyphs(StyleFiles.variantIn(layerDir, e.getKey()), v);
+        }
+      }
+    } catch (IOException | RuntimeException e) {
+      LOGGER.warn(
+          "Could not complete glyphs of layer '{}' for export: {}", layerId, e.getMessage());
+    }
+  }
+
+  /**
+   * A PMTiles basemap layer's Protomaps flavors need their glyphs (completed online first, like a
+   * STYLE layer's) and the detection marker, which keeps the flavors available on an instance that
+   * has only cached tiles and cannot read the archive's metadata. Sprites are in the jar.
+   */
+  private void addFlavorFiles(ZipOutputStream zos, Layer layer, Path layerDir) throws IOException {
+    if (flavors.flavors(layer).isEmpty()) return;
+    String layerId = layer.effectiveId();
+    try {
+      styleLayerService.completeGlyphs(layerDir, flavors.manifest());
+    } catch (IOException | RuntimeException e) {
+      LOGGER.warn(
+          "Could not complete glyphs of layer '{}' for export: {}", layerId, e.getMessage());
+    }
+    Path marker = layerDir.resolve(ProtomapsFlavors.MARKER);
+    if (Files.exists(marker)) writeEntry(zos, layerId + "/" + ProtomapsFlavors.MARKER, marker);
+    Path fonts = layerDir.resolve(StyleFiles.FONTS);
+    if (!Files.isDirectory(fonts)) return;
+    try (var paths = Files.walk(fonts)) {
+      for (Path p : paths.filter(Files::isRegularFile).sorted().toList()) {
+        String rel = layerDir.relativize(p).toString().replace('\\', '/');
+        if (rel.endsWith(".tmp") || rel.contains("/.")) continue;
+        writeEntry(zos, layerId + "/" + rel, p);
+      }
+    }
+  }
+
   private void addPmtilesLayer(
       ZipOutputStream zos,
       String layerId,
@@ -191,6 +248,7 @@ public class ImportExportService {
       Integer maxZoom,
       Layer layer)
       throws IOException {
+    addFlavorFiles(zos, layer, layerDir);
     List<Path> pmtilesFiles;
     try (Stream<Path> files = Files.list(layerDir)) {
       pmtilesFiles = files.filter(p -> p.getFileName().toString().endsWith(".pmtiles")).toList();
@@ -208,6 +266,8 @@ public class ImportExportService {
             .forEach(
                 p -> {
                   String rel = layerDir.relativize(p).toString().replace('\\', '/');
+                  // Only {z}/{x}/{y} tiles: the flavors' glyphs (fonts/) are .pbf too.
+                  if (!CACHED_ANY_TILE.matcher(rel).matches()) return;
                   try {
                     writeEntry(zos, layerId + "/" + rel, p);
                   } catch (IOException e) {
@@ -496,6 +556,7 @@ public class ImportExportService {
     // (size cap, denied layer) still leaves the files it already wrote on disk.
     Map<String, long[]> written = new HashMap<>();
     Set<String> styleLayersTouched = new HashSet<>();
+    Set<String> flavorLayersTouched = new HashSet<>();
     // Per STYLE layer, decided at its first style entry: may this package write the style's own
     // files? Deciding per entry would flip to "no" as soon as the package's manifest lands, and
     // skip the entries after it (style.json sorts after style-manifest.json).
@@ -550,6 +611,15 @@ public class ImportExportService {
             if (tile) tilesWritten++;
             if (tail.endsWith(".pmtiles")) pmtilesImported++;
           }
+        } else if (layerStore.getLayers().get(layerId) instanceof Layer l
+            && l.sourceType() == Layer.SourceType.PMTILES
+            && flavorEntryPath(layerDir, tail) != null) {
+          Path flavorTarget = flavorEntryPath(layerDir, tail);
+          Files.createDirectories(flavorTarget.getParent());
+          long previous = TileInventoryStore.sizeOrMissing(flavorTarget);
+          long bytes = copyEntry(zis, flavorTarget, baseDir, budget);
+          accumulate(written, layerId, 0, bytes - Math.max(previous, 0));
+          flavorLayersTouched.add(layerId);
         } else if (TILE_TAIL.matcher(tail).matches() || CACHED_TILE_TAIL.matcher(tail).matches()) {
           Files.createDirectories(target.getParent());
           long previous = TileInventoryStore.sizeOrMissing(target);
@@ -581,6 +651,8 @@ public class ImportExportService {
       }
     } finally {
       written.forEach((id, delta) -> inventory.recordBulk(id, delta[0], delta[1]));
+      // A detection marker may have arrived: detect the flavors again.
+      flavorLayersTouched.forEach(flavors::forget);
       // Archives and manifests may have arrived: reopen the STYLE layers' PMTiles sources.
       for (String id : styleLayersTouched) {
         if (layerStore.getLayers().get(id) instanceof StyleLayer style) {
@@ -606,20 +678,16 @@ public class ImportExportService {
         return layerDir.resolve(tail);
       }
       String[] parts = tail.split("/");
-      if (parts.length == 3 && parts[0].equals(StyleFiles.FONTS) && parts[2].endsWith(".pbf")) {
-        return StyleFiles.fontIn(layerDir, parts[1], parts[2].substring(0, parts[2].length() - 4));
+      // A named variant: its document plus any glyphs and sprites of its own.
+      if (parts.length >= 3 && parts[0].equals(StyleFiles.STYLES)) {
+        Path variantRoot = StyleFiles.variantIn(layerDir, parts[1]);
+        String rest = tail.substring(parts[0].length() + parts[1].length() + 2);
+        return rest.equals(StyleFiles.STYLE_JSON)
+            ? variantRoot.resolve(rest)
+            : assetPath(variantRoot, rest);
       }
-      if (parts.length == 2 && parts[0].equals(StyleFiles.SPRITE)) {
-        int dot = parts[1].lastIndexOf('.');
-        if (dot <= 0) return null;
-        String base = parts[1].substring(0, dot);
-        String ratio = base.endsWith("@2x") ? "@2x" : "";
-        return StyleFiles.spriteIn(
-            layerDir,
-            base.substring(0, base.length() - ratio.length()),
-            ratio,
-            parts[1].substring(dot + 1));
-      }
+      Path asset = assetPath(layerDir, tail);
+      if (asset != null) return asset;
       if (parts.length == 2 && parts[0].equals(StyleFiles.DATA)) {
         return StyleFiles.dataIn(layerDir, parts[1]);
       }
@@ -638,6 +706,40 @@ public class ImportExportService {
       return null;
     }
     return null;
+  }
+
+  /**
+   * A glyph ({@code fonts/{stack}/{range}.pbf}) or sprite ({@code sprite/{id}[@2x].{json,png}})
+   * under {@code root}, validated like the live endpoints validate it; null for anything else.
+   */
+  private static Path assetPath(Path root, String rel) {
+    String[] parts = rel.split("/");
+    if (parts.length == 3 && parts[0].equals(StyleFiles.FONTS) && parts[2].endsWith(".pbf")) {
+      return StyleFiles.fontIn(root, parts[1], parts[2].substring(0, parts[2].length() - 4));
+    }
+    if (parts.length == 2 && parts[0].equals(StyleFiles.SPRITE)) {
+      int dot = parts[1].lastIndexOf('.');
+      if (dot <= 0) return null;
+      String base = parts[1].substring(0, dot);
+      String ratio = base.endsWith("@2x") ? "@2x" : "";
+      return StyleFiles.spriteIn(
+          root,
+          base.substring(0, base.length() - ratio.length()),
+          ratio,
+          parts[1].substring(dot + 1));
+    }
+    return null;
+  }
+
+  /** A PMTiles layer's flavor file: a glyph or the detection marker; null for anything else. */
+  private static Path flavorEntryPath(Path layerDir, String tail) {
+    if (tail.equals(ProtomapsFlavors.MARKER)) return layerDir.resolve(tail);
+    if (!tail.startsWith(StyleFiles.FONTS + "/")) return null;
+    try {
+      return assetPath(layerDir, tail);
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
   }
 
   /**

@@ -55,6 +55,14 @@ public class PmtilesReader implements Closeable {
     return readRawBytes(offset, length);
   }
 
+  /** The archive's JSON metadata, decompressed (empty array when it has none). */
+  public byte[] metadata() throws IOException {
+    if (header.metadataLength() <= 0) return new byte[0];
+    return decompress(
+        readRawBytes(header.metadataOffset(), header.metadataLength()),
+        header.internalCompression());
+  }
+
   public Optional<TileResult> getTile(int z, int x, int y) throws IOException {
     long id = tileId(z, x, y);
     PmtilesEntry entry = findEntry(rootDir, id);

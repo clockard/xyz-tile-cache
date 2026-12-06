@@ -296,7 +296,7 @@ public class PreloadService {
         .manifest(style.effectiveId())
         .map(
             m ->
-                m.sources().values().stream()
+                m.allSources().stream()
                     .filter(source -> !source.isPmtiles())
                     .map(source -> source.toTileLayer(style))
                     .toList())
@@ -315,7 +315,7 @@ public class PreloadService {
         .manifest(style.effectiveId())
         .map(
             m ->
-                m.sources().values().stream()
+                m.allSources().stream()
                     .filter(StyleSource::isPmtiles)
                     .map(source -> source.toTileLayer(style))
                     .toList())
