@@ -128,7 +128,13 @@ body {
   white-space: nowrap;
 }
 
-#layer-select {
+/* Separates the Style picker from the layer dropdown before it. */
+#style-select-label {
+  margin-left: 0.4rem;
+}
+
+#layer-select,
+#style-select {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
@@ -139,7 +145,8 @@ body {
   max-width: 200px;
 }
 
-#layer-select:focus-visible {
+#layer-select:focus-visible,
+#style-select:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
   border-color: var(--accent);
