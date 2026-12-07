@@ -42,7 +42,11 @@ class DefaultStyleLayersTest {
             .toList();
     assertThat(styles).extracting(StyleLayer::id).containsExactly("seascape", "seamap");
     // The topo view is a named style of seascape, sharing its cached sources.
-    assertThat(styles.get(0).styles()).containsExactly(java.util.Map.entry("topo", "?view=topo"));
+    assertThat(styles.get(0).styles())
+        .containsEntry("topo", "?view=topo")
+        .containsEntry("feet", "?unit=ft")
+        .containsKeys("fathoms", "bands", "safety-5m", "hillshade", "relief")
+        .hasSize(7);
     assertThat(styles.get(1).styles()).isEmpty();
     // OSM's tile servers block caches: Seascape's OSM base layer is left out.
     assertThat(styles.get(0).excludedSources()).containsExactly("osm");

@@ -349,7 +349,7 @@ xyz:
     - id: "seascape"
       name: "Open Waters Seascape"
       sourceType: STYLE
-      urlTemplate: "https://tiles.openwaters.io/seascape/style.json"   # unit=m|ft|fm, shading=relief|bands
+      urlTemplate: "https://tiles.openwaters.io/seascape/style.json"
       format: png                 # png | webp | jpg (a tile URL's .png/.webp/.jpg also picks it)
       tileSize: 256               # 256 | 512
       scale: 1                    # 2 = high-DPI (@2x) tiles
@@ -360,10 +360,18 @@ xyz:
       # Named variants, picked per request with ?style=<name> (no ?style = the style above).
       # Each is a style URL, absolute or relative to urlTemplate; variants share the layer's
       # cached sources, fonts and sprites where they are the same.
+      # Chart options (combinable, e.g. "?unit=ft&shading=bands"): unit=m|ft|fm,
+      # shading=relief|bands, safety=<metres> (shallower water drawn as danger). Other views:
+      # topo, hillshade, relief (adds tiles.mapterhorn.com land terrain); globe is relief with a
+      # 3D projection, which flat tiles can't show.
       styles:
         topo: "?view=topo"
-        # feet: "?unit=ft"
-        # bands: "?shading=bands"
+        feet: "?unit=ft"
+        fathoms: "?unit=fm"
+        bands: "?shading=bands"
+        safety-5m: "?safety=5"
+        hillshade: "?view=hillshade"
+        relief: "?view=relief"
 
     - id: "seamap"
       name: "Open Waters Seamap"
