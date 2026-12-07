@@ -15,6 +15,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
+import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -98,12 +99,26 @@ public class StyleFiles {
     }
   }
 
+  /**
+   * {@code candidate}, normalized, when it lies inside {@code root}; otherwise an {@link
+   * IllegalArgumentException}. Every path built from request values goes through this, on top of
+   * the per-name checks, so no name can ever reach outside the directory it belongs to.
+   */
+  static Path inside(Path root, Path candidate) {
+    Path base = root.toAbsolutePath().normalize();
+    Path path = candidate.toAbsolutePath().normalize();
+    if (!path.startsWith(base) || path.equals(base)) {
+      throw new IllegalArgumentException("Path escapes " + base + ".");
+    }
+    return path;
+  }
+
   // ── Paths (relative to a layer directory or a staging root) ────────────────
 
   public static Path fontIn(Path root, String fontstack, String range) {
     require(isSafeFontstack(fontstack), "font stack");
     require(isValidRange(range), "glyph range");
-    return root.resolve(FONTS).resolve(fontstack).resolve(range + ".pbf");
+    return inside(root, root.resolve(FONTS).resolve(fontstack).resolve(range + ".pbf"));
   }
 
   /** {@code ratioSuffix} is "" or "@2x"; {@code ext} is json or png. */
@@ -111,23 +126,25 @@ public class StyleFiles {
     require(isSafeSpriteId(spriteId), "sprite id");
     require(ratioSuffix.isEmpty() || ratioSuffix.equals("@2x"), "sprite ratio");
     require(ext.equals("json") || ext.equals("png"), "sprite extension");
-    return root.resolve(SPRITE).resolve(spriteId + ratioSuffix + "." + ext);
+    return inside(root, root.resolve(SPRITE).resolve(spriteId + ratioSuffix + "." + ext));
   }
 
   /** Where variant {@code name}'s document and own assets live under {@code root}. */
   public static Path variantIn(Path root, String name) {
     require(StyleLayer.isValidStyleName(name) && !name.equals("default"), "style name");
-    return root.resolve(STYLES).resolve(name);
+    return inside(root, root.resolve(STYLES).resolve(name));
   }
 
   public static Path dataIn(Path root, String fileName) {
     require(isSafeDataFile(fileName), "data file name");
-    return root.resolve(DATA).resolve(fileName);
+    return inside(root, root.resolve(DATA).resolve(fileName));
   }
 
-  /** The layer's directory. {@code layerId} must already be a validated layer id. */
+  /** The layer's directory; {@link IllegalArgumentException} for anything but a valid layer id. */
   public Path layerDir(String layerId) {
-    return Paths.get(configuration.getBaseTileDirectory()).resolve(layerId);
+    require(layerId != null && LayerStore.SAFE_LAYER_ID.matcher(layerId).matches(), "layer id");
+    Path base = Paths.get(configuration.getBaseTileDirectory());
+    return inside(base, base.resolve(layerId));
   }
 
   public Path styleDocument(String layerId) {

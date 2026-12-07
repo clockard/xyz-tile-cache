@@ -134,4 +134,45 @@ class NamedStylesUnitTest {
     assertThatThrownBy(() -> StyleFiles.variantIn(root, "default"))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void paths_neverEscapeTheirRoot() {
+    Path root = Path.of("/tmp/layer");
+    assertThatThrownBy(() -> StyleFiles.inside(root, root.resolve("../other")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> StyleFiles.inside(root, root))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(StyleFiles.inside(root, root.resolve("fonts/./a.pbf")))
+        .isEqualTo(Path.of("/tmp/layer/fonts/a.pbf"));
+    assertThatThrownBy(() -> StyleFiles.fontIn(root, "..", "0-255"))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    var config = new org.lockard.xyztilecache.config.XyzConfiguration();
+    config.setBaseTileDirectory("/tmp/base");
+    var files = new StyleFiles(config, JsonMapper.builder().build());
+    assertThat(files.layerDir("chart")).isEqualTo(Path.of("/tmp/base/chart"));
+    for (String bad : new String[] {"..", "../etc", "a/b", "", "."}) {
+      assertThatThrownBy(() -> files.layerDir(bad))
+          .as(bad)
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    assertThatThrownBy(() -> files.layerDir(null)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void placeholderPattern_linearOnUnclosedBraces() {
+    String hostile = "{" + "{|".repeat(50_000);
+    org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+        java.time.Duration.ofSeconds(2),
+        () -> {
+          var m = StyleLayerService.PLACEHOLDER.matcher(hostile);
+          while (m.find()) {
+            // nothing: the scan itself must finish quickly
+          }
+        });
+    var m = StyleLayerService.PLACEHOLDER.matcher("https://h/{z}/{x}/{y}.png?k={key}");
+    java.util.List<String> found = new java.util.ArrayList<>();
+    while (m.find()) found.add(m.group(1));
+    assertThat(found).containsExactly("z", "x", "y", "key");
+  }
 }

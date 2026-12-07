@@ -73,7 +73,9 @@ public class StyleLayerService {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(StyleLayerService.class);
 
-  private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}]*)}");
+  // [^{}] rather than [^}]: linear time on unclosed input like "{{{{...", which an untrusted style
+  // or TileJSON could otherwise use to stall the import (polynomial backtracking).
+  static final Pattern PLACEHOLDER = Pattern.compile("\\{([^{}]*)}");
   private static final Set<String> SUPPORTED_PLACEHOLDERS = Set.of("z", "x", "y");
   private static final Pattern HOST = Pattern.compile("^[a-zA-Z][a-zA-Z0-9+.-]*://([^/:?#]+)");
   private static final int GLYPH_FETCH_CONCURRENCY = 8;
