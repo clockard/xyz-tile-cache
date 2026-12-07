@@ -1,0 +1,18 @@
+{
+    "tilejson": "3.0.0",
+    "schema": 1,
+    "name": "Open Waters Bathymetry (raster)",
+    "tiles": [
+        "https://tiles.openwaters.io/seascape/{z}/{x}/{y}.webp"
+    ],
+    "minzoom": 0,
+    "maxzoom": 18,
+    "bounds": [
+        -180,
+        -85.0511287,
+        180,
+        85.0511287
+    ],
+    "encoding": "terrarium",
+    "attribution": "<a href=\"https://openwaters.io/charts/seascape#license\">\u00a9 Open Waters</a> "
+}

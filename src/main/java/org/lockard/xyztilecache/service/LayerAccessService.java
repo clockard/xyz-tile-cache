@@ -17,6 +17,9 @@ public class LayerAccessService {
   static final String USERNAME_CLAIM = "preferred_username";
   static final String GROUPS_CLAIM = "groups";
 
+  /** Granted to the renderer sidecar by {@code RenderTokenAuthFilter}: read-only, every layer. */
+  public static final String RENDERER_AUTHORITY = "ROLE_RENDERER";
+
   private final String adminAuthority;
 
   public LayerAccessService(XyzConfiguration configuration) {
@@ -25,6 +28,13 @@ public class LayerAccessService {
 
   public boolean canRead(Layer layer, Authentication auth) {
     return checkAccess(layer.isPublic(), layer.allowedUsers(), layer.allowedGroups(), auth);
+  }
+
+  /** Read check for anything carrying a user/group ACL (empty lists = public). */
+  public boolean canRead(
+      List<String> allowedUsers, List<String> allowedGroups, Authentication auth) {
+    return checkAccess(
+        allowedUsers.isEmpty() && allowedGroups.isEmpty(), allowedUsers, allowedGroups, auth);
   }
 
   public boolean canViewPreload(Preload preload, Authentication auth) {
@@ -43,7 +53,7 @@ public class LayerAccessService {
     if (!isAuthenticated(auth)) {
       return false;
     }
-    if (hasAdminRole(auth)) {
+    if (hasAdminRole(auth) || isRenderer(auth)) {
       return true;
     }
     if (!(auth.getPrincipal() instanceof Jwt jwt)) {
@@ -69,6 +79,15 @@ public class LayerAccessService {
     return auth != null
         && auth.isAuthenticated()
         && !"anonymousUser".equals(String.valueOf(auth.getPrincipal()));
+  }
+
+  /** True for the renderer sidecar's service token (read-only access to every layer). */
+  public boolean isRenderer(Authentication auth) {
+    if (auth == null || auth.getAuthorities() == null) return false;
+    for (GrantedAuthority authority : auth.getAuthorities()) {
+      if (RENDERER_AUTHORITY.equals(authority.getAuthority())) return true;
+    }
+    return false;
   }
 
   public boolean isAdmin(Authentication auth) {

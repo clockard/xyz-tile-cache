@@ -7,6 +7,8 @@ import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileSourceInfo;
 import org.lockard.xyztilecache.model.WmsLayer;
 import org.lockard.xyztilecache.model.WmtsKvpLayer;
 import org.lockard.xyztilecache.model.WmtsRestLayer;
@@ -33,6 +35,22 @@ public class LayerProperties {
   private List<String> allowedGroups = new ArrayList<>();
   private Map<String, String> headers = new HashMap<>();
   private String timeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+
+  // XYZ TileJSON metadata (optional; vector .pbf and raster-dem sources)
+  private Integer minZoom;
+  private Integer tileSize;
+  private String encoding;
+  private String scheme;
+
+  /** Full TileJSON metadata as written in layers.json / exported layer.json (wins over above). */
+  private TileSourceInfo sourceInfo;
+
+  // STYLE specifics (tileSize above is shared; urlTemplate is the style URL)
+  private List<String> excludedSources = new ArrayList<>();
+  private List<String> excludedLayers = new ArrayList<>();
+  private java.util.Map<String, String> styles;
+  private String format;
+  private int scale = 1;
 
   // WMTS KVP specifics
   private String wmtsLayerName;
@@ -65,7 +83,10 @@ public class LayerProperties {
               allowedUsers,
               allowedGroups,
               headers,
-              timeFormat);
+              timeFormat,
+              sourceInfo != null
+                  ? sourceInfo
+                  : TileSourceInfo.orNull(minZoom, tileSize, encoding, scheme, null, null));
       case WMTS_REST ->
           new WmtsRestLayer(
               id,
@@ -139,6 +160,23 @@ public class LayerProperties {
               tileExpirationMinutes,
               allowedUsers,
               allowedGroups);
+      case STYLE ->
+          new StyleLayer(
+              id,
+              name,
+              urlTemplate,
+              format,
+              tileSize == null ? 0 : tileSize,
+              scale,
+              attribution,
+              maxZoom,
+              initZoom,
+              tileExpirationMinutes,
+              allowedUsers,
+              allowedGroups,
+              excludedSources,
+              excludedLayers,
+              styles);
     };
   }
 
@@ -340,5 +378,85 @@ public class LayerProperties {
 
   public void setWmsExtraParams(Map<String, String> wmsExtraParams) {
     this.wmsExtraParams = wmsExtraParams == null ? new HashMap<>() : wmsExtraParams;
+  }
+
+  public Integer getMinZoom() {
+    return minZoom;
+  }
+
+  public void setMinZoom(Integer minZoom) {
+    this.minZoom = minZoom;
+  }
+
+  public Integer getTileSize() {
+    return tileSize;
+  }
+
+  public void setTileSize(Integer tileSize) {
+    this.tileSize = tileSize;
+  }
+
+  public String getEncoding() {
+    return encoding;
+  }
+
+  public void setEncoding(String encoding) {
+    this.encoding = encoding;
+  }
+
+  public String getScheme() {
+    return scheme;
+  }
+
+  public void setScheme(String scheme) {
+    this.scheme = scheme;
+  }
+
+  public String getFormat() {
+    return format;
+  }
+
+  public void setFormat(String format) {
+    this.format = format;
+  }
+
+  public int getScale() {
+    return scale;
+  }
+
+  public void setScale(int scale) {
+    this.scale = scale;
+  }
+
+  public TileSourceInfo getSourceInfo() {
+    return sourceInfo;
+  }
+
+  public void setSourceInfo(TileSourceInfo sourceInfo) {
+    this.sourceInfo = sourceInfo;
+  }
+
+  public List<String> getExcludedSources() {
+    return excludedSources;
+  }
+
+  public void setExcludedSources(List<String> excludedSources) {
+    this.excludedSources = excludedSources;
+  }
+
+  public List<String> getExcludedLayers() {
+    return excludedLayers;
+  }
+
+  public void setExcludedLayers(List<String> excludedLayers) {
+    this.excludedLayers = excludedLayers;
+  }
+
+  public java.util.Map<String, String> getStyles() {
+    return styles;
+  }
+
+  public void setStyles(java.util.Map<String, String> styles) {
+    this.styles = styles;
   }
 }

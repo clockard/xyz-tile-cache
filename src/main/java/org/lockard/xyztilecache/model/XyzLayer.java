@@ -6,7 +6,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** XYZ raster layer: {@code https://example.com/{z}/{x}/{y}.png}-style templated URL. */
+/**
+ * XYZ layer: {@code https://example.com/{z}/{x}/{y}.png}-style templated URL. Holds raster tiles
+ * (png/jpg/webp/gif, including raster-dem) or raw vector tiles ({@code .pbf}/{@code .mvt}), as the
+ * template's extension says. {@code sourceInfo} carries optional TileJSON metadata.
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record XyzLayer(
     @JsonProperty("id") String id,
@@ -19,7 +23,8 @@ public record XyzLayer(
     @JsonProperty("allowedUsers") List<String> allowedUsers,
     @JsonProperty("allowedGroups") List<String> allowedGroups,
     @JsonProperty("headers") Map<String, String> headers,
-    @JsonProperty("timeFormat") String timeFormat)
+    @JsonProperty("timeFormat") String timeFormat,
+    @JsonProperty("sourceInfo") TileSourceInfo sourceInfo)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
@@ -33,6 +38,44 @@ public record XyzLayer(
     headers = headers == null ? Map.of() : Map.copyOf(headers);
   }
 
+  /** Layer without TileJSON metadata (the shape used before vector XYZ sources). */
+  public XyzLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      Map<String, String> headers,
+      String timeFormat) {
+    this(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        headers,
+        timeFormat,
+        null);
+  }
+
+  @Override
+  public boolean isVectorTiles() {
+    return "pbf".equals(tileFileExtension());
+  }
+
+  @Override
+  public int effectiveMinZoom() {
+    return sourceInfo != null && sourceInfo.minZoom() != null ? sourceInfo.minZoom() : 0;
+  }
+
   @Override
   public SourceType sourceType() {
     return SourceType.XYZ;
@@ -40,6 +83,9 @@ public record XyzLayer(
 
   @Override
   public String tileFileExtension() {
+    if (sourceInfo != null && sourceInfo.format() != null) {
+      return sourceInfo.format();
+    }
     return UrlExtensions.fromUrl(urlTemplate);
   }
 
@@ -56,20 +102,27 @@ public record XyzLayer(
         allowedUsers,
         allowedGroups,
         headers,
-        timeFormat);
+        timeFormat,
+        sourceInfo);
   }
 
-  /** Builds the upstream tile URL by substituting z/x/y/time. */
+  /** Builds the upstream tile URL by substituting z/x/y/time. {@code y} is always XYZ order. */
   public String buildUrl(int z, int x, int y, String timeString) {
+    long upstreamY = sourceInfo != null && sourceInfo.isTms() ? (1L << z) - 1 - y : y;
     String url =
         urlTemplate
             .replace("{x}", String.valueOf(x))
-            .replace("{y}", String.valueOf(y))
+            .replace("{y}", String.valueOf(upstreamY))
             .replace("{z}", String.valueOf(z));
     if (doesUrlHaveTime() && timeString != null) {
       url = url.replace("{time}", timeString);
     }
     return url;
+  }
+
+  /** Tile file extension implied by a URL template ({@code png} when it says nothing). */
+  public static String extensionOf(String urlTemplate) {
+    return UrlExtensions.fromUrl(urlTemplate);
   }
 
   /**
@@ -91,6 +144,7 @@ public record XyzLayer(
         case "webp" -> "webp";
         case "gif" -> "gif";
         case "png" -> "png";
+        case "pbf", "mvt" -> "pbf";
         default -> "png";
       };
     }

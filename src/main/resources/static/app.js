@@ -37,6 +37,7 @@ const SSO_SILENT_CHECK_KEY = 'xyz-sso-silent';
 // ── DOM refs ──────────────────────────────────────────────────────────────────
 
 let layerSelect, drawBtn, downloadsBtn, uploadGeoTiffBtn, manageLayersBtn;
+let styleSelect, styleSelectLabel;
 let downloadsPanel, downloadsList;
 let preloadOverlay, bboxDisplay, zoomSlider, zoomValue, preloadNameInput;
 let preloadLayersContainer, preloadWarningRow;
@@ -57,6 +58,16 @@ let lfPmtilesSection, lfPmtilesFiles, lfPmtilesHint;
 let lfWmsSection, lfWmsLayers, lfWmsStyles, lfWmsFormat, lfWmsVersion;
 let lfWmsTileSize, lfWmsTransparent, lfWmsTime;
 let lfAttribution, lfMaxZoom, lfExpiration, lfAllowedUsers, lfAllowedGroups;
+let lfStyleSection, lfFormat, lfTileSize, lfHidpi, lfStyleSources, lfStyles;
+let lfStyleLayersRow, lfStyleLayers, lfStyleLayerFilter;
+// The style whose sources the form lists: { url, sources } once loaded, null otherwise.
+let stylePreview = null;
+let stylePreviewTimer = null;
+let stylePreviewSeq = 0;
+// URL being read and the sources to show unticked once it arrives (survives re-renders).
+let stylePreviewPendingUrl = null;
+let stylePreviewExcluded = [];
+let stylePreviewExcludedLayers = [];
 
 let editingLayerName = null;
 let lmDeleteConfirm = null;
@@ -70,6 +81,8 @@ const VECTOR_MAX_ZOOM = 15;
 
 document.addEventListener('DOMContentLoaded', async () => {
   layerSelect      = document.getElementById('layer-select');
+  styleSelect      = document.getElementById('style-select');
+  styleSelectLabel = document.getElementById('style-select-label');
   drawBtn          = document.getElementById('draw-btn');
   downloadsBtn     = document.getElementById('downloads-btn');
   uploadGeoTiffBtn = document.getElementById('upload-geotiff-btn');
@@ -143,6 +156,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   lfExpiration        = document.getElementById('lf-expiration');
   lfAllowedUsers      = document.getElementById('lf-allowed-users');
   lfAllowedGroups     = document.getElementById('lf-allowed-groups');
+  lfStyleSection      = document.getElementById('lf-style-section');
+  lfFormat            = document.getElementById('lf-format');
+  lfTileSize          = document.getElementById('lf-tile-size');
+  lfHidpi             = document.getElementById('lf-hidpi');
+  lfStyleSources      = document.getElementById('lf-style-sources');
+  lfStyles            = document.getElementById('lf-styles');
+  lfStyleLayersRow    = document.getElementById('lf-style-layers-row');
+  lfStyleLayers       = document.getElementById('lf-style-layers');
+  lfStyleLayerFilter  = document.getElementById('lf-style-layer-filter');
 
   zoomSlider.addEventListener('input', () => {
     zoomValue.textContent = zoomSlider.value;
@@ -150,6 +172,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   layerSelect.addEventListener('change', () => switchLayer(layerSelect.value));
+  styleSelect.addEventListener('change', () => {
+    saveStyleChoice(layerSelect.value, styleSelect.value);
+    switchLayer(layerSelect.value);
+  });
   drawBtn.addEventListener('click', toggleDraw);
   downloadsBtn.addEventListener('click', toggleDownloadsPanel);
   uploadGeoTiffBtn.addEventListener('click', showGeoTiffModal);
@@ -160,6 +186,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('lm-save-btn').addEventListener('click', saveLayer);
   document.getElementById('lm-back-btn').addEventListener('click', () => showLayerManagerView('list'));
   lfSourceType.addEventListener('change', onSourceTypeChange);
+  // A STYLE layer's sources are listed as soon as its style URL is known.
+  lfUrl.addEventListener('input', () => scheduleStylePreview());
+  lfUrl.addEventListener('change', () => scheduleStylePreview(0));
+  // Unticking a source greys out its style layers (they go with it).
+  lfStyleSources.addEventListener('change', () => {
+    if (stylePreview) renderStyleLayers(new Set(currentlyExcludedLayers()));
+  });
+  lfStyleLayerFilter.addEventListener('input', applyStyleLayerFilter);
+  lfStyleLayers.addEventListener('click', onStyleLayerGroupAction);
   layerManagerOverlay.addEventListener('click', (e) => {
     if (e.target === layerManagerOverlay) hideLayerManager();
   });
@@ -842,9 +877,16 @@ async function loadLayers() {
     showToast('Failed to load layers', 'error');
   }
 
+  // Alphabetical by display name, so a newly added layer is easy to find.
+  layers.sort((a, b) =>
+    (a.name || a.id || '').localeCompare(b.name || b.id || '', undefined, { sensitivity: 'base' })
+  );
   layers.forEach((layer) => {
     const key = layer.id || layer.name;
     layerMap[key] = layer;
+    // Raw vector (MVT) or elevation layers are data for a style, not pictures: they have nothing
+    // to show as a base map.
+    if (isRawDataLayer(layer)) return;
     const opt = document.createElement('option');
     opt.value = key;
     opt.textContent = layer.name || key;
@@ -853,11 +895,12 @@ async function loadLayers() {
 
   await Promise.all(layers.filter(isPmtilesLayer).map(resolvePmtilesFormat));
 
-  if (previous && layerMap[previous]) {
+  const selectable = layers.filter((l) => !isRawDataLayer(l));
+  if (previous && layerMap[previous] && !isRawDataLayer(layerMap[previous])) {
     layerSelect.value = previous;
     switchLayer(previous);
-  } else if (layers.length > 0) {
-    const firstId = layers[0].id || layers[0].name;
+  } else if (selectable.length > 0) {
+    const firstId = selectable[0].id || selectable[0].name;
     layerSelect.value = firstId;
     switchLayer(firstId);
   }
@@ -885,14 +928,109 @@ async function resolvePmtilesFormat(layer) {
   layer.tileFormat = 'pbf';
 }
 
+// ── Named styles (?style=) ────────────────────────────────────────────────────
+
+const STYLE_CHOICE_STORAGE_KEY = 'xyz-tile-cache.style-choice';
+
+function loadStyleChoices() {
+  try {
+    return JSON.parse(localStorage.getItem(STYLE_CHOICE_STORAGE_KEY) || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveStyleChoice(layerId, style) {
+  const choices = loadStyleChoices();
+  choices[layerId] = style;
+  localStorage.setItem(STYLE_CHOICE_STORAGE_KEY, JSON.stringify(choices));
+}
+
+/**
+ * The styles a layer's tiles can be rendered in: a STYLE layer's variants, or the Protomaps
+ * flavors of a PMTiles basemap. Fetched once per layer; `{ default, styles: [] }` for none.
+ */
+async function layerStyles(layer) {
+  if (layer.styleInfo) return layer.styleInfo;
+  const id = layer.id || layer.name;
+  let info = { default: layer.sourceType === 'STYLE' ? 'default' : 'vector', styles: [] };
+  if (layer.sourceType === 'STYLE' || isPmtilesLayer(layer)) {
+    try {
+      const resp = await authFetch(apiPath(`/layers/${encodeURIComponent(id)}/styles`));
+      if (resp.ok) info = await resp.json();
+    } catch (e) {
+      // no picker
+    }
+  }
+  layer.styleInfo = info;
+  return info;
+}
+
+/** The style the map shows for a layer: the stored choice if the layer still has it. */
+function currentStyle(name, layer) {
+  const info = layer.styleInfo;
+  if (!info) return null;
+  const chosen = loadStyleChoices()[name];
+  return chosen && chosen !== info.default && info.styles.includes(chosen) ? chosen : null;
+}
+
+/** Fills the style picker for the selected layer; hidden when it has nothing to pick. */
+async function updateStylePicker(name, layer) {
+  const info = await layerStyles(layer);
+  if (layerSelect.value !== name) return; // switched away meanwhile
+  const options = info.default === 'vector' && info.styles.length
+    ? ['vector', ...info.styles]
+    : info.styles;
+  const show = options.length > 1;
+  styleSelect.classList.toggle('hidden', !show);
+  styleSelectLabel.classList.toggle('hidden', !show);
+  styleSelect.replaceChildren(
+    ...options.map((s) => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = s === 'vector' ? 'Vector' : s.charAt(0).toUpperCase() + s.slice(1);
+      return opt;
+    })
+  );
+  styleSelect.value = currentStyle(name, layer) || info.default;
+}
+
 function switchLayer(name) {
   const layer = layerMap[name] || {};
-  if (isPmtilesLayer(layer)) {
+  if (!layer.styleInfo) {
+    // Learn the layer's styles first, then draw it in the stored choice.
+    styleSelect.classList.add('hidden');
+    styleSelectLabel.classList.add('hidden');
+    layerStyles(layer).then(() => {
+      if (layerSelect.value === name) switchLayer(name);
+    });
+  } else {
+    updateStylePicker(name, layer);
+  }
+  const style = currentStyle(name, layer);
+  if (style) {
+    switchToRenderedStyle(name, layer, style);
+  } else if (isPmtilesLayer(layer)) {
     if ((layer.tileFormat || 'pbf') === 'pbf') {
       switchToVectorPmtiles(name, layer);
     } else {
       switchToRasterPmtiles(name, layer);
     }
+  } else if (layer.sourceType === 'STYLE') {
+    // Drawn on demand by the renderer from the layer's style. tileSize is in CSS pixels; @2x
+    // tiles carry twice the pixels for high-DPI screens.
+    setMapTileLayer(
+      new ol.layer.Tile({
+        source: new ol.source.XYZ({
+          url: apiPath(`/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.${layer.format || 'png'}`),
+          crossOrigin: 'anonymous',
+          tileSize: layer.tileSize || 256,
+          tilePixelRatio: layer.scale > 1 ? layer.scale : 1,
+          maxZoom: layer.maxZoom || 22,
+          tileLoadFunction: authTileLoadFunction
+        })
+      })
+    );
   } else {
     setMapTileLayer(
       new ol.layer.Tile({
@@ -905,6 +1043,26 @@ function switchLayer(name) {
     );
   }
   updateAttribution(layer.attribution || '');
+}
+
+/** A STYLE variant or a PMTiles flavor: raster tiles drawn by the server's renderer. */
+function switchToRenderedStyle(name, layer, style) {
+  const isStyleLayer = layer.sourceType === 'STYLE';
+  const ext = isStyleLayer ? (layer.format || 'png') : 'png';
+  setMapTileLayer(
+    new ol.layer.Tile({
+      source: new ol.source.XYZ({
+        url: apiPath(
+          `/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.${ext}?style=${encodeURIComponent(style)}`
+        ),
+        crossOrigin: 'anonymous',
+        tileSize: isStyleLayer ? (layer.tileSize || 256) : 256,
+        tilePixelRatio: isStyleLayer && layer.scale > 1 ? layer.scale : 1,
+        maxZoom: isStyleLayer ? (layer.maxZoom || 22) : 22,
+        tileLoadFunction: authTileLoadFunction
+      })
+    })
+  );
 }
 
 /** A PMTiles layer whose archive holds raster tiles is drawn like any other raster source. */
@@ -1397,7 +1555,20 @@ function hidePreloadModal() {
  * server for something it will refuse.
  */
 function canPreload(layer) {
+  // A STYLE layer's urlTemplate is its style; preloading it fills the tile sources the style uses.
   return !!(layer && typeof layer.urlTemplate === 'string' && layer.urlTemplate.trim());
+}
+
+/**
+ * True for an XYZ layer holding raw data rather than images: MVT vector tiles (.pbf) or a
+ * raster-dem (encoded elevation). Mirrors XyzLayer.isVectorTiles() / sourceInfo on the server.
+ */
+function isRawDataLayer(layer) {
+  if (!layer || (layer.sourceType && layer.sourceType !== 'XYZ')) return false;
+  const info = layer.sourceInfo || {};
+  if (info.format === 'pbf' || info.encoding) return true;
+  const url = (layer.urlTemplate || '').toLowerCase().split('?')[0];
+  return url.endsWith('.pbf') || url.endsWith('.mvt');
 }
 
 function buildPreloadLayerCheckboxes() {
@@ -2177,6 +2348,22 @@ function populateLayerForm(layer) {
   // Transparency defaults on: a WMS layer is most often an overlay.
   lfWmsTransparent.checked = layer ? layer.wmsTransparent !== false : true;
   lfWmsTime.checked = layer ? (layer.wmsTime || false) : false;
+  lfFormat.value = layer && layer.format ? layer.format : 'png';
+  lfTileSize.value = layer && layer.tileSize ? String(layer.tileSize) : '256';
+  lfHidpi.checked = !!(layer && layer.scale > 1);
+  lfStyles.value = layer && layer.styles
+    ? Object.entries(layer.styles).map(([k, v]) => `${k} = ${v}`).join('\n')
+    : '';
+  stylePreview = null;
+  stylePreviewPendingUrl = null;
+  stylePreviewExcluded = [];
+  stylePreviewExcludedLayers = [];
+  lfStyleLayerFilter.value = '';
+  if (layer && layer.sourceType === 'STYLE' && layer.urlTemplate) {
+    loadStylePreview(layer.urlTemplate, layer.excludedSources || [], layer.excludedLayers || []);
+  } else {
+    renderStyleSourcesHint('Enter the style URL to list its sources.');
+  }
   // A file input keeps its selection across form opens; clearing it stops the previous layer's
   // archive being uploaded again to the next one.
   lfPmtilesFiles.value = '';
@@ -2188,10 +2375,16 @@ function onSourceTypeChange() {
   lfWmtsSection.classList.toggle('hidden', type !== 'WMTS_KVP');
   lfWmsSection.classList.toggle('hidden', type !== 'WMS');
   lfPmtilesSection.classList.toggle('hidden', type !== 'PMTILES');
+  lfStyleSection.classList.toggle('hidden', type !== 'STYLE');
+  if (type === 'STYLE' && !stylePreview) scheduleStylePreview(0);
   lfUrlRow.classList.toggle('hidden', type === 'LOCAL');
+  document.getElementById('lf-url-label').textContent =
+    type === 'STYLE' ? 'Style URL (style.json) *' : 'URL Template *';
   lfUrl.placeholder = type === 'PMTILES'
     ? '/path/to/tiles.pmtiles or https://example.com/tiles.pmtiles'
-    : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    : type === 'STYLE'
+      ? 'https://tiles.openwaters.io/seascape/style.json'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   if (type === 'PMTILES') {
     lfPmtilesHint.textContent = editingLayerName
       ? 'Archives you select are added to this layer. They must hold the same kind of tile as the'
@@ -2241,6 +2434,22 @@ function readLayerForm() {
     allowedUsers: splitList(lfAllowedUsers.value),
     allowedGroups: splitList(lfAllowedGroups.value)
   };
+  // Keep TileJSON metadata the form does not edit (vector format, zoom range, DEM encoding):
+  // dropping it would change how the layer's cached tiles are read.
+  const existing = editingLayerName ? layerMap[editingLayerName] : null;
+  if (sourceType === 'XYZ' && existing && existing.sourceInfo) {
+    layer.sourceInfo = existing.sourceInfo;
+  }
+  if (sourceType === 'STYLE') {
+    layer.excludedSources = selectedExcludedSources(existing);
+    layer.excludedLayers = selectedExcludedLayers(existing);
+    layer.format = lfFormat.value;
+    layer.tileSize = parseInt(lfTileSize.value, 10) || 256;
+    layer.scale = lfHidpi.checked ? 2 : 1;
+    const styles = parseNamedStyles(lfStyles.value);
+    if (styles === null) return null;
+    layer.styles = styles;
+  }
   if (sourceType === 'WMTS_KVP') {
     layer.wmtsLayerName = lfWmtsLayer.value.trim();
     layer.wmtsTileMatrixSet = lfWmtsMatrix.value.trim() || 'EPSG:3857';
@@ -2264,6 +2473,24 @@ function readLayerForm() {
     layer.wmsTime = lfWmsTime.checked;
   }
   return layer;
+}
+
+/** `name = URL` lines → { name: URL }; null (after a toast) when a line is malformed. */
+function parseNamedStyles(text) {
+  const styles = {};
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const eq = line.indexOf('=');
+    const name = eq > 0 ? line.slice(0, eq).trim() : '';
+    const url = eq > 0 ? line.slice(eq + 1).trim() : '';
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name) || name === 'default' || !url) {
+      showToast(`Named style "${line}": use name = URL (lowercase name, not "default")`, 'error');
+      return null;
+    }
+    styles[name] = url;
+  }
+  return styles;
 }
 
 /** Uploads archives to /layers/{id}/pmtiles. Returns an error message, or null on success. */
@@ -2299,7 +2526,12 @@ async function saveLayer() {
   const files = selectedPmtilesFiles();
   const saveBtn = document.getElementById('lm-save-btn');
   saveBtn.disabled = true;
-  const busyLabel = files.length ? 'Uploading\u2026' : saveBtn.textContent;
+  // A STYLE layer downloads its style, fonts and sprites before it is created.
+  const busyLabel = files.length
+    ? 'Uploading\u2026'
+    : layer.sourceType === 'STYLE'
+      ? 'Importing style\u2026'
+      : saveBtn.textContent;
   const originalLabel = saveBtn.textContent;
   saveBtn.textContent = busyLabel;
   try {
@@ -2618,4 +2850,210 @@ function showToast(message, type) {
     toast.classList.add('fade-out');
     setTimeout(() => toast.remove(), 300);
   }, 2700);
+}
+
+// ── MapLibre style sources (layer form) ───────────────────────────────────────
+
+/** Lists the style's sources after the URL stops changing (or now, with delay 0). */
+function scheduleStylePreview(delay = 600) {
+  if (lfSourceType.value !== 'STYLE') return;
+  clearTimeout(stylePreviewTimer);
+  stylePreviewTimer = setTimeout(() => {
+    const url = lfUrl.value.trim();
+    if (stylePreview && stylePreview.url === url) return;
+    if (stylePreviewPendingUrl === url) return; // already being read
+    // Keep what the user already unticked when the same sources come back.
+    loadStylePreview(url, currentlyExcluded(), currentlyExcludedLayers());
+  }, delay);
+}
+
+async function loadStylePreview(url, excluded, excludedLayers) {
+  stylePreviewExcluded = excluded || [];
+  stylePreviewExcludedLayers = excludedLayers || [];
+  if (!/^https?:\/\/.+/i.test(url)) {
+    stylePreview = null;
+    stylePreviewPendingUrl = null;
+    renderStyleSourcesHint('Enter the style URL to list its sources.');
+    return;
+  }
+  const seq = ++stylePreviewSeq;
+  stylePreviewPendingUrl = url;
+  renderStyleSourcesHint('Reading the style\u2026');
+  let resp;
+  try {
+    resp = await authFetch(apiPath('/layers/style-preview'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    });
+  } catch (e) {
+    resp = null;
+  }
+  if (seq !== stylePreviewSeq) return; // a newer URL is being read
+  stylePreviewPendingUrl = null;
+  if (!resp || !resp.ok) {
+    stylePreview = null;
+    const msg = !resp
+      ? 'Could not reach the server.'
+      : resp.status === 401 || resp.status === 403
+        ? 'Sign in as an admin to list the style\u2019s sources.'
+        : (await resp.text()) || `Could not read the style (${resp.status}).`;
+    renderStyleSourcesHint(msg);
+    return;
+  }
+  const preview = await resp.json();
+  stylePreview = { url, sources: preview.sources || [], layers: preview.layers || [] };
+  if (!lfName.value.trim() && preview.name) lfName.value = preview.name;
+  renderStyleSources(new Set(stylePreviewExcluded));
+  renderStyleLayers(new Set(stylePreviewExcludedLayers));
+}
+
+function renderStyleSourcesHint(text) {
+  lfStyleSources.innerHTML = `<div class="field-hint">${escapeHtml(text)}</div>`;
+  lfStyleLayers.innerHTML = '';
+  lfStyleLayersRow.classList.add('hidden');
+}
+
+function renderStyleSources(excluded) {
+  if (!stylePreview || stylePreview.sources.length === 0) {
+    renderStyleSourcesHint('This style has no sources.');
+    return;
+  }
+  lfStyleSources.innerHTML = stylePreview.sources.map((src) => {
+    const layers = `${src.layers} style layer${src.layers === 1 ? '' : 's'}`;
+    const meta = src.available
+      ? `${escapeHtml(src.type)} \u2022 ${layers}`
+      : `${escapeHtml(src.type)} \u2022 always left out: ${escapeHtml(src.reason || '')}`;
+    const checked = src.available && !excluded.has(src.name) ? 'checked' : '';
+    const disabled = src.available ? '' : 'disabled';
+    return `<label class="lf-style-source checkbox-label ${src.available ? '' : 'unavailable'}"
+        title="${escapeHtml(src.url || '')}">
+      <input type="checkbox" data-source="${escapeHtml(src.name)}" ${checked} ${disabled}>
+      <span>${escapeHtml(src.name)}</span>
+      <span class="lf-source-meta">${meta}</span>
+    </label>`;
+  }).join('');
+}
+
+/** Sources the user unticked in the current list (or, while it loads, the ones to untick). */
+function currentlyExcluded() {
+  const boxes = lfStyleSources.querySelectorAll('input[data-source]:not(:disabled)');
+  if (boxes.length === 0) return stylePreviewExcluded;
+  return Array.from(boxes)
+    .filter((cb) => !cb.checked)
+    .map((cb) => cb.dataset.source);
+}
+
+/**
+ * excludedSources to save. Without a loaded list (style unreachable from here) an edited layer
+ * keeps what it had, rather than silently including everything again.
+ */
+function selectedExcludedSources(existing) {
+  if (stylePreview && stylePreview.url === lfUrl.value.trim()) return currentlyExcluded();
+  return existing && existing.excludedSources ? existing.excludedSources : [];
+}
+
+// ── MapLibre style layers (layer form) ────────────────────────────────────────
+
+/**
+ * Style layers grouped by the source they draw from, in source order (layers without a source,
+ * such as a background, first). A group whose source is unticked is disabled: its layers go with it.
+ */
+function renderStyleLayers(excluded) {
+  const layers = (stylePreview && stylePreview.layers) || [];
+  if (layers.length === 0) {
+    lfStyleLayers.innerHTML = '';
+    lfStyleLayersRow.classList.add('hidden');
+    return;
+  }
+  lfStyleLayersRow.classList.remove('hidden');
+  const openGroups = new Set(
+    Array.from(lfStyleLayers.querySelectorAll('details[open]')).map((d) => d.dataset.group)
+  );
+  const droppedSources = new Set(currentlyExcluded());
+  stylePreview.sources.filter((s) => !s.available).forEach((s) => droppedSources.add(s.name));
+  const groups = new Map([['', []]]);
+  stylePreview.sources.forEach((s) => groups.set(s.name, []));
+  layers.forEach((l) => {
+    const key = l.source || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(l);
+  });
+  lfStyleLayers.innerHTML = Array.from(groups.entries())
+    .filter(([, list]) => list.length > 0)
+    .map(([source, list]) => {
+      const disabled = source && droppedSources.has(source);
+      const off = list.filter((l) => excluded.has(l.id)).length;
+      const title = source ? escapeHtml(source) : '<em>no source</em>';
+      const counts = disabled
+        ? 'source left out'
+        : `${list.length} layer${list.length === 1 ? '' : 's'}${off ? `, ${off} left out` : ''}`;
+      const rows = list.map((l) => {
+        const meta = [l.type, l.sourceLayer].filter(Boolean).map(escapeHtml).join(' \u2022 ');
+        return `<label class="lf-style-source checkbox-label" data-layer="${escapeHtml(l.id)}">
+          <input type="checkbox" data-style-layer="${escapeHtml(l.id)}"
+            ${excluded.has(l.id) ? '' : 'checked'} ${disabled ? 'disabled' : ''}>
+          <span>${escapeHtml(l.id)}</span>
+          <span class="lf-source-meta">${meta}</span>
+        </label>`;
+      }).join('');
+      const actions = disabled
+        ? ''
+        : `<span class="lf-group-actions">
+            <a data-group-action="all">all</a><a data-group-action="none">none</a></span>`;
+      return `<details class="lf-layer-group ${disabled ? 'disabled' : ''}"
+          data-group="${escapeHtml(source)}" ${openGroups.has(source) ? 'open' : ''}>
+        <summary>${title} <span class="lf-source-meta">(${counts})</span>${actions}</summary>
+        ${rows}
+      </details>`;
+    }).join('');
+  applyStyleLayerFilter();
+}
+
+/** "all" / "none" in a group's summary tick or untick its layers. */
+function onStyleLayerGroupAction(e) {
+  const action = e.target.dataset && e.target.dataset.groupAction;
+  if (!action) return;
+  e.preventDefault();
+  const group = e.target.closest('details');
+  group.querySelectorAll('input[data-style-layer]:not(:disabled)').forEach((cb) => {
+    cb.checked = action === 'all';
+  });
+  renderStyleLayers(new Set(currentlyExcludedLayers()));
+}
+
+/** Shows only layers whose id, type or source-layer matches the filter; opens matching groups. */
+function applyStyleLayerFilter() {
+  const q = lfStyleLayerFilter.value.trim().toLowerCase();
+  lfStyleLayers.querySelectorAll('details').forEach((group) => {
+    let matches = 0;
+    group.querySelectorAll('label[data-layer]').forEach((row) => {
+      const hit = !q || row.textContent.toLowerCase().includes(q);
+      row.classList.toggle('hidden', !hit);
+      if (hit) matches++;
+    });
+    group.classList.toggle('hidden', q !== '' && matches === 0);
+    if (q) group.open = matches > 0;
+  });
+}
+
+/** Style layers the user unticked (or, while the list loads, the ones to untick). */
+function currentlyExcludedLayers() {
+  const boxes = lfStyleLayers.querySelectorAll('input[data-style-layer]');
+  if (boxes.length === 0) return stylePreviewExcludedLayers;
+  return Array.from(boxes)
+    .filter((cb) => !cb.checked && !cb.disabled)
+    .map((cb) => cb.dataset.styleLayer)
+    .concat(
+      // Keep earlier choices for layers whose source is now left out, so re-including the source
+      // restores them as they were.
+      Array.from(boxes)
+        .filter((cb) => cb.disabled && stylePreviewExcludedLayers.includes(cb.dataset.styleLayer))
+        .map((cb) => cb.dataset.styleLayer)
+    );
+}
+
+function selectedExcludedLayers(existing) {
+  if (stylePreview && stylePreview.url === lfUrl.value.trim()) return currentlyExcludedLayers();
+  return existing && existing.excludedLayers ? existing.excludedLayers : [];
 }

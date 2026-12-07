@@ -128,7 +128,13 @@ body {
   white-space: nowrap;
 }
 
-#layer-select {
+/* Separates the Style picker from the layer dropdown before it. */
+#style-select-label {
+  margin-left: 0.4rem;
+}
+
+#layer-select,
+#style-select {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
@@ -139,7 +145,8 @@ body {
   max-width: 200px;
 }
 
-#layer-select:focus-visible {
+#layer-select:focus-visible,
+#style-select:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
   border-color: var(--accent);
@@ -1115,6 +1122,7 @@ body {
 }
 
 .lm-form-scroll select,
+.lm-form-scroll textarea,
 .lm-form-scroll input[type="text"],
 .lm-form-scroll input[type="number"] {
   width: 100%;
@@ -1129,7 +1137,13 @@ body {
   color: #666;
 }
 
+.lm-form-scroll textarea {
+  font-family: var(--mono, ui-monospace, monospace);
+  resize: vertical;
+}
+
 .lm-form-scroll select:focus,
+.lm-form-scroll textarea:focus,
 .lm-form-scroll input:focus {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -1174,3 +1188,63 @@ body {
   margin-bottom: 0;
 }
 
+/* ── MapLibre style sources (layer form) ─────────────────────────────────── */
+.lf-style-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.lf-style-source {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.lf-style-source .lf-source-meta {
+  font-size: 11px;
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-style-source.unavailable {
+  opacity: 0.6;
+}
+
+.lf-style-layers {
+  margin-top: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+
+.lf-layer-group summary {
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 0;
+}
+
+.lf-layer-group .lf-group-actions {
+  font-size: 11px;
+  margin-left: 6px;
+}
+
+.lf-layer-group .lf-group-actions a {
+  cursor: pointer;
+  margin-left: 4px;
+}
+
+.lf-layer-group.disabled summary {
+  opacity: 0.5;
+}
+
+.lf-layer-group .lf-style-source {
+  margin-left: 14px;
+}

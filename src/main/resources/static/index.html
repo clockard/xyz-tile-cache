@@ -20,6 +20,8 @@
     <div class="layer-selector">
       <label for="layer-select">Layer</label>
       <select id="layer-select"></select>
+      <label for="style-select" id="style-select-label" class="hidden">Style</label>
+      <select id="style-select" class="hidden" title="Predefined look, rendered on the server"></select>
     </div>
     <div class="toolbar-actions">
       <button id="manage-layers-btn" class="admin-only hidden">
@@ -293,11 +295,58 @@
               <option value="WMS">WMS</option>
               <option value="PMTILES">PMTiles</option>
               <option value="LOCAL">Local</option>
+              <option value="STYLE">MapLibre style</option>
             </select>
           </div>
           <div class="form-row" id="lf-url-row">
-            <label for="lf-url">URL Template *</label>
+            <label for="lf-url" id="lf-url-label">URL Template *</label>
             <input type="text" id="lf-url" placeholder="https://tile.openstreetmap.org/{z}/{x}/{y}.png">
+          </div>
+          <div id="lf-style-section" class="hidden">
+            <div class="form-row">
+              <div class="field-hint">The style (style.json URL), its fonts, sprites and every tile
+                source it uses are stored with this layer; tiles are drawn on demand by the
+                renderer.</div>
+            </div>
+            <div class="form-row">
+              <label for="lf-styles">Named styles <span class="field-hint">(optional; one per line,
+                <code>name = URL</code>, the URL may be relative, e.g. <code>topo = ?view=topo</code>;
+                pick one with <code>?style=name</code>)</span></label>
+              <textarea id="lf-styles" rows="2" placeholder="topo = ?view=topo"></textarea>
+            </div>
+            <div class="form-row form-row-half">
+              <div>
+                <label for="lf-format">Format</label>
+                <select id="lf-format">
+                  <option value="png">PNG</option>
+                  <option value="webp">WebP</option>
+                  <option value="jpg">JPEG</option>
+                </select>
+              </div>
+              <div>
+                <label for="lf-tile-size">Tile size</label>
+                <select id="lf-tile-size">
+                  <option value="256">256</option>
+                  <option value="512">512</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="lf-hidpi"> High-DPI tiles (@2x)
+              </label>
+            </div>
+            <div class="form-row">
+              <label>Sources <span class="field-hint">(untick a source to leave it, and the parts of the map drawn from it, out of this layer)</span></label>
+              <div id="lf-style-sources" class="lf-style-sources">
+                <div class="field-hint">Enter the style URL to list its sources.</div>
+              </div>
+            </div>
+            <div class="form-row hidden" id="lf-style-layers-row">
+              <label>Style layers <span class="field-hint">(untick a layer to leave it out, e.g. a background or land fill so land shows what is underneath)</span></label>
+              <input type="text" id="lf-style-layer-filter" placeholder="Filter layers, e.g. land">
+              <div id="lf-style-layers" class="lf-style-layers"></div>
+            </div>
           </div>
           <div id="lf-wmts-section" class="hidden">
             <div class="form-row">

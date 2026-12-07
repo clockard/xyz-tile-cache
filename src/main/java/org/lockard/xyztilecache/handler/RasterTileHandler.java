@@ -42,7 +42,7 @@ public class RasterTileHandler implements TileSourceHandler {
   public Optional<TileResult> getTile(Layer layer, int z, int x, int y) throws IOException {
     try {
       byte[] data = tileCache.get(new Tile(layer.effectiveId(), x, y, z));
-      return Optional.of(new TileResult(data, 0, detectContentType(data)));
+      return Optional.of(toResult(layer, data));
     } catch (CompletionException e) {
       Throwable cause = e.getCause();
       if (cause instanceof StaleTileException stale) {
@@ -54,8 +54,7 @@ public class RasterTileHandler implements TileSourceHandler {
             x,
             y,
             layer.effectiveId());
-        return Optional.of(
-            new TileResult(stale.staleData(), 0, detectContentType(stale.staleData())));
+        return Optional.of(toResult(layer, stale.staleData()));
       }
       if (cause instanceof UpstreamUnavailableException uu) {
         throw uu;
@@ -64,6 +63,29 @@ public class RasterTileHandler implements TileSourceHandler {
           "Failed to retrieve tile {}/{}/{} for layer {}", z, x, y, layer.effectiveId(), cause);
       throw new TileNotFoundException(cause);
     }
+  }
+
+  private static final int COMPRESSION_NONE = 0;
+  private static final int COMPRESSION_GZIP = 2;
+  private static final String MVT_CONTENT_TYPE = "application/x-protobuf";
+
+  /**
+   * Wraps cached bytes with their content type and compression. Vector layers serve MVT, gzipped
+   * when the upstream stored them that way (the controller then sets {@code Content-Encoding});
+   * image layers are sniffed from their magic bytes.
+   */
+  static TileResult toResult(Layer layer, byte[] data) {
+    if (isGzip(data)) {
+      return new TileResult(data, COMPRESSION_GZIP, MVT_CONTENT_TYPE);
+    }
+    if (layer.isVectorTiles()) {
+      return new TileResult(data, COMPRESSION_NONE, MVT_CONTENT_TYPE);
+    }
+    return new TileResult(data, COMPRESSION_NONE, detectContentType(data));
+  }
+
+  static boolean isGzip(byte[] data) {
+    return data.length >= 2 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b;
   }
 
   static String detectContentType(byte[] data) {

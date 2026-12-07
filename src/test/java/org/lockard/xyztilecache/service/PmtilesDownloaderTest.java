@@ -9,7 +9,6 @@ import static org.mockito.Mockito.verify;
 
 import java.nio.file.Path;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -75,11 +74,20 @@ class PmtilesDownloaderTest {
   }
 
   @Test
-  void resolveSourceUrl_datePlaceholder_replacedWithToday() {
-    String today = LocalDate.now().minusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE);
-    String resolved =
-        PmtilesDownloader.resolveSourceUrl("https://build.protomaps.com/{date}.pmtiles");
-    assertThat(resolved).isEqualTo("https://build.protomaps.com/" + today + ".pmtiles");
+  void resolveSourceUrl_datePlaceholder_newestPublishedBuild() {
+    // 2026-12-04 was not published; today's build (12-05) is preferred when it exists.
+    LocalDate today = LocalDate.of(2026, 12, 5);
+    String template = "https://build.protomaps.com/{date}.pmtiles";
+    assertThat(PmtilesDownloader.resolveSourceUrl(template, today, u -> !u.contains("20261204")))
+        .isEqualTo("https://build.protomaps.com/20261205.pmtiles");
+    // Today's not out yet and yesterday's missing: falls back to the day before.
+    assertThat(PmtilesDownloader.resolveSourceUrl(template, today, u -> u.contains("20261203")))
+        .isEqualTo("https://build.protomaps.com/20261203.pmtiles");
+    // Nothing within the look-back window.
+    assertThat(PmtilesDownloader.resolveSourceUrl(template, today, u -> false)).isNull();
+    java.util.List<String> probed = new java.util.ArrayList<>();
+    PmtilesDownloader.resolveSourceUrl(template, today, u -> probed.add(u) && false);
+    assertThat(probed).hasSize(PmtilesDownloader.DATE_LOOKBACK_DAYS + 1);
   }
 
   @Test

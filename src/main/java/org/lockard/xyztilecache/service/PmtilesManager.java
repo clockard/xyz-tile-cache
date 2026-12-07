@@ -9,8 +9,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -21,6 +23,8 @@ import java.util.stream.Stream;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
+import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileCache;
@@ -30,6 +34,7 @@ import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
@@ -60,11 +65,24 @@ public class PmtilesManager {
 
   private final TileInventoryStore inventory;
 
+  /** Null in unit tests that need no STYLE layers. */
+  private final StyleFiles styleFiles;
+
   public PmtilesManager(
       LayerStore layerStore, XyzConfiguration xyzConfig, TileInventoryStore inventory) {
+    this(layerStore, xyzConfig, inventory, null);
+  }
+
+  @Autowired
+  public PmtilesManager(
+      LayerStore layerStore,
+      XyzConfiguration xyzConfig,
+      TileInventoryStore inventory,
+      StyleFiles styleFiles) {
     this.layerStore = layerStore;
     this.xyzConfig = xyzConfig;
     this.inventory = inventory;
+    this.styleFiles = styleFiles;
   }
 
   @PostConstruct
@@ -72,6 +90,53 @@ public class PmtilesManager {
     layerStore.getLayers().values().stream()
         .filter(l -> l.sourceType() == Layer.SourceType.PMTILES)
         .forEach(this::initLayer);
+    layerStore.getLayers().values().stream()
+        .filter(l -> l instanceof StyleLayer)
+        .forEach(l -> openStyleSources((StyleLayer) l));
+  }
+
+  // ── STYLE layer sub-sources ───────────────────────────────────────────────
+  //
+  // A STYLE layer's pmtiles:// sources are PMTiles layers of their own under the composite id
+  // "{layerId}/sources/{dir}": their archives (bbox extracts) and individually cached tiles live in
+  // {baseTileDirectory}/{layerId}/sources/{dir}/, exactly as a PMTILES layer's live in its
+  // directory.
+
+  /** (Re)opens the PMTiles sources of a STYLE layer from its manifest. */
+  public void openStyleSources(StyleLayer layer) {
+    closeStyleSources(layer.effectiveId());
+    if (styleFiles == null) return;
+    styleFiles
+        .manifest(layer.effectiveId())
+        .ifPresent(
+            m ->
+                m.allSources().stream()
+                    .filter(StyleSource::isPmtiles)
+                    .forEach(s -> initLayer(s.toTileLayer(layer))));
+  }
+
+  /** Closes every PMTiles source of a STYLE layer (before its files are replaced or removed). */
+  public void closeStyleSources(String layerId) {
+    String prefix = layerId + StyleSource.SEPARATOR;
+    Set<String> ids = new HashSet<>(caches.keySet());
+    ids.addAll(localReaders.keySet());
+    ids.addAll(remoteReaders.keySet());
+    ids.stream().filter(id -> id.startsWith(prefix)).forEach(this::closeLayer);
+  }
+
+  /** The PMTiles layer for a STYLE sub-source id, if that source exists and is a PMTiles one. */
+  private Optional<Layer> styleSourceLayer(String compositeId) {
+    if (styleFiles == null) return Optional.empty();
+    return StyleSource.parseCompositeId(compositeId)
+        .flatMap(
+            p ->
+                layerStore.getLayers().get(p[0]) instanceof StyleLayer parent
+                    ? styleFiles
+                        .manifest(p[0])
+                        .flatMap(m -> m.sourceByDir(p[1]))
+                        .filter(StyleSource::isPmtiles)
+                        .map(s -> s.toTileLayer(parent))
+                    : Optional.empty());
   }
 
   public void initLayer(Layer layer) {
@@ -85,7 +150,8 @@ public class PmtilesManager {
         new PmtilesTileCache(
             layerDir,
             xyzConfig,
-            layerId,
+            // A STYLE sub-source's tiles count toward its STYLE layer.
+            StyleSource.ownerId(layerId),
             inventory,
             () -> tileType(layerId).orElse(PmtilesTileType.MVT)));
 
@@ -167,6 +233,18 @@ public class PmtilesManager {
         closeLayer(layerId);
         initLayer(layer);
       }
+      // An archive arriving in a STYLE layer's sources/{dir}/ directory.
+      Path base = Path.of(xyzConfig.getBaseTileDirectory()).toAbsolutePath().normalize();
+      Path abs = parent.toAbsolutePath().normalize();
+      if (abs.startsWith(base) && !abs.equals(base)) {
+        String rel = base.relativize(abs).toString().replace('\\', '/');
+        styleSourceLayer(rel)
+            .ifPresent(
+                l -> {
+                  closeLayer(l.effectiveId());
+                  initLayer(l);
+                });
+      }
     }
   }
 
@@ -177,6 +255,8 @@ public class PmtilesManager {
     }
     String layerId = event.layerName();
     closeLayer(layerId);
+    // A STYLE layer's sources are reopened by StyleLayerService once its new files are in place.
+    closeStyleSources(layerId);
     Layer layer = layerStore.getLayers().get(layerId);
     if (layer != null && layer.sourceType() == Layer.SourceType.PMTILES) {
       initLayer(layer);
@@ -289,23 +369,53 @@ public class PmtilesManager {
     return remoteType;
   }
 
+  /**
+   * The JSON metadata of {@code layerId}'s archive: from a local archive when there is one,
+   * otherwise (online) from the remote archive. Empty when none can be read.
+   */
+  public Optional<byte[]> metadata(String layerId) {
+    List<PmtilesReader> locals = localReaders.get(layerId);
+    if (locals != null) {
+      for (PmtilesReader local : locals) {
+        try {
+          byte[] data = local.metadata();
+          if (data.length > 0) return Optional.of(data);
+        } catch (IOException e) {
+          LOGGER.debug("Metadata of {} unreadable: {}", local.getLocalFile(), e.getMessage());
+        }
+      }
+    }
+    RemotePmtilesReader remote = remoteReaders.get(layerId);
+    if (remote == null || xyzConfig.isOffline()) return Optional.empty();
+    try {
+      return remote.metadata();
+    } catch (IOException e) {
+      LOGGER.debug("Remote metadata of layer '{}' unreadable: {}", layerId, e.getMessage());
+      return Optional.empty();
+    }
+  }
+
   /** Extension for individually cached tiles of {@code layerId}, defaulting to vector. */
   public String cachedTileExtension(String layerId) {
     return tileType(layerId).orElse(PmtilesTileType.MVT).extension();
   }
 
   private void openRemoteReader(String layerId, String sourceUrl) {
-    String resolvedUrl = PmtilesDownloader.resolveSourceUrl(sourceUrl);
-    if (resolvedUrl == null || resolvedUrl.isBlank()) return;
+    if (sourceUrl == null || sourceUrl.isBlank()) return;
     HttpClient httpClient =
         HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.of(xyzConfig.getTileTimeoutSeconds(), ChronoUnit.SECONDS))
             .build();
+    // Resolved lazily: a {date} template is probed for the newest published build on first use,
+    // not at startup.
     RemotePmtilesReader reader =
-        new RemotePmtilesReader(resolvedUrl, httpClient, xyzConfig.getTileTimeoutSeconds());
+        new RemotePmtilesReader(
+            () -> PmtilesDownloader.resolveSourceUrl(sourceUrl),
+            httpClient,
+            xyzConfig.getTileTimeoutSeconds());
     remoteReaders.put(layerId, reader);
-    LOGGER.info("Opened remote PMTiles reader for layer '{}': {}", layerId, resolvedUrl);
+    LOGGER.info("Opened remote PMTiles reader for layer '{}': {}", layerId, sourceUrl);
   }
 
   private List<Path> findAllPmtiles(Path dir) {

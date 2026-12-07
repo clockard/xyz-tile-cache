@@ -11,6 +11,7 @@ import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -21,10 +22,20 @@ public class OfflineCacheLoader implements CacheLoader<Tile, byte[]> {
 
   protected final XyzConfiguration configuration;
   protected final LayerStore layerStore;
+  private final TileLayerResolver resolver;
 
   public OfflineCacheLoader(final XyzConfiguration configuration, final LayerStore layerStore) {
+    this(configuration, layerStore, new TileLayerResolver(layerStore, null));
+  }
+
+  @Autowired
+  public OfflineCacheLoader(
+      final XyzConfiguration configuration,
+      final LayerStore layerStore,
+      final TileLayerResolver resolver) {
     this.configuration = configuration;
     this.layerStore = layerStore;
+    this.resolver = resolver;
   }
 
   @Override
@@ -63,11 +74,12 @@ public class OfflineCacheLoader implements CacheLoader<Tile, byte[]> {
   }
 
   private Layer requireLayer(final Tile tile) {
-    Layer layer = layerStore.getLayers().get(tile.layerId());
-    if (layer == null) {
-      throw new IllegalArgumentException("Layer %s is not configured.".formatted(tile.layerId()));
-    }
-    return layer;
+    return resolver
+        .resolve(tile.layerId())
+        .orElseThrow(
+            () ->
+                new IllegalArgumentException(
+                    "Layer %s is not configured.".formatted(tile.layerId())));
   }
 
   private File tilePath(final Tile tile, final String ext) {

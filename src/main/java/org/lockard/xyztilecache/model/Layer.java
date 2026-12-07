@@ -24,6 +24,7 @@ import java.util.Map;
   @JsonSubTypes.Type(value = WmtsKvpLayer.class, name = "WMTS_KVP"),
   @JsonSubTypes.Type(value = WmsLayer.class, name = "WMS"),
   @JsonSubTypes.Type(value = LocalLayer.class, name = "LOCAL"),
+  @JsonSubTypes.Type(value = StyleLayer.class, name = "STYLE"),
   // Two names for one type: PMTILES is what this writes, VECTOR_PMTILES is what layers.json files
   // and configs written before raster archives were supported still say.
   @JsonSubTypes.Type(
@@ -31,7 +32,7 @@ import java.util.Map;
       names = {"PMTILES", "VECTOR_PMTILES"}),
 })
 public sealed interface Layer
-    permits XyzLayer, WmtsRestLayer, WmtsKvpLayer, WmsLayer, LocalLayer, PmtilesLayer {
+    permits XyzLayer, WmtsRestLayer, WmtsKvpLayer, WmsLayer, LocalLayer, PmtilesLayer, StyleLayer {
 
   enum SourceType {
     XYZ,
@@ -40,7 +41,9 @@ public sealed interface Layer
     WMS,
     LOCAL,
     /** A PMTiles archive, holding vector or raster tiles as its header declares. */
-    PMTILES
+    PMTILES,
+    /** A MapLibre style: assets and tile sources cached, drawn on demand by the renderer. */
+    STYLE
   }
 
   enum RequestStrategy {
@@ -81,6 +84,21 @@ public sealed interface Layer
   /** File-system extension (without dot) for tiles stored under this layer's directory. */
   @JsonIgnore
   String tileFileExtension();
+
+  /** Lowest zoom this layer serves; requests below it return 404 without touching the source. */
+  @JsonIgnore
+  default int effectiveMinZoom() {
+    return 0;
+  }
+
+  /**
+   * True when this layer's cached tiles are raw vector tiles (MVT) rather than images. PMTiles
+   * layers answer from their archive header instead (see {@code PmtilesManager}).
+   */
+  @JsonIgnore
+  default boolean isVectorTiles() {
+    return false;
+  }
 
   /** Falls back to {@link #name()} when id is blank, matching legacy YAML configs. */
   @JsonIgnore

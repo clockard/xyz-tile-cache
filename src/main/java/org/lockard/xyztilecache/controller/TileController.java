@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.util.Optional;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.handler.StyledTileService;
 import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.handler.TileSourceHandlerRegistry;
+import org.lockard.xyztilecache.handler.UnknownStyleException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PreloadRequest;
 import org.lockard.xyztilecache.model.TileResult;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -39,13 +42,16 @@ class TileController {
   private final PreloadService preloadService;
   private final TileSourceHandlerRegistry handlerRegistry;
   private final XyzConfiguration configuration;
+  private final StyledTileService styledTiles;
 
   TileController(
       LayerStore layerStore,
       LayerAccessService layerAccessService,
       PreloadService preloadService,
       TileSourceHandlerRegistry handlerRegistry,
-      XyzConfiguration configuration) {
+      XyzConfiguration configuration,
+      StyledTileService styledTiles) {
+    this.styledTiles = styledTiles;
     this.layerStore = layerStore;
     this.layerAccessService = layerAccessService;
     this.preloadService = preloadService;
@@ -82,8 +88,9 @@ class TileController {
       @PathVariable("z") int z,
       @PathVariable("y") int y,
       @PathVariable("x") int x,
-      @PathVariable("ext") String ext) {
-    return serveTile(layerName, z, x, y);
+      @PathVariable("ext") String ext,
+      @RequestParam(name = "style", required = false) String style) {
+    return serveTile(layerName, z, x, y, ext, style);
   }
 
   @GetMapping("/tilesZXY/{layer}/{z}/{x}/{y}.{ext}")
@@ -92,11 +99,18 @@ class TileController {
       @PathVariable("z") int z,
       @PathVariable("x") int x,
       @PathVariable("y") int y,
-      @PathVariable("ext") String ext) {
-    return tilesZYX(layerName, z, y, x, ext);
+      @PathVariable("ext") String ext,
+      @RequestParam(name = "style", required = false) String style) {
+    return tilesZYX(layerName, z, y, x, ext, style);
   }
 
-  private ResponseEntity<byte[]> serveTile(String layerName, int z, int x, int y) {
+  /**
+   * @param style {@code ?style=}: a STYLE layer's variant or a PMTiles basemap flavor, rendered on
+   *     demand; absent (or the layer's default, {@code default}/{@code vector}) serves the layer's
+   *     own tiles
+   */
+  private ResponseEntity<byte[]> serveTile(
+      String layerName, int z, int x, int y, String ext, String style) {
     // Reject out-of-range coordinates before they reach the handlers: garbage requests must not
     // generate upstream fetches (whose failures would feed the layer's circuit breaker).
     if (z < 0 || z > MAX_SUPPORTED_ZOOM || x < 0 || y < 0 || x >= (1L << z) || y >= (1L << z)) {
@@ -116,9 +130,39 @@ class TileController {
       return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
 
-    if (z > layer.maxZoom()) {
-      LOGGER.debug("Zoom {} exceeds maxZoom {} for layer {}", z, layer.maxZoom(), layerName);
+    if (style != null && (style.isBlank() || style.equals(StyledTileService.defaultStyle(layer)))) {
+      style = null;
+    }
+    boolean styled = style != null;
+    // A rendered PMTiles style overzooms the archive's deepest tiles, as MapLibre does.
+    int maxZoom =
+        styled && layer.sourceType() == Layer.SourceType.PMTILES
+            ? Math.max(layer.maxZoom(), StyledTileService.MAX_RENDER_ZOOM)
+            : layer.maxZoom();
+    if (z > maxZoom || z < layer.effectiveMinZoom()) {
+      // Out-of-range zooms never reach the source: upstream 404s would feed the circuit breaker.
+      LOGGER.debug(
+          "Zoom {} outside {}..{} for layer {}", z, layer.effectiveMinZoom(), maxZoom, layerName);
       return ResponseEntity.notFound().build();
+    }
+
+    if (styled) {
+      Optional<TileResult> rendered;
+      try {
+        rendered = styledTiles.getTile(layer, style, ext, z, x, y);
+      } catch (UnknownStyleException e) {
+        return ResponseEntity.badRequest().body(e.getMessage().getBytes());
+      } catch (UpstreamUnavailableException e) {
+        LOGGER.debug("Renderer unavailable for layer {}: {}", layerName, e.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+      } catch (TileNotFoundException e) {
+        return ResponseEntity.notFound().build();
+      } catch (IOException e) {
+        LOGGER.warn(
+            "Error rendering tile for layer {} {}/{}/{}: {}", layerName, z, x, y, e.getMessage());
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+      }
+      return respond(layer, rendered, true);
     }
 
     var handler = handlerRegistry.getHandler(layer.sourceType());
@@ -141,6 +185,11 @@ class TileController {
       return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
     }
 
+    return respond(layer, result, layer.sourceType() == Layer.SourceType.STYLE);
+  }
+
+  private ResponseEntity<byte[]> respond(
+      Layer layer, Optional<TileResult> result, boolean rendered) {
     if (result.isEmpty()) {
       return ResponseEntity.noContent().build();
     }
@@ -149,16 +198,20 @@ class TileController {
     TileResult tile = result.get();
     HttpHeaders headers = new HttpHeaders();
     headers.add("Content-Type", tile.contentType());
-    headers.add(HttpHeaders.CACHE_CONTROL, cacheControlFor(layer));
+    headers.add(HttpHeaders.CACHE_CONTROL, cacheControlFor(layer, rendered));
     if (tile.tileCompression() == COMPRESSION_GZIP) {
       headers.add("Content-Encoding", "gzip");
     }
     return new ResponseEntity<>(tile.data(), headers, HttpStatus.OK);
   }
 
-  private String cacheControlFor(Layer layer) {
+  private String cacheControlFor(Layer layer, boolean rendered) {
     String visibility = layer.isPublic() ? "public" : "private";
     Layer.SourceType type = layer.sourceType();
+    if (rendered) {
+      // Short-lived: rendered tiles change as soon as their style or source data does.
+      return visibility + ", max-age=" + Math.max(0, configuration.getRender().getMaxAgeSeconds());
+    }
     int expirationMinutes = layer.tileExpirationMinutes();
     if (expirationMinutes == 0
         && (type == Layer.SourceType.LOCAL || type == Layer.SourceType.PMTILES)) {

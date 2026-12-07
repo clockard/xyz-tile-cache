@@ -15,6 +15,7 @@ import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.service.PmtilesDownloader;
 import org.lockard.xyztilecache.service.PreloadService;
@@ -96,7 +97,12 @@ public class XyzTileCacheApplication {
     if (event.kind() == LayerChangedEvent.Kind.UPDATED_ACL) {
       return;
     }
-    tileCache.asMap().keySet().removeIf(t -> t.layerId().equals(event.layerName()));
+    // A STYLE layer's sub-source tiles are keyed "{layerId}/sources/{dir}".
+    String subSources = event.layerName() + StyleSource.SEPARATOR;
+    tileCache
+        .asMap()
+        .keySet()
+        .removeIf(t -> t.layerId().equals(event.layerName()) || t.layerId().startsWith(subSources));
   }
 
   // ── Bounding-box preload ──────────────────────────────────────────────────

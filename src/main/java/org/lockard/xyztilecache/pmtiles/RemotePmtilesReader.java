@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.lockard.xyztilecache.model.TileResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,11 +23,15 @@ public class RemotePmtilesReader {
   private static final long INITIAL_BACKOFF_MS = 30_000L;
   private static final long MAX_BACKOFF_MS = 300_000L;
 
-  private final String url;
+  /** Resolved on every initialisation attempt, so a not-yet-published dated URL is retried. */
+  private final Supplier<String> urlSource;
+
+  private volatile String url;
   private final HttpClient httpClient;
   private final int timeoutSeconds;
 
   private volatile PmtilesHeader header;
+  private volatile byte[] metadata;
   private volatile List<PmtilesEntry> rootDir;
   private final Cache<Long, List<PmtilesEntry>> leafCache;
   private final Object initLock = new Object();
@@ -34,7 +39,17 @@ public class RemotePmtilesReader {
   private volatile long nextBackoffMs = INITIAL_BACKOFF_MS;
 
   public RemotePmtilesReader(String url, HttpClient httpClient, int timeoutSeconds) {
-    this.url = url;
+    this(() -> url, httpClient, timeoutSeconds);
+  }
+
+  /**
+   * @param urlSource the archive URL, resolved lazily on first use (and on each retry), e.g. a
+   *     {@code {date}} template resolved to the newest published build
+   */
+  public RemotePmtilesReader(
+      Supplier<String> urlSource, HttpClient httpClient, int timeoutSeconds) {
+    this.urlSource = urlSource;
+    this.url = null;
     this.httpClient = httpClient;
     this.timeoutSeconds = timeoutSeconds;
     this.leafCache = Caffeine.newBuilder().maximumSize(64).build();
@@ -49,6 +64,30 @@ public class RemotePmtilesReader {
     return current == null
         ? Optional.empty()
         : Optional.of(PmtilesTileType.fromHeaderValue(current.tileType()));
+  }
+
+  /** The archive header, reading it now if needed; empty when the archive cannot be read. */
+  public Optional<PmtilesHeader> header() {
+    ensureInitialized();
+    return Optional.ofNullable(header);
+  }
+
+  /**
+   * The archive's JSON metadata, decompressed; fetched once. Empty when the archive cannot be read
+   * (yet) or has no metadata.
+   */
+  public Optional<byte[]> metadata() throws IOException {
+    byte[] known = metadata;
+    if (known != null) return Optional.of(known);
+    ensureInitialized();
+    PmtilesHeader current = header;
+    if (current == null || current.metadataLength() <= 0) return Optional.empty();
+    byte[] fetched =
+        PmtilesReader.decompress(
+            fetchRange(current.metadataOffset(), current.metadataLength()),
+            current.internalCompression());
+    metadata = fetched;
+    return Optional.of(fetched);
   }
 
   public Optional<TileResult> getTile(int z, int x, int y) throws IOException {
@@ -101,6 +140,7 @@ public class RemotePmtilesReader {
       }
       lastInitAttemptMs = now;
       try {
+        url = urlSource.get();
         byte[] headerBytes = fetchRange(0, 127);
         PmtilesHeader parsed = PmtilesHeader.parse(headerBytes);
         byte[] rootRaw = fetchRange(parsed.rootDirOffset(), parsed.rootDirLength());
