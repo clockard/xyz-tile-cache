@@ -56,9 +56,12 @@ RUN go get go.opentelemetry.io/otel/sdk@v1.46.0 \
 # The Rust stage runs on the build host and cross-compiles with cargo-zigbuild, so arm64 release
 # builds don't compile under QEMU. ML2DRENDER_VERSION/_COMMIT must match the @ml2drender/node
 # version chiitiler bundles (node_modules/@ml2drender/node/package.json) — bump them together.
-FROM --platform=$BUILDPLATFORM ${CHIITILER_IMAGE} AS chiitiler
+# BUILDPLATFORM/TARGETARCH come from BuildKit (docker build, buildx). The classic builder (used by
+# the Maven docker plugin) sets neither: these stages then run on the build machine's own
+# platform ("linux" = the host's architecture) and build for it (uname -m).
+FROM --platform=${BUILDPLATFORM:-linux} ${CHIITILER_IMAGE} AS chiitiler
 
-FROM --platform=$BUILDPLATFORM rust:1.100-alpine AS renderer-build
+FROM --platform=${BUILDPLATFORM:-linux} rust:1.100-alpine AS renderer-build
 ARG TARGETARCH
 ARG ML2DRENDER_VERSION=0.5.0
 ARG ML2DRENDER_COMMIT=f515ee19244d37f3f9d75d70829298f12dcc27e8
@@ -70,10 +73,11 @@ RUN git clone --depth=1 --branch v${ML2DRENDER_VERSION} https://github.com/Kanah
  && test "$(git -C /src rev-parse HEAD)" = "${ML2DRENDER_COMMIT}"
 WORKDIR /src
 # -crt-static: a musl cdylib must link libc dynamically to load into node.
-RUN case "${TARGETARCH}" in \
-      amd64) RUST_ARCH=x86_64 NODE_ARCH=x64 SHA="${NAPI_IMAGE_SHA512_X64}" ;; \
-      arm64) RUST_ARCH=aarch64 NODE_ARCH=arm64 SHA="${NAPI_IMAGE_SHA512_ARM64}" ;; \
-      *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; \
+RUN ARCH="${TARGETARCH:-$(uname -m)}" \
+ && case "${ARCH}" in \
+      amd64|x86_64) RUST_ARCH=x86_64 NODE_ARCH=x64 SHA="${NAPI_IMAGE_SHA512_X64}" ;; \
+      arm64|aarch64) RUST_ARCH=aarch64 NODE_ARCH=arm64 SHA="${NAPI_IMAGE_SHA512_ARM64}" ;; \
+      *) echo "unsupported architecture ${ARCH}" >&2; exit 1 ;; \
     esac \
  && TARGET="${RUST_ARCH}-unknown-linux-musl" \
  && rustup target add "${TARGET}" \
