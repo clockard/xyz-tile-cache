@@ -5,7 +5,7 @@
   "license": "UNLICENSED",
   "dependencies": {
     "cesium": "1.148.1",
-    "maplibre-gl": "6.21.0",
-    "ol": "10.9.0"
+    "maplibre-gl": "6.22.0",
+    "ol": "10.11.0"
   }
 }
