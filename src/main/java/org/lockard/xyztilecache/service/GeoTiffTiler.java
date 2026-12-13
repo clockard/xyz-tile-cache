@@ -74,7 +74,19 @@ public class GeoTiffTiler {
   }
 
   /** Tiling result: highest zoom level produced and total bytes written under outputDir. */
-  public record Result(int maxZoom, long totalBytes, long tileCount) {}
+  /**
+   * @param sourceResolution for an elevation upload, the source's ground resolution in metres per
+   *     pixel (at its centre latitude); null for imagery
+   */
+  public record Result(int maxZoom, long totalBytes, long tileCount, Double sourceResolution) {
+    public Result(int maxZoom, long totalBytes, long tileCount) {
+      this(maxZoom, totalBytes, tileCount, null);
+    }
+
+    Result withSourceResolution(double metres) {
+      return new Result(maxZoom, totalBytes, tileCount, metres);
+    }
+  }
 
   /**
    * Tiles the GeoTIFF at {@code input} into {@code outputDir} as XYZ tiles. The output directory
@@ -125,6 +137,7 @@ public class GeoTiffTiler {
     Path safeOutput = validateTrustedOutputPath(outputDir);
     Files.createDirectories(safeOutput);
     Path work = Files.createTempDirectory("dem-");
+    double groundResolution;
     try {
       Path vrt = work.resolve("mercator.vrt");
       runOrThrow(
@@ -140,6 +153,7 @@ public class GeoTiffTiler {
           "gdalwarp");
       MercatorExtent extent = readExtent(vrt);
       int maxZoom = demMaxZoom(extent.resolution());
+      groundResolution = extent.groundResolution();
       LOGGER.info(
           "Tiling DEM {} ({} m/px in EPSG:3857) to zoom 0-{}.",
           safeInput.getFileName(),
@@ -151,7 +165,7 @@ public class GeoTiffTiler {
     } finally {
       deleteTree(work);
     }
-    return summarize(safeOutput);
+    return summarize(safeOutput).withSourceResolution(groundResolution);
   }
 
   /**
@@ -177,7 +191,18 @@ public class GeoTiffTiler {
   }
 
   /** Bounds (metres) and pixel size of the input once reprojected to EPSG:3857. */
-  record MercatorExtent(double minX, double minY, double maxX, double maxY, double resolution) {}
+  record MercatorExtent(double minX, double minY, double maxX, double maxY, double resolution) {
+
+    /**
+     * The pixel size on the ground at the extent's centre: Web Mercator stretches distances by
+     * 1/cos(latitude), so a 1 m lidar pixel at 47N is ~1.46 m in EPSG:3857 metres.
+     */
+    double groundResolution() {
+      double centreY = (minY + maxY) / 2;
+      double lat = Math.atan(Math.sinh(centreY / 6378137.0));
+      return resolution * Math.cos(lat);
+    }
+  }
 
   MercatorExtent readExtent(Path vrt) throws IOException, InterruptedException {
     List<String> out =

@@ -7,6 +7,7 @@ import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.ResolutionRange;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileSourceInfo;
 import org.lockard.xyztilecache.model.WmsLayer;
@@ -40,6 +41,10 @@ public class LayerProperties {
   private Integer minZoom;
   private Integer tileSize;
   private String encoding;
+
+  /** Elevation layers: resolution range (metres) of the data behind the tiles. */
+  private ResolutionRange sourceResolution;
+
   private String scheme;
 
   /** Full TileJSON metadata as written in layers.json / exported layer.json (wins over above). */
@@ -86,7 +91,8 @@ public class LayerProperties {
               timeFormat,
               sourceInfo != null
                   ? sourceInfo
-                  : TileSourceInfo.orNull(minZoom, tileSize, encoding, scheme, null, null));
+                  : TileSourceInfo.orNull(
+                      minZoom, tileSize, encoding, scheme, null, null, null, sourceResolution));
       case WMTS_REST ->
           new WmtsRestLayer(
               id,
@@ -149,7 +155,8 @@ public class LayerProperties {
               tileExpirationMinutes,
               allowedUsers,
               allowedGroups,
-              encoding);
+              encoding,
+              sourceResolution);
       case PMTILES ->
           new PmtilesLayer(
               id,
@@ -161,7 +168,8 @@ public class LayerProperties {
               tileExpirationMinutes,
               allowedUsers,
               allowedGroups,
-              encoding);
+              encoding,
+              sourceResolution);
       case STYLE ->
           new StyleLayer(
               id,
@@ -404,6 +412,14 @@ public class LayerProperties {
 
   public void setEncoding(String encoding) {
     this.encoding = encoding;
+  }
+
+  public ResolutionRange getSourceResolution() {
+    return sourceResolution;
+  }
+
+  public void setSourceResolution(ResolutionRange sourceResolution) {
+    this.sourceResolution = sourceResolution;
   }
 
   public String getScheme() {

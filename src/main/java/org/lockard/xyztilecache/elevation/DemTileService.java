@@ -6,7 +6,9 @@ import com.github.benmanes.caffeine.cache.Expiry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.cache.UpstreamTileNotFoundException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileNotFoundException;
@@ -36,6 +38,9 @@ public class DemTileService {
   private final TileSourceHandlerRegistry registry;
   private final XyzConfiguration configuration;
   private final Cache<String, Optional<DemGrid>> grids;
+
+  /** Edge length in pixels of each layer's tiles, learned from the tiles decoded so far. */
+  private final Map<String, Integer> tileSizes = new ConcurrentHashMap<>();
 
   public DemTileService(TileSourceHandlerRegistry registry, XyzConfiguration configuration) {
     this.registry = registry;
@@ -119,7 +124,9 @@ public class DemTileService {
       return Optional.empty();
     }
     try {
-      return Optional.of(DemTileDecoder.decode(tile.get().data(), encoding));
+      DemGrid grid = DemTileDecoder.decode(tile.get().data(), encoding);
+      tileSizes.put(layer.effectiveId(), grid.size());
+      return Optional.of(grid);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
@@ -149,5 +156,11 @@ public class DemTileService {
     }
     String prefix = event.layerName() + "/";
     grids.asMap().keySet().removeIf(k -> k.startsWith(prefix));
+    tileSizes.remove(event.layerName());
+  }
+
+  /** The tile size of a layer as seen in decoded tiles; empty until one has been decoded. */
+  public Optional<Integer> knownTileSize(String layerId) {
+    return Optional.ofNullable(tileSizes.get(layerId));
   }
 }

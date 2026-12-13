@@ -490,6 +490,16 @@
               <option value="mapbox">Mapbox Terrain-RGB</option>
             </select>
           </div>
+          <div class="form-row form-row-half" id="lf-source-res-row">
+            <div>
+              <label for="lf-source-res-min">Source Resolution Min (m) <span class="field-hint">(finest data)</span></label>
+              <input type="number" id="lf-source-res-min" min="0" step="any" placeholder="e.g. 3">
+            </div>
+            <div>
+              <label for="lf-source-res-max">Source Resolution Max (m) <span class="field-hint">(coarsest; = min if uniform)</span></label>
+              <input type="number" id="lf-source-res-max" min="0" step="any" placeholder="e.g. 90">
+            </div>
+          </div>
           <div class="form-row">
             <label for="lf-allowed-users">Allowed Users <span class="field-hint">(comma-separated; empty = public)</span></label>
             <input type="text" id="lf-allowed-users" placeholder="alice, bob">

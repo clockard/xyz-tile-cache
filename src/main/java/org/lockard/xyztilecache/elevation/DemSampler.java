@@ -31,6 +31,11 @@ public final class DemSampler {
     return z;
   }
 
+  /** Tile edge in pixels; known once {@link #covers} has found a tile, else -1. */
+  public int tileSize() {
+    return size;
+  }
+
   /** Whether the source has the tile holding {@code lat,lng} at this zoom. */
   public boolean covers(double lat, double lng) throws IOException {
     XyzUtil.WorldPixel t = XyzUtil.pixelOf(lat, lng, z, 1);

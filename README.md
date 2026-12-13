@@ -526,6 +526,7 @@ xyz:
       sourceType: XYZ
       maxZoom: 15
       encoding: terrarium
+      sourceResolution: { min: 3, max: 90 }   # 3DEP lidar to SRTM, on land
       urlTemplate: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 
     # Mapterhorn global terrain as a remote PMTiles archive (512 px terrarium WebP, ~355 GB, read
@@ -537,7 +538,9 @@ xyz:
       urlTemplate: "https://download.mapterhorn.com/planet.pmtiles"
 ```
 
-In YAML, `encoding` is a plain layer field (for `XYZ`, `LOCAL` and `PMTILES` layers). In the JSON of `POST /layers` and `PUT /layers/{id}`, an `XYZ` layer carries it as `sourceInfo.encoding` (with the rest of its TileJSON metadata); `LOCAL` and `PMTILES` layers carry it as `encoding`. The layer form in the web UI has an **Elevation Encoding** field that writes the right one.
+Optionally, `sourceResolution: { min: 3, max: 90 }` records the resolution (metres) of the data behind the tiles — a single value as `min` = `max` — and is reported by `/datasets`. DEM uploads fill it in themselves.
+
+In YAML, `encoding` and `sourceResolution` are plain layer fields (for `XYZ`, `LOCAL` and `PMTILES` layers). In the JSON of `POST /layers` and `PUT /layers/{id}`, an `XYZ` layer carries them as `sourceInfo.encoding` and `sourceInfo.sourceResolution` (with the rest of its TileJSON metadata); `LOCAL` and `PMTILES` layers carry them as `encoding` and `sourceResolution`. The layer form in the web UI has **Elevation Encoding** and **Source Resolution** fields that write the right ones.
 
 #### Uploading a DEM
 
@@ -767,8 +770,33 @@ Point and path elevations from any [elevation layer](#elevation-dem-layers), fol
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `GET`, `POST` | `/v1/{datasets}` | per-layer | Elevations at `locations`. `POST` takes the same fields as a JSON body or form data. |
-| `GET` | `/datasets` | none (filtered) | The elevation layers the caller can read: `{"results": [{"name": "terrain", "child_datasets": []}], "status": "OK"}`. |
+| `GET` | `/datasets` | none (filtered) | The elevation layers the caller can read (see below). `?location=lat,lng` keeps only those with data at that point. |
 | `GET` | `/health` | none | `{"status": "OK"}`. |
+
+`/datasets` returns OpenTopoData's fields (`name`, the id to query with, and `child_datasets`, always empty) plus this cache's own:
+
+```json
+{"results": [
+   {"name": "terrain", "child_datasets": [], "display_name": "Terrain (AWS Terrain Tiles)",
+    "encoding": "terrarium", "max_zoom": 15, "resolution": 4.78,
+    "source_resolution": {"min": 3, "max": 90}}],
+ "status": "OK"}
+```
+
+- **`display_name`** — the layer's name.
+- **`encoding`** — `terrarium` or `mapbox`.
+- **`max_zoom`** — the zoom heights are read at.
+- **`resolution`** — metres per pixel at `max_zoom` on the equator; pixels are smaller by cos(latitude) elsewhere (e.g. ×0.69 at 46°N). It is the resolution of the cached grid, from the tile size seen in decoded tiles (else the layer's TileJSON `tileSize`, else 256 px). The survey behind the tiles can be coarser: AWS Terrain Tiles report 4.78 m but are 10–30 m data in most places.
+- **With `?location=lat,lng`** — only the datasets that have an elevation at that point are listed (an uploaded DEM covering somewhere else, or with NoData there, is left out), and two fields change meaning:
+  - **`resolution`** is the pixel size *at that point*: corrected for latitude, for the zoom that actually answered there.
+  - **`zoom`** is added: that zoom. It is below `max_zoom` where the source has no finer tile, for example a sparse PMTiles archive.
+
+  This costs one tile read per dataset, cached like any other, so it also works offline from cached tiles.
+
+  ```bash
+  curl 'http://localhost:8383/datasets?location=46.7055,-121.7576'
+  ```
+- **`source_resolution`** — `{min, max}` metres of the data behind the tiles: equal for uniform data, a range for mosaics (the bundled `terrain` layer is 3–90 m). Left out when unknown. It comes from the layer's `sourceResolution` setting; a DEM upload records its own native resolution automatically.
 
 Parameters:
 

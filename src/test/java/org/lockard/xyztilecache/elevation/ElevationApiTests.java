@@ -69,6 +69,11 @@ class ElevationApiTests {
     return p;
   }
 
+  static LayerProperties withSourceResolution(LayerProperties p) {
+    p.setSourceResolution(new org.lockard.xyztilecache.model.ResolutionRange(3, 90));
+    return p;
+  }
+
   @DynamicPropertySource
   static void props(DynamicPropertyRegistry registry) {
     registry.add("xyz.baseTileDirectory", () -> tileDir.getAbsolutePath());
@@ -81,9 +86,10 @@ class ElevationApiTests {
           imagery.setName("img");
           imagery.setUrlTemplate(wireMock.baseUrl() + "/img/{z}/{x}/{y}.png");
           return List.of(
-              dem("dem", "/dem", Z, List.of()),
+              withSourceResolution(dem("dem", "/dem", Z, List.of())),
               dem("sparse", "/sparse", Z, List.of()),
               dem("empty", "/empty", Z, List.of()),
+              dem("hole", "/hole", Z, List.of()),
               dem("secret", "/secret", Z, List.of("bob")),
               imagery);
         });
@@ -122,6 +128,10 @@ class ElevationApiTests {
         get(urlPathMatching("/sparse/1/.*"))
             .willReturn(aResponse().withStatus(200).withBody(flat)));
     wireMock.stubFor(get(urlPathMatching("/empty/.*")).willReturn(notFound()));
+    // Tiles exist but every pixel is NoData.
+    byte[] holes = DemTestTiles.png(TILE, DemEncoding.TERRARIUM, (c, r) -> Double.NaN);
+    wireMock.stubFor(
+        get(urlPathMatching("/hole/.*")).willReturn(aResponse().withStatus(200).withBody(holes)));
   }
 
   @Test
@@ -274,13 +284,75 @@ class ElevationApiTests {
     mvc.perform(MockMvcRequestBuilders.get("/datasets"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("OK"))
-        .andExpect(jsonPath("$.results[*].name", containsInAnyOrder("dem", "sparse", "empty")))
+        .andExpect(
+            jsonPath("$.results[*].name", containsInAnyOrder("dem", "sparse", "empty", "hole")))
         .andExpect(jsonPath("$.results[0].child_datasets").isEmpty());
     mvc.perform(
             MockMvcRequestBuilders.get("/datasets")
                 .with(jwt().jwt(j -> j.subject("bob").claim("preferred_username", "bob"))))
         .andExpect(jsonPath("$.results[*].name", hasItem("secret")))
         .andExpect(jsonPath("$.results[*].name", not(hasItem("img"))));
+  }
+
+  @Test
+  void datasetsDescribeEachLayer() throws Exception {
+    // Decode a "dem" tile first so its real tile size (16 px) is known.
+    mvc.perform(MockMvcRequestBuilders.get("/v1/dem").param("locations", "1,1"))
+        .andExpect(status().isOk());
+    double equator = 2 * Math.PI * 6_378_137.0;
+    mvc.perform(MockMvcRequestBuilders.get("/datasets"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.results[?(@.name == 'dem')].display_name").value(hasItem("dem")))
+        .andExpect(jsonPath("$.results[?(@.name == 'dem')].encoding").value(hasItem("terrarium")))
+        .andExpect(jsonPath("$.results[?(@.name == 'dem')].max_zoom").value(hasItem(Z)))
+        .andExpect(
+            jsonPath("$.results[?(@.name == 'dem')].resolution")
+                .value(hasItem(closeTo(equator / (TILE * (1 << Z)), 0.01))))
+        .andExpect(
+            jsonPath("$.results[?(@.name == 'dem')].source_resolution.min").value(hasItem(3.0)))
+        .andExpect(
+            jsonPath("$.results[?(@.name == 'dem')].source_resolution.max").value(hasItem(90.0)))
+        // Not configured: left out rather than guessed.
+        .andExpect(
+            jsonPath("$.results[?(@.name == 'empty')].source_resolution")
+                .value(org.hamcrest.Matchers.empty()))
+        // No tile ever decoded (the source 404s): the usual 256 px is assumed.
+        .andExpect(
+            jsonPath("$.results[?(@.name == 'empty')].resolution")
+                .value(hasItem(closeTo(equator / (256 * (1 << Z)), 0.01))));
+  }
+
+  @Test
+  void datasetsAtALocationKeepOnlyThoseWithDataThere() throws Exception {
+    double equator = 2 * Math.PI * 6_378_137.0;
+    double cosLat = Math.cos(Math.toRadians(40));
+    mvc.perform(MockMvcRequestBuilders.get("/datasets").param("location", "40,-100"))
+        .andExpect(status().isOk())
+        // "empty" has no tiles and "hole" only NoData there; "secret" is not readable.
+        .andExpect(jsonPath("$.results[*].name", containsInAnyOrder("dem", "sparse")))
+        // dem answers at its max zoom; resolution is the pixel size at 40N.
+        .andExpect(jsonPath("$.results[?(@.name == 'dem')].zoom").value(hasItem(Z)))
+        .andExpect(
+            jsonPath("$.results[?(@.name == 'dem')].resolution")
+                .value(hasItem(closeTo(equator * cosLat / (TILE * (1 << Z)), 0.01))))
+        // sparse has no z2 tiles, so it answers from z1: twice as coarse.
+        .andExpect(jsonPath("$.results[?(@.name == 'sparse')].zoom").value(hasItem(1)))
+        .andExpect(jsonPath("$.results[?(@.name == 'sparse')].max_zoom").value(hasItem(Z)))
+        .andExpect(
+            jsonPath("$.results[?(@.name == 'sparse')].resolution")
+                .value(hasItem(closeTo(equator * cosLat / (TILE * 2), 0.01))));
+    // Without a location: no zoom field, equator resolution, all datasets.
+    mvc.perform(MockMvcRequestBuilders.get("/datasets"))
+        .andExpect(jsonPath("$.results[0].zoom").doesNotExist());
+  }
+
+  @Test
+  void datasetsLocationMustBeOnePoint() throws Exception {
+    for (String bad : List.of("40", "1,1|2,2", "91,0", "a,b")) {
+      mvc.perform(MockMvcRequestBuilders.get("/datasets").param("location", bad))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.status").value("INVALID_REQUEST"));
+    }
   }
 
   @Test

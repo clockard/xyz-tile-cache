@@ -210,6 +210,9 @@ xyz:
       sourceType: XYZ
       maxZoom: 15
       encoding: terrarium
+      # Mosaic of sources: ~3 m (3DEP lidar) to ~90 m (SRTM's real detail) on land; oceans are
+      # 1.8 km ETOPO1. Reported by /datasets as source_resolution.
+      sourceResolution: { min: 3, max: 90 }
       attribution: "Terrain Tiles: ArcticDEM (PGC, NSF), EU-DEM (Copernicus), GMTED (USGS/NGA), ETOPO1 (NOAA), Kartverket, LINZ, SRTM (NASA/USGS), 3DEP (USGS), Australia DEM (Geoscience Australia), Mexico DEM (INEGI), Canada CDEM (NRCan)"
       urlTemplate: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 

@@ -193,5 +193,8 @@ public class LayerStore extends JsonFileStore<Layer> {
       throw new IllegalArgumentException(
           "Layer encoding must be 'terrarium' or 'mapbox' (or omitted).");
     }
+    if (layer.demSourceResolution() != null) {
+      layer.demSourceResolution().validate();
+    }
   }
 }
