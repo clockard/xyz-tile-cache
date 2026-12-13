@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### UI vendoring (scripts/vendor-ui.sh) ###
+ui-vendor/node_modules/

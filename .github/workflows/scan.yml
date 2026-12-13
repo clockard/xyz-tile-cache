@@ -44,6 +44,26 @@ jobs:
         with:
           sarif_file: trivy-results.sarif
 
+      # The UI's browser libraries are vendored inside the jar, where an image scan cannot see
+      # them; scan their pinned lockfile instead. Fixes come from Dependabot (ui-vendor/) plus
+      # scripts/vendor-ui.sh, so this only reports to the Security tab.
+      - name: Scan UI libraries (ui-vendor lockfile) with Trivy (SARIF)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ui-vendor
+          format: sarif
+          output: trivy-ui-vendor.sarif
+          exit-code: '0'
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+
+      - name: Upload UI library results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-ui-vendor.sarif
+          category: trivy-ui-vendor
+
       - name: Scan image with Trivy (JSON)
         uses: aquasecurity/trivy-action@v0.36.0
         with:

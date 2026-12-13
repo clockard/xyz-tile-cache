@@ -37,6 +37,8 @@ body {
 
 #toolbar {
   display: flex;
+  /* Never wrap or squash: items that do not fit move into the hamburger menu (toolbar.js). */
+  overflow: hidden;
   align-items: center;
   gap: 0.375rem;
   padding: 0 0.875rem;
@@ -122,7 +124,8 @@ body {
   display: none !important;
 }
 
-#toolbar label {
+#toolbar label,
+#toolbar-menu label {
   font-size: 0.78rem;
   color: var(--text-dim);
   white-space: nowrap;
@@ -130,13 +133,15 @@ body {
 
 /* Separates the Style and Elevation pickers from the dropdown before each. */
 #style-select-label,
-#elevation-select-label {
+#elevation-select-label,
+#renderer-select-label {
   margin-left: 0.4rem;
 }
 
 #layer-select,
 #style-select,
-#elevation-select {
+#elevation-select,
+#renderer-select {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
@@ -149,13 +154,15 @@ body {
 
 #layer-select:focus-visible,
 #style-select:focus-visible,
-#elevation-select:focus-visible {
+#elevation-select:focus-visible,
+#renderer-select:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
   border-color: var(--accent);
 }
 
-#toolbar button {
+#toolbar button,
+#toolbar-menu button {
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -171,17 +178,20 @@ body {
   flex-shrink: 0;
 }
 
-#toolbar button:hover {
+#toolbar button:hover,
+#toolbar-menu button:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
 
-#toolbar button:focus-visible {
+#toolbar button:focus-visible,
+#toolbar-menu button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
-#toolbar button.active {
+#toolbar button.active,
+#toolbar-menu button.active {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
@@ -203,7 +213,8 @@ body {
   display: none;
 }
 
-#toolbar #offline-toggle-btn.active {
+#toolbar #offline-toggle-btn.active,
+#toolbar-menu #offline-toggle-btn.active {
   background: #b91c1c;
   border-color: #b91c1c;
   color: #fff;
@@ -217,20 +228,93 @@ body {
   display: inline;
 }
 
-/* ── Responsive: icon-only at medium widths ────────────────────────────────── */
+/* ── Responsive: overflow menu ─────────────────────────────────────────────── */
+
+.toolbar-actions,
+.tb-field {
+  flex-shrink: 0;
+}
+
+.tb-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* The user name and Login/Logout always stay visible; a long name is shortened instead. */
+#user-display {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#toolbar-more-btn {
+  padding: 5px 8px;
+}
+
+#toolbar-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 13rem;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--bg-bar);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+#toolbar-menu.hidden {
+  display: none;
+}
+
+#toolbar-menu > button {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+#toolbar-menu .tb-field {
+  justify-content: space-between;
+  padding: 4px 10px;
+}
+
+#toolbar-menu .tb-field select {
+  max-width: 11rem;
+}
 
 @media (max-width: 759px) {
-  .btn-label {
-    display: none;
-  }
-
   #toolbar button {
     padding: 5px 8px;
   }
+}
 
-  #user-display {
-    display: none;
-  }
+/* Compact mode (toolbar.js adds .tb-tight once every movable item is in the menu and the bar
+   still does not fit): the brand keeps its icon, the Layer picker narrows, the user name shortens. */
+#toolbar.tb-tight .brand .title,
+#toolbar.tb-tight .toolbar-divider,
+#toolbar.tb-tight label[for="layer-select"],
+#toolbar.tb-tight #user-display .role-tag {
+  display: none;
+}
+
+#toolbar.tb-tight .layer-selector {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+#toolbar.tb-tight #layer-select {
+  flex-shrink: 1;
+  min-width: 5.5rem;
+}
+
+#toolbar.tb-tight #user-display {
+  max-width: 6rem;
 }
 
 /* ── Map container ─────────────────────────────────────────────────────────── */
@@ -972,6 +1056,7 @@ body {
 
 .toast.success { background: #2e7d32; }
 .toast.error   { background: #c62828; }
+.toast.info    { background: #37474f; }
 .toast.warning { background: #e65100; }
 .toast.fade-out { opacity: 0; }
 
@@ -1296,4 +1381,41 @@ body {
 
 .lf-layer-group .lf-style-source {
   margin-left: 14px;
+}
+
+/* ── 3D view ─────────────────────────────────────────────────────────────── */
+
+#map3d {
+  position: absolute;
+  inset: 0;
+}
+
+#map3d.hidden,
+#map.hidden {
+  display: none;
+}
+
+#toolbar #view3d-btn[aria-pressed="true"],
+#toolbar-menu #view3d-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* The 2D-only tools (drawing a preload or export box, zoom/scale overlays) step aside in 3D. */
+body.mode-3d #draw-btn,
+body.mode-3d #export-btn,
+body.mode-3d #zoom-indicator,
+body.mode-3d #scale-line {
+  display: none;
+}
+
+/* Clear the 3D libraries' own controls: MapLibre's zoom/compass (top right), Cesium's logo and
+   MapLibre's scale bar (bottom left). */
+body.mode-3d #elevation-readout {
+  top: 0.5rem;
+  right: 3rem;
+}
+
+body.mode-3d #map-bottom-left {
+  bottom: 2.6rem;
 }

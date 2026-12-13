@@ -43,6 +43,10 @@ xyz:
     mode: jwt                   # jwt | token. token = single static admin token (no Keycloak)
     adminToken: ""              # used when mode=token; presented as Authorization: Bearer <token>
     clientId: xyz-tile-cache    # OAuth2 client id reported to the UI (jwt mode)
+  security:
+    csp:
+      enabled: true               # send a Content-Security-Policy (see README > Content-Security-Policy)
+      extra: {}                   # extra sources per directive, e.g. frame-ancestors: "https://portal.example.com"
   baseTileDirectory: "/app/tiles"
   minFreeDiskBytes: 1073741824  # Stop caching tiles when free disk space drops below this (default 1 GB)
   offline: false

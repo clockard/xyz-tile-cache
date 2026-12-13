@@ -15,7 +15,7 @@ A caching proxy for map tiles. It sits between your map client and any tile sour
 - Authenticated layer management — JSON-driven CRUD with Keycloak (JWT) or a single shared admin token, plus per-layer ACLs.
 - Tile import/export — download a portable zip of cached raster tiles and/or cached vector tiles (optionally clipped to a bounding box), then re-import it on any other instance. Per-layer ACLs are enforced on both endpoints.
 - Startup auto-import — drop zip files into a watched directory and the proxy ingests them on boot, skipping files it has already processed.
-- A web UI on `/` for browsing layers, triggering preloads, managing layers, and importing/exporting tiles (toggleable). It shows the elevation under the cursor.
+- A web UI on `/` for browsing layers, triggering preloads, managing layers, and importing/exporting tiles (toggleable). It shows the elevation under the cursor and has a 3D view (MapLibre or Cesium) that drapes any layer over the terrain.
 
 ## How It Works
 
@@ -859,6 +859,36 @@ With several instances sharing one tile directory, each flush applies that insta
 |--------|------|------|-------------|
 | `GET` | `/auth/config` | none | Returns `{mode, issuerUri, clientId}` (jwt) or `{mode: "token"}` so the UI knows which login flow to use. |
 
+## 3D maps
+
+### In the web UI
+
+Pick an elevation layer in the toolbar's **Elevation** picker to see the height under the cursor, then press **3D**. The map switches to a 3D view of the same place: the current base layer draped over that layer's terrain. **Renderer** chooses the library:
+
+- **MapLibre** — reads the terrain-RGB tiles through the layer's TileJSON, with hillshading.
+- **Cesium** — reads the [Cesium terrain](#cesium-terrain) built by the cache, with lighting.
+
+In 3D the height readout shows the API's answer next to the height the renderer drew there, which makes it easy to compare an uploaded DEM with the bundled terrain. Pressing **3D** again returns to the 2D map, north up, at the same place. The libraries are only downloaded the first time 3D is used.
+
+### In your own client
+
+The cache serves everything 3D clients need from one origin, with CORS enabled:
+
+```js
+// MapLibre GL JS: terrain from the layer's TileJSON. AWS Terrain Tiles are 256 px;
+// MapLibre assumes 512 px unless told.
+map.addSource('dem', { type: 'raster-dem', url: 'http://localhost:8383/layers/terrain/tilejson', tileSize: 256 });
+map.setTerrain({ source: 'dem', exaggeration: 1.5 });
+```
+
+```js
+// CesiumJS: no Cesium ion token needed.
+const terrainProvider = await Cesium.CesiumTerrainProvider.fromUrl(
+  'http://localhost:8383/layers/terrain/terrain/', { requestVertexNormals: true });
+```
+
+deck.gl's `TerrainLayer` and three.js work from the same tiles: `elevationData: 'http://localhost:8383/tilesZXY/terrain/{z}/{x}/{y}.png'` with the terrarium `elevationDecoder` (`rScaler: 256, gScaler: 1, bScaler: 1/256, offset: -32768`).
+
 ## Using it as a WMTS server
 
 Every readable layer is also published as an **OGC WMTS 1.0.0** service, so desktop GIS (QGIS, ArcGIS) and web map libraries can consume the cache directly — no XYZ-specific configuration required.
@@ -933,6 +963,40 @@ Because authentication is Bearer-token only — no cookies, no ambient credentia
 
 To restrict which origins may read tiles, either narrow `corsConfigurationSource` or front the service with a proxy that overrides the headers.
 
+### Content-Security-Policy
+
+Every response carries a `Content-Security-Policy` header. It protects the UI, which keeps login tokens in `localStorage`, from injected scripts, including bugs in the vendored map libraries (OpenLayers, MapLibre, Cesium):
+
+```
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' <keycloak origin>;
+worker-src 'self'; child-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';
+frame-ancestors 'self'
+```
+
+- **Scripts and workers** come from this origin only. JavaScript `eval` is blocked. `'wasm-unsafe-eval'` only lets Cesium compile its WebAssembly terrain decoders.
+- **`connect-src`** adds the origin of `KEYCLOAK_ISSUER_URI`, for the PKCE token exchange and token refresh. That URI must already be the one browsers use, because it has to match the token's `iss` claim.
+- **Inline styles** are allowed, because Cesium injects them. Inline scripts and `onclick=` attributes are not.
+
+Two settings adjust it:
+
+```yaml
+xyz:
+  security:
+    csp:
+      enabled: true                                   # false = send no CSP header
+      extra:                                          # sources appended per directive
+        frame-ancestors: "https://portal.example.com" # a site that embeds the UI in an iframe
+        script-src: "https://cdn.example.com"         # e.g. a script your proxy injects
+```
+
+- **Environment variables:** directive names ignore case, `-` and `_`, so `XYZ_SECURITY_CSP_EXTRA_FRAMEANCESTORS=https://portal.example.com` works. Unknown directives, and values containing `;` or `,`, stop startup rather than being ignored.
+
+**Behind nginx or an API gateway:**
+- `'self'` is the origin the browser sees. Serving the UI and API from the same public host, at the root or under a sub-path, needs no change.
+- If the proxy adds its own `Content-Security-Policy`, browsers enforce both. The stricter one wins, and a generic policy usually breaks Cesium or login. Either don't add one for this service, or replace ours: `proxy_hide_header Content-Security-Policy;` plus your own `add_header`.
+- Pages that embed the UI need `extra.frame-ancestors`. Scripts the proxy injects (SSO banners, analytics, Cloudflare Rocket Loader) need `extra.script-src`, or the injection turned off.
+
 ## Local Keycloak (for testing the JWT flow)
 
 ```bash
@@ -984,6 +1048,17 @@ docker build \
 
 The image bundles `gdal-tools` (for GeoTIFF tiling) and the `pmtiles` CLI (for vector preloads). No PMTiles data is baked in at build time — set `initZoom > 0` on a `PMTILES` layer to trigger a world download on first startup, or export tiles from a connected instance and drop the zip into `xyz.importDirectory`.
 
+### UI libraries
+
+The web UI uses OpenLayers (2D), MapLibre GL JS and CesiumJS (3D). They are vendored into `src/main/resources/static`, not fetched from a CDN, so the UI works offline. Their versions are pinned in `ui-vendor/package.json` and its lockfile. To change one, edit `package.json`, then run:
+
+```bash
+cd ui-vendor && npm install --ignore-scripts && cd ..   # update the lockfile
+scripts/vendor-ui.sh                                    # copy the files and rewrite the manifest
+```
+
+`scripts/vendor-ui.sh` records the SHA-256 of every vendored file in `static/vendor/manifest.json`, and `UiVendorManifestTest` fails the build if the files, the manifest and `package.json` disagree — so a version bump (for instance a Dependabot PR) stays red until the script has been run on it. The script also applies one recorded patch to Cesium so it runs under the [Content-Security-Policy](#content-security-policy).
+
 ### Docker run
 
 ```bash
@@ -1032,9 +1107,11 @@ The two approaches can be combined: preload raster tiles via the API and transfe
 
 ## CI/CD
 
-Two GitHub Actions workflows live in `.github/workflows/`:
+GitHub Actions workflows live in `.github/workflows/`:
 
 - **`ci.yml`** — Runs `clean verify` on every push to `main` and on all PRs targeting `main`.
+- **`scan.yml`** — Daily Trivy scan of the Docker image and of the UI libraries' lockfile (`ui-vendor/`), reported to the GitHub Security tab; HIGH/CRITICAL image findings start an automated fix attempt.
+- **Dependabot** (`.github/dependabot.yml`) — weekly update PRs for the UI libraries in `ui-vendor/` (see [UI libraries](#ui-libraries)).
 - **`release.yml`** — Manual `workflow_dispatch` trigger. Sets the requested version in `pom.xml`, builds, tests, pushes a Docker image to Docker Hub (tagged with the version and `latest`), commits and tags the release, then bumps `pom.xml` to the next patch SNAPSHOT and pushes everything back to `main`.
 
 Required secrets for the release workflow: `DOCKER_USERNAME`, `DOCKER_TOKEN`.
