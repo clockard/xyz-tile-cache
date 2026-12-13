@@ -57,6 +57,8 @@ class DemGeoTiffTilerTest {
 
     // 1000 m/px -> z8 (611 m/px); the 10 km square falls in one tile per level.
     assertThat(result.maxZoom()).isEqualTo(8);
+    // At the equator Web Mercator metres are ground metres.
+    assertThat(result.sourceResolution()).isCloseTo(1000.0, offset(1.0));
     assertThat(result.tileCount()).isEqualTo(9);
     assertThat(out.resolve("8/128/127.png")).exists();
     assertThat(out.resolve("0/0/0.png")).exists();
@@ -114,6 +116,14 @@ class DemGeoTiffTilerTest {
     assertThatThrownBy(() -> tiler.tileElevation(input, tempDir.resolve("d"), DemEncoding.MAPBOX))
         .isInstanceOf(IOException.class)
         .hasMessageContaining("gdalwarp exited 3");
+  }
+
+  @Test
+  void groundResolutionUndoesMercatorStretch() {
+    // 1.46 Mercator metres per pixel centred at ~46.7N is ~1 m on the ground (1 m lidar).
+    double y = 6378137.0 * Math.log(Math.tan(Math.PI / 4 + Math.toRadians(46.7) / 2));
+    var extent = new GeoTiffTiler.MercatorExtent(0, y - 1000, 2000, y + 1000, 1.457);
+    assertThat(extent.groundResolution()).isCloseTo(1.0, offset(0.01));
   }
 
   @Test

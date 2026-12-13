@@ -12,6 +12,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.DemDetector;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.ResolutionRange;
 import org.lockard.xyztilecache.service.GeoTiffTiler;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -155,7 +156,10 @@ class GeoTiffController {
             0,
             parseCommaSeparated(allowedUsersRaw),
             parseCommaSeparated(allowedGroupsRaw),
-            encoding == null ? null : encoding.id());
+            encoding == null ? null : encoding.id(),
+            encoding == null || tilingResult.sourceResolution() == null
+                ? null
+                : ResolutionRange.of(tilingResult.sourceResolution()));
 
     try {
       layerStore.addLayer(layer);

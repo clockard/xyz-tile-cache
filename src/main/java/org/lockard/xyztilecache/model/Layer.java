@@ -111,6 +111,15 @@ public sealed interface Layer
     return null;
   }
 
+  /**
+   * For an elevation layer, the resolution range of the data behind its tiles (configured, or
+   * recorded at upload); null when unknown.
+   */
+  @JsonIgnore
+  default ResolutionRange demSourceResolution() {
+    return null;
+  }
+
   /** The elevation encoding of this layer's tiles; empty when it is not a DEM layer. */
   @JsonIgnore
   default Optional<DemEncoding> demEncoding() {

@@ -19,6 +19,7 @@ import java.util.Map;
  * @param vectorLayers TileJSON {@code vector_layers}, passed through as-is
  * @param format tile file extension to use when the URL template has none that says so, e.g. {@code
  *     pbf} for a vector source at {@code https://host/{z}/{x}/{y}}
+ * @param sourceResolution for an elevation source, the resolution range of the data behind it
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record TileSourceInfo(
@@ -28,7 +29,8 @@ public record TileSourceInfo(
     @JsonProperty("scheme") String scheme,
     @JsonProperty("bounds") List<Double> bounds,
     @JsonProperty("vectorLayers") List<Map<String, Object>> vectorLayers,
-    @JsonProperty("format") String format) {
+    @JsonProperty("format") String format,
+    @JsonProperty("sourceResolution") ResolutionRange sourceResolution) {
 
   public TileSourceInfo {
     bounds = bounds == null ? null : List.copyOf(bounds);
@@ -43,6 +45,17 @@ public record TileSourceInfo(
       List<Double> bounds,
       List<Map<String, Object>> vectorLayers) {
     this(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, null);
+  }
+
+  public TileSourceInfo(
+      Integer minZoom,
+      Integer tileSize,
+      String encoding,
+      String scheme,
+      List<Double> bounds,
+      List<Map<String, Object>> vectorLayers,
+      String format) {
+    this(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, format, null);
   }
 
   @JsonIgnore
@@ -70,15 +83,30 @@ public record TileSourceInfo(
       List<Double> bounds,
       List<Map<String, Object>> vectorLayers,
       String format) {
+    return orNull(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, format, null);
+  }
+
+  /** Null when every field is null, so layers without metadata keep their old JSON shape. */
+  public static TileSourceInfo orNull(
+      Integer minZoom,
+      Integer tileSize,
+      String encoding,
+      String scheme,
+      List<Double> bounds,
+      List<Map<String, Object>> vectorLayers,
+      String format,
+      ResolutionRange sourceResolution) {
     if (minZoom == null
         && tileSize == null
         && encoding == null
         && scheme == null
         && bounds == null
         && vectorLayers == null
-        && format == null) {
+        && format == null
+        && sourceResolution == null) {
       return null;
     }
-    return new TileSourceInfo(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, format);
+    return new TileSourceInfo(
+        minZoom, tileSize, encoding, scheme, bounds, vectorLayers, format, sourceResolution);
   }
 }

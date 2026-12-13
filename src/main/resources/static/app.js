@@ -40,7 +40,7 @@ let layerSelect, drawBtn, downloadsBtn, uploadGeoTiffBtn, manageLayersBtn;
 let styleSelect, styleSelectLabel;
 let elevationSelect, elevationSelectLabel, elevationReadout;
 let geoTiffKind, geoTiffEncoding, geoTiffEncodingRow;
-let lfEncoding, lfEncodingRow;
+let lfEncoding, lfEncodingRow, lfSourceResRow, lfSourceResMin, lfSourceResMax;
 let downloadsPanel, downloadsList;
 let preloadOverlay, bboxDisplay, zoomSlider, zoomValue, preloadNameInput;
 let preloadLayersContainer, preloadWarningRow;
@@ -164,6 +164,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   lfMaxZoom           = document.getElementById('lf-max-zoom');
   lfEncoding          = document.getElementById('lf-encoding');
   lfEncodingRow       = document.getElementById('lf-encoding-row');
+  lfSourceResRow      = document.getElementById('lf-source-res-row');
+  lfSourceResMin      = document.getElementById('lf-source-res-min');
+  lfSourceResMax      = document.getElementById('lf-source-res-max');
+  lfEncoding.addEventListener('change', updateSourceResolutionRow);
   lfExpiration        = document.getElementById('lf-expiration');
   lfAllowedUsers      = document.getElementById('lf-allowed-users');
   lfAllowedGroups     = document.getElementById('lf-allowed-groups');
@@ -1612,6 +1616,39 @@ function isDemLayer(layer) {
   return !!demEncodingOf(layer);
 }
 
+/** `{min, max}` metres of the data behind an elevation layer, or null when not recorded. */
+function sourceResolutionOf(layer) {
+  if (!layer) return null;
+  return layer.sourceResolution || (layer.sourceInfo && layer.sourceInfo.sourceResolution) || null;
+}
+
+function formatResolutionRange(r) {
+  const fmt = (v) => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10).toString();
+  return r.min === r.max ? `${fmt(r.min)} m` : `${fmt(r.min)}\u2013${fmt(r.max)} m`;
+}
+
+/** The source-resolution fields only apply to elevation layers. */
+function updateSourceResolutionRow() {
+  const show = !lfEncodingRow.classList.contains('hidden') && !!lfEncoding.value;
+  lfSourceResRow.classList.toggle('hidden', !show);
+}
+
+/**
+ * The form's source resolution: `{min, max}`, null when both fields are empty, or undefined (after a
+ * toast) when invalid. One value alone means uniform data (min = max).
+ */
+function readSourceResolution() {
+  const min = lfSourceResMin.value.trim() === '' ? null : Number(lfSourceResMin.value);
+  const max = lfSourceResMax.value.trim() === '' ? null : Number(lfSourceResMax.value);
+  if (min === null && max === null) return null;
+  const range = { min: min ?? max, max: max ?? min };
+  if (!(range.min > 0) || !(range.max >= range.min)) {
+    showToast('Source resolution needs 0 < min \u2264 max (metres)', 'error');
+    return undefined;
+  }
+  return range;
+}
+
 // ── Elevation under the cursor ────────────────────────────────────────────────
 
 const ELEVATION_CHOICE_STORAGE_KEY = 'xyz-tile-cache.elevation-layer';
@@ -2428,7 +2465,9 @@ function renderLayerManagerList() {
       </div>`;
     }
     const encoding = demEncodingOf(layer);
-    const demMeta = encoding ? ` &bull; <span class="lm-dem-badge">DEM ${escapeHtml(encoding)}</span>` : '';
+    const sourceRes = sourceResolutionOf(layer);
+    const resText = sourceRes ? ` ${escapeHtml(formatResolutionRange(sourceRes))}` : '';
+    const demMeta = encoding ? ` &bull; <span class="lm-dem-badge">DEM ${escapeHtml(encoding)}${resText}</span>` : '';
     const demLinks = encoding ? demUrlButtons(layerId) : '';
     const stats = layerStats(layerId);
     const cached = stats
@@ -2516,6 +2555,9 @@ function populateLayerForm(layer) {
   lfAttribution.value = layer ? (layer.attribution || '') : '';
   lfMaxZoom.value = layer != null && layer.maxZoom != null ? layer.maxZoom : 22;
   lfEncoding.value = demEncodingOf(layer) || '';
+  const sourceRes = sourceResolutionOf(layer);
+  lfSourceResMin.value = sourceRes ? sourceRes.min : '';
+  lfSourceResMax.value = sourceRes ? sourceRes.max : '';
   lfExpiration.value = layer ? (layer.tileExpirationMinutes || 0) : 0;
   lfAllowedUsers.value = layer ? (layer.allowedUsers || []).join(', ') : '';
   lfAllowedGroups.value = layer ? (layer.allowedGroups || []).join(', ') : '';
@@ -2563,6 +2605,7 @@ function onSourceTypeChange() {
   if (type === 'STYLE' && !stylePreview) scheduleStylePreview(0);
   lfUrlRow.classList.toggle('hidden', type === 'LOCAL');
   lfEncodingRow.classList.toggle('hidden', !['XYZ', 'PMTILES', 'LOCAL'].includes(type));
+  updateSourceResolutionRow();
   document.getElementById('lf-url-label').textContent =
     type === 'STYLE' ? 'Style URL (style.json) *' : 'URL Template *';
   lfUrl.placeholder = type === 'PMTILES'
@@ -2626,13 +2669,18 @@ function readLayerForm() {
     layer.sourceInfo = existing.sourceInfo;
   }
   // Elevation encoding: XYZ keeps it in sourceInfo (TileJSON metadata), LOCAL/PMTILES as a field.
+  // The source resolution range goes alongside it (only meaningful for elevation layers).
   const encoding = lfEncoding.value || null;
+  const sourceResolution = encoding ? readSourceResolution() : null;
+  if (sourceResolution === undefined) return null;
   if (sourceType === 'XYZ') {
     const info = { ...(layer.sourceInfo || {}) };
     if (encoding) info.encoding = encoding; else delete info.encoding;
+    if (sourceResolution) info.sourceResolution = sourceResolution; else delete info.sourceResolution;
     layer.sourceInfo = Object.keys(info).length ? info : null;
   } else if (sourceType === 'PMTILES' || sourceType === 'LOCAL') {
     layer.encoding = encoding;
+    layer.sourceResolution = sourceResolution;
   }
   if (sourceType === 'STYLE') {
     layer.excludedSources = selectedExcludedSources(existing);

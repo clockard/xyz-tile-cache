@@ -20,7 +20,8 @@ public record PmtilesLayer(
     @JsonProperty("tileExpirationMinutes") int tileExpirationMinutes,
     @JsonProperty("allowedUsers") List<String> allowedUsers,
     @JsonProperty("allowedGroups") List<String> allowedGroups,
-    @JsonProperty("encoding") String encoding)
+    @JsonProperty("encoding") String encoding,
+    @JsonProperty("sourceResolution") ResolutionRange sourceResolution)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
@@ -56,9 +57,40 @@ public record PmtilesLayer(
         null);
   }
 
+  /** Without a recorded source resolution. */
+  public PmtilesLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      String encoding) {
+    this(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        encoding,
+        null);
+  }
+
   @Override
   public String demEncodingName() {
     return encoding;
+  }
+
+  @Override
+  public ResolutionRange demSourceResolution() {
+    return sourceResolution;
   }
 
   @Override
@@ -83,6 +115,7 @@ public record PmtilesLayer(
         tileExpirationMinutes,
         allowedUsers,
         allowedGroups,
-        encoding);
+        encoding,
+        sourceResolution);
   }
 }

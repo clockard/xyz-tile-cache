@@ -82,6 +82,11 @@ public record XyzLayer(
   }
 
   @Override
+  public ResolutionRange demSourceResolution() {
+    return sourceInfo == null ? null : sourceInfo.sourceResolution();
+  }
+
+  @Override
   public SourceType sourceType() {
     return SourceType.XYZ;
   }

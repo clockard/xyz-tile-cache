@@ -124,6 +124,8 @@ try:
     created_layers.append("systest-osm")
     check(sec, "duplicate id -> 409", S.post(BASE + "/layers", json=osm, headers=ALICE).status_code == 409)
     check(sec, "invalid id -> 400", S.post(BASE + "/layers", json={**osm, "id": "../x"}, headers=ALICE).status_code == 400)
+    check(sec, "invalid sourceResolution -> 400", S.post(BASE + "/layers", json={**osm, "id": "systest-badres",
+          "sourceInfo": {"encoding": "terrarium", "sourceResolution": {"min": 30, "max": 3}}}, headers=ALICE).status_code == 400)
     check(sec, "invalid encoding -> 400", S.post(BASE + "/layers", json={**osm, "id": "systest-badenc",
           "sourceInfo": {"encoding": "rgb"}}, headers=ALICE).status_code == 400)
     r = S.put(BASE + "/layers/systest-osm", json={**osm, "name": "Systest OSM renamed"}, headers=ALICE)
@@ -194,7 +196,13 @@ try:
     check(sec, "non-DEM layer -> 400", r.status_code == 400)
     r = get("/v1/terrain", params={"locations": "|".join(["1,1"] * 101)})
     check(sec, "over maxLocations -> 400", r.status_code == 400, r.json().get("error", "")[:60])
-    check(sec, "/datasets lists terrain", "terrain" in [d["name"] for d in get("/datasets").json()["results"]])
+    ds = {d["name"]: d for d in get("/datasets").json()["results"]}
+    t = ds.get("terrain", {})
+    check(sec, "/datasets lists terrain with its properties", t.get("encoding") == "terrarium"
+          and t.get("max_zoom") == 15 and t.get("display_name") and 4.7 < t.get("resolution", 0) < 4.8, str(t))
+    if "source_resolution" in t:  # configured on the layer (application.yml default: 3-90 m)
+        check(sec, "terrain source_resolution is a valid range",
+              0 < t["source_resolution"]["min"] <= t["source_resolution"]["max"], str(t["source_resolution"]))
     lj = get("/layers/terrain/terrain/layer.json").json()
     check(sec, "terrain layer.json", lj.get("format") == "quantized-mesh-1.0" and lj.get("projection") == "EPSG:3857"
           and lj.get("version") == "1.2.0", f"version {lj.get('version')}")
@@ -232,6 +240,15 @@ try:
     res = r.json().get("results", []) if r.ok else []
     check(sec, "/v1 on uploaded DEM with terrain fallback", len(res) == 2 and res[0]["dataset"] == "systest-dem"
           and 800 < res[0]["elevation"] < 1600 and res[1]["dataset"] == "terrain", str([(x["dataset"], x["elevation"]) for x in res]))
+    d = {x["name"]: x for x in get("/datasets").json()["results"]}.get("systest-dem", {})
+    sr = d.get("source_resolution", {})
+    check(sec, "uploaded DEM reports its native resolution (~1 m)", 0.9 < sr.get("min", 0) == sr.get("max") < 1.1, str(sr))
+    at = {x["name"]: x for x in get("/datasets", params={"location": "46.7055,-121.7576"}).json()["results"]}
+    check(sec, "/datasets?location inside the lidar lists it and terrain", {"systest-dem", "terrain"} <= set(at)
+          and at["systest-dem"]["resolution"] < at["terrain"]["resolution"],
+          str({k: (v.get("zoom"), v["resolution"]) for k, v in at.items()}))
+    far = {x["name"] for x in get("/datasets", params={"location": "0.5,10.5"}).json()["results"]}
+    check(sec, "/datasets?location elsewhere leaves the lidar out", "systest-dem" not in far and "terrain" in far, str(sorted(far)))
     tj = get("/layers/systest-dem/tilejson").json()
     check(sec, "DEM TileJSON has encoding", tj.get("encoding") == "terrarium", str(tj.get("maxzoom")))
     tx, ty = tile_xy(46.7055, -121.7576, 14)

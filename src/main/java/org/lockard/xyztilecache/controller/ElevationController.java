@@ -82,13 +82,39 @@ class ElevationController {
         stringOf(body.get("format")));
   }
 
+  /**
+   * The readable DEM datasets. With {@code location=lat,lng}, only those with an elevation there,
+   * and {@code resolution} is the pixel size at that point for the zoom that answered ({@code
+   * zoom}).
+   */
   @GetMapping(value = "/datasets", produces = MediaType.APPLICATION_JSON_VALUE)
-  Map<String, Object> datasets() {
+  Map<String, Object> datasets(@RequestParam(value = "location", required = false) String location)
+      throws IOException {
+    List<ElevationService.DatasetInfo> infos =
+        location == null
+            ? elevationService.datasetInfo(currentAuth())
+            : elevationService.datasetInfo(currentAuth(), elevationService.parseLocation(location));
     List<Map<String, Object>> list = new ArrayList<>();
-    for (var layer : elevationService.datasets(currentAuth())) {
+    // OpenTopoData's fields (name, child_datasets) plus this cache's: display name, encoding, the
+    // zoom heights are read at, and the pixel size in metres (at the equator, or at the location).
+    for (ElevationService.DatasetInfo info : infos) {
       Map<String, Object> d = new LinkedHashMap<>();
-      d.put("name", layer.effectiveId());
+      d.put("name", info.id());
       d.put("child_datasets", List.of());
+      d.put("display_name", info.name());
+      d.put("encoding", info.encoding());
+      d.put("max_zoom", info.maxZoom());
+      d.put("resolution", info.resolution());
+      if (info.sourceResolution() != null) {
+        // The data behind the tiles: min == max for uniform data, a range for mosaics.
+        Map<String, Object> range = new LinkedHashMap<>();
+        range.put("min", info.sourceResolution().min());
+        range.put("max", info.sourceResolution().max());
+        d.put("source_resolution", range);
+      }
+      if (info.zoom() != null) {
+        d.put("zoom", info.zoom());
+      }
       list.add(d);
     }
     Map<String, Object> out = new LinkedHashMap<>();

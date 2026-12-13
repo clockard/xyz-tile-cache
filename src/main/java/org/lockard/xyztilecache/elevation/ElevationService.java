@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Optional;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.ResolutionRange;
+import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.security.core.Authentication;
@@ -45,6 +47,111 @@ public class ElevationService {
 
   /** One answer: the height (null when no dataset had data) and the dataset that gave it. */
   public record Result(Double elevation, LatLng location, String dataset) {}
+
+  /** Earth's equatorial circumference in metres (WGS84), the width of the Web Mercator world. */
+  private static final double EQUATOR_M = 2 * Math.PI * 6_378_137.0;
+
+  /**
+   * What {@code /datasets} reports about one DEM layer.
+   *
+   * @param id the dataset name used in {@code /v1/{id}}
+   * @param name the layer's display name
+   * @param encoding {@code terrarium} or {@code mapbox}
+   * @param maxZoom the zoom elevations are read at
+   * @param resolution metres per pixel at {@code maxZoom} on the equator (pixels shrink by
+   *     cos(latitude) elsewhere): the resolution of the cached grid, not necessarily of the survey
+   *     behind it
+   * @param sourceResolution the resolution range of the data behind the tiles, when known
+   *     (configured on the layer, or recorded when a DEM was uploaded); null otherwise
+   * @param zoom with a location: the zoom that answered there (below {@code maxZoom} where the
+   *     source has no finer tile); null without one
+   */
+  public record DatasetInfo(
+      String id,
+      String name,
+      String encoding,
+      int maxZoom,
+      double resolution,
+      ResolutionRange sourceResolution,
+      Integer zoom) {}
+
+  /** The DEM layers {@code auth} may read, with their properties. */
+  public List<DatasetInfo> datasetInfo(Authentication auth) {
+    return datasets(auth).stream().map(this::info).toList();
+  }
+
+  /**
+   * As {@link #datasetInfo(Authentication)}, but only the datasets with an elevation at {@code at}
+   * (a tile there, and not NoData), each with the resolution at that point: metres per pixel at
+   * that latitude for the zoom that answered.
+   *
+   * @throws IOException when a source is unreachable or serves a broken tile
+   */
+  public List<DatasetInfo> datasetInfo(Authentication auth, LatLng at) throws IOException {
+    List<DatasetInfo> out = new ArrayList<>();
+    for (Layer layer : datasets(auth)) {
+      Optional<Sampled> s = locate(layer, at);
+      if (s.isEmpty() || Double.isNaN(s.get().height())) {
+        continue;
+      }
+      DatasetInfo base = info(layer);
+      double metres =
+          EQUATOR_M
+              * Math.cos(Math.toRadians(at.lat()))
+              / ((double) s.get().tileSize() * (1L << s.get().zoom()));
+      out.add(
+          new DatasetInfo(
+              base.id(),
+              base.name(),
+              base.encoding(),
+              base.maxZoom(),
+              Math.round(metres * 100.0) / 100.0,
+              base.sourceResolution(),
+              s.get().zoom()));
+    }
+    return out;
+  }
+
+  /** One {@code lat,lng} point (the {@code /datasets?location=} parameter). */
+  public LatLng parseLocation(String location) {
+    if (location == null || !location.contains(",")) {
+      throw new ElevationRequestException("location must be a single lat,lng.");
+    }
+    List<LatLng> points = parseLatLngList(location.trim());
+    if (points.size() != 1) {
+      throw new ElevationRequestException("location must be a single lat,lng.");
+    }
+    return points.getFirst();
+  }
+
+  private DatasetInfo info(Layer layer) {
+    String id = layer.effectiveId();
+    int maxZoom = Math.clamp(layer.maxZoom(), 0, 24);
+    return new DatasetInfo(
+        id,
+        layer.name() != null && !layer.name().isBlank() ? layer.name() : id,
+        layer.demEncoding().map(DemEncoding::id).orElse(null),
+        maxZoom,
+        Math.round(EQUATOR_M / ((double) tileSize(layer) * (1L << maxZoom)) * 100.0) / 100.0,
+        layer.demSourceResolution(),
+        null);
+  }
+
+  /**
+   * Tile edge in pixels: as decoded so far, else the TileJSON metadata of an XYZ layer, else the
+   * usual 256.
+   */
+  private int tileSize(Layer layer) {
+    return tiles
+        .knownTileSize(layer.effectiveId())
+        .orElseGet(
+            () ->
+                layer instanceof XyzLayer xyz
+                        && xyz.sourceInfo() != null
+                        && xyz.sourceInfo().tileSize() != null
+                    ? xyz.sourceInfo().tileSize()
+                    : 256);
+  }
 
   /** The DEM layers {@code auth} may read, in layer-store order. */
   public List<Layer> datasets(Authentication auth) {
@@ -141,15 +248,34 @@ public class ElevationService {
 
   /** Height at {@code p} from one layer; NaN when it has no data there. */
   double sample(Layer layer, LatLng p, Interpolation interpolation) throws IOException {
+    DemSampler sampler = samplerAt(layer, p);
+    return sampler == null ? Double.NaN : sampler.sample(p.lat(), p.lng(), interpolation);
+  }
+
+  /** A height read at {@code p}, with the zoom and tile size it came from. */
+  record Sampled(double height, int zoom, int tileSize) {}
+
+  /** The bilinear height at {@code p} and where it came from; empty where there is no tile. */
+  Optional<Sampled> locate(Layer layer, LatLng p) throws IOException {
+    DemSampler sampler = samplerAt(layer, p);
+    if (sampler == null) {
+      return Optional.empty();
+    }
+    double h = sampler.sample(p.lat(), p.lng(), Interpolation.BILINEAR);
+    return Optional.of(new Sampled(h, sampler.zoom(), sampler.tileSize()));
+  }
+
+  /** The finest zoom (from the layer's max, up to MAX_ZOOM_FALLBACK coarser) with a tile at p. */
+  private DemSampler samplerAt(Layer layer, LatLng p) throws IOException {
     int maxZoom = Math.clamp(layer.maxZoom(), 0, 24);
     int minZoom = Math.max(layer.effectiveMinZoom(), maxZoom - MAX_ZOOM_FALLBACK);
     for (int z = maxZoom; z >= minZoom; z--) {
       DemSampler sampler = new DemSampler(tiles, layer, z);
       if (sampler.covers(p.lat(), p.lng())) {
-        return sampler.sample(p.lat(), p.lng(), interpolation);
+        return sampler;
       }
     }
-    return Double.NaN;
+    return null;
   }
 
   private static double round(double h) {

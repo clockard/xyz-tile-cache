@@ -219,7 +219,7 @@ class GeoTiffControllerTest {
               Path output = inv.getArgument(1);
               Files.createDirectories(output.resolve("3").resolve("1"));
               Files.write(output.resolve("3").resolve("1").resolve("2.png"), new byte[] {1});
-              return new GeoTiffTiler.Result(3, 1L, 1L);
+              return new GeoTiffTiler.Result(3, 1L, 1L, 1.234);
             });
     MockMultipartFile file =
         new MockMultipartFile("file", "dem.tif", "image/tiff", new byte[] {1, 2, 3, 4});
@@ -232,7 +232,10 @@ class GeoTiffControllerTest {
                 .with(userJwt()))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.encoding").value("mapbox"))
-        .andExpect(jsonPath("$.maxZoom").value(3));
+        .andExpect(jsonPath("$.maxZoom").value(3))
+        // The DEM's native resolution, recorded as a uniform range.
+        .andExpect(jsonPath("$.sourceResolution.min").value(1.23))
+        .andExpect(jsonPath("$.sourceResolution.max").value(1.23));
     Mockito.verify(tiler, Mockito.never()).tile(any(Path.class), any(Path.class));
   }
 
@@ -304,6 +307,7 @@ class GeoTiffControllerTest {
     mvc.perform(multipart("/layers/geotiff").file(file).param("name", "auto-img").with(userJwt()))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.encoding").doesNotExist())
+        .andExpect(jsonPath("$.sourceResolution").doesNotExist())
         .andExpect(
             org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                 .string("X-GeoTIFF-Detected", "imagery; 3 bands"));
