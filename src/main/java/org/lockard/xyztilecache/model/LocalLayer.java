@@ -4,7 +4,11 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
-/** Disk-only layer: tiles served exclusively from {@code {baseTileDir}/{id}/{z}/{x}/{y}.png}. */
+/**
+ * Disk-only layer: tiles served exclusively from {@code {baseTileDir}/{id}/{z}/{x}/{y}.png}. A
+ * non-null {@code encoding} ({@code terrarium} or {@code mapbox}) marks the tiles as elevation data
+ * (e.g. an uploaded DEM GeoTIFF).
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record LocalLayer(
     @JsonProperty("id") String id,
@@ -14,7 +18,8 @@ public record LocalLayer(
     @JsonProperty("initZoom") int initZoom,
     @JsonProperty("tileExpirationMinutes") int tileExpirationMinutes,
     @JsonProperty("allowedUsers") List<String> allowedUsers,
-    @JsonProperty("allowedGroups") List<String> allowedGroups)
+    @JsonProperty("allowedGroups") List<String> allowedGroups,
+    @JsonProperty("encoding") String encoding)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
@@ -22,6 +27,33 @@ public record LocalLayer(
   public LocalLayer {
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
+  }
+
+  /** Imagery layer (no elevation encoding). */
+  public LocalLayer(
+      String id,
+      String name,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups) {
+    this(
+        id,
+        name,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        null);
+  }
+
+  @Override
+  public String demEncodingName() {
+    return encoding;
   }
 
   @Override
@@ -49,6 +81,7 @@ public record LocalLayer(
         initZoom,
         tileExpirationMinutes,
         allowedUsers,
-        allowedGroups);
+        allowedGroups,
+        encoding);
   }
 }

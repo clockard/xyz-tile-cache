@@ -190,4 +190,32 @@ class XyzUtilTest {
     double y = Math.log(Math.tan((90 + lat) * Math.PI / 360)) / (Math.PI / 180);
     return y * ORIGIN / 180.0;
   }
+
+  @Test
+  void pixelOf_originAndCentre() {
+    XyzUtil.WorldPixel centre = XyzUtil.pixelOf(0, 0, 0, 256);
+    assertThat(centre.x()).isCloseTo(128.0, offset(1e-9));
+    assertThat(centre.y()).isCloseTo(128.0, offset(1e-9));
+    XyzUtil.WorldPixel nw = XyzUtil.pixelOf(XyzUtil.MAX_MERCATOR_LAT, -180, 2, 256);
+    assertThat(nw.x()).isCloseTo(0.0, offset(1e-9));
+    assertThat(nw.y()).isCloseTo(0.0, offset(1e-6));
+  }
+
+  @Test
+  void pixelOf_matchesTileNumber() {
+    double lat = 46.8523;
+    double lon = -121.7603;
+    XyzUtil.WorldPixel p = XyzUtil.pixelOf(lat, lon, 12, 256);
+    Point tile = XyzUtil.getTileNumber(lat, lon, 12);
+    assertThat(p.tileX(256)).isEqualTo(tile.x);
+    assertThat(p.tileY(256)).isEqualTo(tile.y);
+  }
+
+  @Test
+  void pixelOf_clampsAndWraps() {
+    XyzUtil.WorldPixel south = XyzUtil.pixelOf(-90, 180, 1, 256);
+    assertThat(south.y()).isLessThan(512.0);
+    assertThat(south.x()).isCloseTo(0.0, offset(1e-9));
+    assertThat(south.tileY(256)).isEqualTo(1);
+  }
 }

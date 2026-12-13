@@ -8,13 +8,14 @@ A caching proxy for map tiles. It sits between your map client and any tile sour
 
 - Raster tile sources — XYZ (standard slippy map), WMTS-REST, WMTS-KVP, and WMS.
 - Time-aware sources — weather radar, daily satellite imagery (URL `{time}` substitution or WMTS `TIME` dimension).
-- User-uploaded local layers — upload a GeoTIFF and the proxy tiles it with `gdal2tiles` and serves it as a `LOCAL` layer.
+- User-uploaded local layers — upload a GeoTIFF and the proxy tiles it and serves it as a `LOCAL` layer: imagery with `gdal2tiles`, elevation data (detected automatically) as terrain-RGB tiles that keep the real heights.
+- Elevation (DEM) data — any XYZ, PMTiles or uploaded layer of terrain-RGB tiles (e.g. the bundled AWS Terrain Tiles layer) is cached like any other layer and also served as an [OpenTopoData](https://www.opentopodata.org/)-compatible point and path elevation API, MapLibre `raster-dem` terrain, and Cesium quantized-mesh terrain.
 - PMTiles layers — `PMTILES` layers served from a local or remote PMTiles archive, vector or raster as the archive's header declares; areas can be preloaded on demand via a normal preload that includes the layer, and per-layer `initZoom > 0` triggers a world-covering download at startup. A Protomaps basemap archive can also be rendered as raster tiles in a predefined look (`?style=dark`, `light`, `white`, `grayscale`, `black`) while its vector tiles stay available.
 - MapLibre style layers — a `STYLE` layer takes a MapLibre `style.json` URL (e.g. the Open Waters Seascape or Seamap charts) and serves it as ordinary PNG/WebP tiles for raster clients (OpenLayers, Leaflet, QGIS). The style, its fonts, sprites and every tile source it uses (vector `.pbf`, raster, Terrarium `.webp` elevation) are stored in the layer's directory; a renderer embedded in the image draws each tile on demand from them, so it also works offline. Rendered images are never stored. One layer can carry several named looks (`?style=topo`) that share its cached sources.
 - Authenticated layer management — JSON-driven CRUD with Keycloak (JWT) or a single shared admin token, plus per-layer ACLs.
 - Tile import/export — download a portable zip of cached raster tiles and/or cached vector tiles (optionally clipped to a bounding box), then re-import it on any other instance. Per-layer ACLs are enforced on both endpoints.
 - Startup auto-import — drop zip files into a watched directory and the proxy ingests them on boot, skipping files it has already processed.
-- A web UI on `/` for browsing layers, triggering preloads, managing layers, and importing/exporting tiles (toggleable).
+- A web UI on `/` for browsing layers, triggering preloads, managing layers, and importing/exporting tiles (toggleable). It shows the elevation under the cursor.
 
 ## How It Works
 
@@ -145,6 +146,7 @@ Layers are the tile sources the proxy knows about. Each layer needs an `id` (use
 | `timeFormat` | `yyyy-MM-dd'T'HH:mm:ss'Z'` | Java `DateTimeFormatter` pattern for `{time}` substitution. |
 | `allowedUsers` | `[]` | Read-access ACL — usernames from the JWT `preferred_username` claim. |
 | `allowedGroups` | `[]` | Read-access ACL — group names from the JWT `groups` claim. |
+| `encoding` | — | `terrarium` or `mapbox`: the layer's tiles are elevation data (terrain-RGB) — see [Elevation (DEM) layers](#elevation-dem-layers). `XYZ`, `LOCAL` and `PMTILES` only. |
 
 Empty `allowedUsers` and `allowedGroups` together mean "public layer". A layer with either list non-empty requires authentication for reads; admins always pass.
 
@@ -254,7 +256,10 @@ sources: the tiles they return are already stale by the next request.
 
 #### LOCAL layers (uploaded GeoTIFFs)
 
-`LOCAL` layers have no upstream URL — tiles are read from disk only. They are typically created by uploading a GeoTIFF to `POST /layers/geotiff` (see the API section); the proxy runs `gdal2tiles.py` against the file and writes XYZ tiles into `{baseTileDirectory}/{id}/`.
+`LOCAL` layers have no upstream URL — tiles are read from disk only. They are typically created by uploading a GeoTIFF to `POST /layers/geotiff` (see the API section), which writes XYZ tiles into `{baseTileDirectory}/{id}/`:
+
+- **Imagery** is tiled with `gdal2tiles.py`. Bands that are not 8-bit are rescaled to 8-bit first.
+- **Elevation data** is tiled as terrain-RGB PNGs that keep the real heights, and the layer gets an `encoding` (see [Elevation (DEM) layers](#elevation-dem-layers)). The upload detects which kind a file is (`elevation=auto`); `elevation=true`/`false` forces it.
 
 ### PMTiles layers (PMTILES)
 
@@ -490,6 +495,65 @@ random one is generated at each start. The container health check covers the ren
 Outside Docker (`mvn spring-boot:run`) STYLE tiles return 503 unless `xyz.render.url` points at
 a running chiitiler. Keep an external renderer on an internal network.
 
+### Elevation (DEM) layers
+
+A layer whose tiles are **terrain-RGB** — heights packed into the red, green and blue channels of lossless PNG or WebP tiles — is an elevation layer. Give it an `encoding`:
+
+| `encoding` | Formula | Height steps | Used by |
+|---|---|---|---|
+| `terrarium` | `h = R×256 + G + B/256 − 32768` | 1/256 m | AWS Terrain Tiles (Mapzen), Mapterhorn |
+| `mapbox` | `h = −10000 + (R×65536 + G×256 + B) × 0.1` | 0.1 m | Mapbox Terrain-RGB |
+
+Elevation tiles are cached, preloaded, exported and served offline exactly like any other tiles. On top of that, every elevation layer is:
+
+- a dataset of the [OpenTopoData-compatible elevation API](#elevation-api-opentopodata-compatible) (`/v1/{layer}`);
+- a MapLibre `raster-dem` source — its TileJSON (`/layers/{id}/tilejson`) carries the `encoding`;
+- Cesium terrain (`/layers/{id}/terrain/`, [quantized-mesh](#cesium-terrain)), generated from the cached tiles.
+
+Elevation layers are data, not pictures, so the web UI keeps them out of the base-map picker and offers them in its **Elevation** picker instead.
+
+```yaml
+xyz:
+  elevation:
+    enabled: true                 # false = no /v1, /datasets, /health or /layers/{id}/terrain endpoints
+    maxLocations: 100             # most points per /v1 request (after "samples" expansion)
+    decodedCacheBytes: 67108864   # in-memory cache of decoded elevation tiles (64 MiB)
+    meshCacheBytes: 67108864      # in-memory cache of generated Cesium terrain tiles (64 MiB)
+  layers:
+    # Bundled: AWS Terrain Tiles, global, terrarium PNG, zoom 0-15.
+    - id: "terrain"
+      name: "Terrain (AWS Terrain Tiles)"
+      sourceType: XYZ
+      maxZoom: 15
+      encoding: terrarium
+      urlTemplate: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+
+    # Mapterhorn global terrain as a remote PMTiles archive (512 px terrarium WebP, ~355 GB, read
+    # by HTTP range requests, so only the tiles you use are fetched and cached).
+    - id: "mapterhorn"
+      name: "Mapterhorn Terrain"
+      sourceType: PMTILES
+      encoding: terrarium
+      urlTemplate: "https://download.mapterhorn.com/planet.pmtiles"
+```
+
+In YAML, `encoding` is a plain layer field (for `XYZ`, `LOCAL` and `PMTILES` layers). In the JSON of `POST /layers` and `PUT /layers/{id}`, an `XYZ` layer carries it as `sourceInfo.encoding` (with the rest of its TileJSON metadata); `LOCAL` and `PMTILES` layers carry it as `encoding`. The layer form in the web UI has an **Elevation Encoding** field that writes the right one.
+
+#### Uploading a DEM
+
+`POST /layers/geotiff` (or **Upload GeoTIFF** in the UI) recognises elevation data on its own: one band of floating-point heights (or SRTM-style `Int16`) within −12,000..9,000 m, or a file that says so through a vertical CRS, a metre/foot unit, or a word like `dem`/`dtm`/`elevation` in its band description or file name. RGB, paletted, 8-bit and plain single-band `UInt16` files are treated as imagery, as are −1..1 indices such as NDVI. The `X-GeoTIFF-Detected` response header (and the UI's confirmation) says what was decided and why. Pass `elevation=true` or `false` to override it.
+
+An elevation upload is reprojected to Web Mercator once per zoom level with `gdalwarp`, onto the exact pixel grid of that level's tiles, and cut into terrain-RGB PNGs:
+
+- **Max zoom** is the first whose pixels are no larger than the source's, capped at 20. Pixels shrink with latitude, so 1 m lidar at 47°N tiles to zoom 17 (0.8 m pixels).
+- **NoData** pixels decode to no height, so `/v1` queries fall through to the next dataset there (e.g. `/v1/my-lidar,terrain`). Tiles with no data at all are not written.
+- **Size limit:** one zoom level is warped at a time and may need at most 8 GiB as raw floats — roughly a 19 km square of 1 m lidar at mid-latitudes. Larger rasters are rejected with a request to clip or downsample them.
+- **Vertical datum** is kept as-is (no geoid conversion), so mixing datasets can show a step where one ends.
+
+#### About the bundled AWS Terrain Tiles
+
+The pyramid goes to zoom 15 (4.8 m pixels at the equator), but the real detail is the underlying source's: 3DEP 10 m (3 m in places) in the US, 5 m north of 60° (ArcticDEM), 2–10 m in the UK, Austria, Norway and New Zealand, 30 m EU-DEM in Europe, SRTM elsewhere (30 m grid, about 90 m of real detail), and 1.8 km ETOPO1 bathymetry in the oceans. No vertical accuracy is published; expect metres with 3DEP and 5–15 m with SRTM, and smoothed summits. The data was built in 2016–2017 and is not updated. Some high-zoom open-ocean tiles are flat at 0 m. Uploaded lidar DEMs are 3–10× finer, even in the US.
+
 ### Startup bounding-box preloading
 
 Define one or more bounding boxes to fill the disk cache automatically at startup.
@@ -537,7 +601,7 @@ Responses:
 | `POST` | `/layers` | admin | Add a new layer (JSON body matching the `Layer` schema). 409 on duplicate id; 400 on an invalid id or missing `urlTemplate`. |
 | `PUT` | `/layers/{id}` | admin | Replace an existing layer. 404 if missing. |
 | `DELETE` | `/layers/{id}` | admin | Remove a layer and delete its cached tiles from disk. |
-| `POST` | `/layers/geotiff` | admin | Multipart upload (`name`, `file`, optional `allowedUsers`, `allowedGroups`). Tiles the GeoTIFF with `gdal2tiles.py` and registers it as a `LOCAL` layer. |
+| `POST` | `/layers/geotiff` | admin | Multipart upload (`name`, `file`, optional `allowedUsers`, `allowedGroups`, `elevation`, `encoding`). Registers the GeoTIFF as a `LOCAL` layer. `elevation=auto` (default) detects elevation data: one band of heights (float or Int16 values within −12,000..9,000 m, not a −1..1 index), or a vertical CRS, a length unit, or a DEM word in the band description or file name. DEMs are tiled as terrain-RGB (`encoding`: `terrarium` default, or `mapbox`), imagery with `gdal2tiles.py`. `true`/`false` force the choice. The `X-GeoTIFF-Detected` response header says which was used and why, e.g. `elevation; single-band Float32, ~788 to 1501`. |
 
 STYLE layers also serve (per the layer's ACL). PMTiles basemap layers serve `styles`,
 `style.json?style=<flavor>`, `fonts` and `sprite` for their flavors:
@@ -695,6 +759,51 @@ Any `*.zip` files placed in `xyz.importDirectory` (default `/app/imports`) are i
 cp ~/tiles-backup.zip /path/to/imports/
 docker run ... -v /path/to/imports:/app/imports xyz-tile-cache:latest
 ```
+
+### Elevation API (OpenTopoData-compatible)
+
+Point and path elevations from any [elevation layer](#elevation-dem-layers), following the [OpenTopoData API](https://www.opentopodata.org/api/) — existing OpenTopoData clients work by pointing them at this host. Datasets are layer ids, and per-layer ACLs apply.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET`, `POST` | `/v1/{datasets}` | per-layer | Elevations at `locations`. `POST` takes the same fields as a JSON body or form data. |
+| `GET` | `/datasets` | none (filtered) | The elevation layers the caller can read: `{"results": [{"name": "terrain", "child_datasets": []}], "status": "OK"}`. |
+| `GET` | `/health` | none | `{"status": "OK"}`. |
+
+Parameters:
+
+- **`locations`** (required) — `lat,lng|lat,lng|…`, or a [Google encoded polyline](https://developers.google.com/maps/documentation/utilities/polylinealgorithm). In JSON bodies also an array of `[lat, lng]` pairs or `{"lat": …, "lng": …}` objects.
+- **`samples`** — return this many points evenly spaced along the path through `locations` (a profile).
+- **`interpolation`** — `nearest`, `bilinear` (default) or `cubic`.
+- **`nodata_value`** — what to return where no dataset has data: `null` (default), `nan`, or an integer such as `-9999`.
+- **`format`** — `json` (default) or `geojson` (a FeatureCollection of points with `[lng, lat, elevation]`).
+- **Several datasets** — `/v1/my-lidar,terrain` answers each point from the first dataset that has data there.
+
+```bash
+curl 'http://localhost:8383/v1/terrain?locations=46.8523,-121.7603|36.0544,-112.14'
+```
+
+```json
+{"results": [
+   {"dataset": "terrain", "elevation": 4386.81, "location": {"lat": 46.8523, "lng": -121.7603}},
+   {"dataset": "terrain", "elevation": 2098.73, "location": {"lat": 36.0544, "lng": -112.14}}],
+ "status": "OK"}
+```
+
+- **Accuracy** — heights are read from the layer's cached tiles at its `maxZoom` (stepping down to coarser zooms where a tile is missing) and interpolated across tile edges. They are as precise as that data, not more; see [About the bundled AWS Terrain Tiles](#about-the-bundled-aws-terrain-tiles).
+- **Errors** — `400` with `{"status": "INVALID_REQUEST", "error": "…"}` for a bad parameter, more than `xyz.elevation.maxLocations` points, or a dataset that is unknown, not elevation data, or not readable by the caller (all three get the same answer, so private layer ids cannot be probed). `500` with `"status": "SERVER_ERROR"` when the elevation source is unreachable.
+- **`POST /v1/…` needs no token** even though other `POST` endpoints do: it is a read, for location lists too long for a URL.
+
+### Cesium terrain
+
+Every elevation layer is also [quantized-mesh-1.0](https://github.com/CesiumGS/quantized-mesh) terrain for CesiumJS, built on demand from the cached elevation tiles:
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/layers/{id}/terrain/layer.json` | per-layer | Terrain description: Web Mercator tiling (`"projection": "EPSG:3857"`), TMS rows, zoom 0 to the layer's `maxZoom`. |
+| `GET` | `/layers/{id}/terrain/{z}/{x}/{y}.terrain` | per-layer | One gzip-encoded terrain tile; vertex normals for lighting are included when the request's `Accept` header asks for `octvertexnormals`. |
+
+Meshes are simplified to Cesium's error budget for each zoom, subdivided enough that the zoomed-out globe stays round. They are kept in memory only (`xyz.elevation.meshCacheBytes`): offline and in exports they are rebuilt from the cached elevation tiles.
 
 ### Runtime config
 

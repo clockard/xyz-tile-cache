@@ -72,6 +72,10 @@ public class SecurityConfig {
                     .hasRole(configuration.getAdminRole().toUpperCase())
                     .requestMatchers(HttpMethod.GET, "/**")
                     .permitAll()
+                    // OpenTopoData-style elevation queries: POST is a read (long location lists);
+                    // per-layer ACLs are applied by ElevationService.
+                    .requestMatchers(HttpMethod.POST, "/v1/*")
+                    .permitAll()
                     .requestMatchers(HttpMethod.POST, "/export")
                     .authenticated()
                     .requestMatchers(HttpMethod.POST, "/layers/geotiff")

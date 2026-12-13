@@ -106,4 +106,36 @@ public class XyzUtil {
     double n = Math.PI - (2.0 * Math.PI * y) / Math.pow(2.0, z);
     return Math.toDegrees(Math.atan(Math.sinh(n)));
   }
+
+  /** Latitude limit of the square Web Mercator world. */
+  public static final double MAX_MERCATOR_LAT = 85.0511287798066;
+
+  /**
+   * Continuous position in the global pixel grid of one zoom level: {@code x / tileSize} is the
+   * tile column and {@code x % tileSize} the (fractional) pixel inside it, same for y.
+   */
+  public record WorldPixel(double x, double y) {
+    public int tileX(int tileSize) {
+      return (int) Math.floor(x / tileSize);
+    }
+
+    public int tileY(int tileSize) {
+      return (int) Math.floor(y / tileSize);
+    }
+  }
+
+  /**
+   * Position of {@code lat,lon} in the pixel grid of zoom {@code z} with {@code tileSize}-pixel
+   * tiles. Pixel {@code (i, j)} covers {@code [i, i+1) x [j, j+1)}, so its centre is at {@code i +
+   * 0.5}. Latitude is clamped to the Web Mercator limit; longitude wraps into [-180, 180).
+   */
+  public static WorldPixel pixelOf(double lat, double lon, int z, int tileSize) {
+    double worldSize = (double) tileSize * (1L << z);
+    double clampedLat = Math.clamp(lat, -MAX_MERCATOR_LAT, MAX_MERCATOR_LAT);
+    double wrappedLon = ((lon + 180.0) % 360.0 + 360.0) % 360.0;
+    double x = wrappedLon / 360.0 * worldSize;
+    double latRad = Math.toRadians(clampedLat);
+    double y = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * worldSize;
+    return new WorldPixel(x, Math.clamp(y, 0.0, Math.nextDown(worldSize)));
+  }
 }

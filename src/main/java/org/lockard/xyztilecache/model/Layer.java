@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import org.lockard.xyztilecache.elevation.DemEncoding;
 
 /**
  * Polymorphic layer model. Each source type is a concrete record with only the fields it actually
@@ -98,6 +100,21 @@ public sealed interface Layer
   @JsonIgnore
   default boolean isVectorTiles() {
     return false;
+  }
+
+  /**
+   * Raw elevation encoding name ({@code terrarium} / {@code mapbox}) as configured, or null when
+   * the layer is not a DEM. Prefer {@link #demEncoding()}.
+   */
+  @JsonIgnore
+  default String demEncodingName() {
+    return null;
+  }
+
+  /** The elevation encoding of this layer's tiles; empty when it is not a DEM layer. */
+  @JsonIgnore
+  default Optional<DemEncoding> demEncoding() {
+    return DemEncoding.parse(demEncodingName());
   }
 
   /** Falls back to {@link #name()} when id is blank, matching legacy YAML configs. */

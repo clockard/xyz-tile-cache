@@ -128,13 +128,15 @@ body {
   white-space: nowrap;
 }
 
-/* Separates the Style picker from the layer dropdown before it. */
-#style-select-label {
+/* Separates the Style and Elevation pickers from the dropdown before each. */
+#style-select-label,
+#elevation-select-label {
   margin-left: 0.4rem;
 }
 
 #layer-select,
-#style-select {
+#style-select,
+#elevation-select {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
@@ -146,7 +148,8 @@ body {
 }
 
 #layer-select:focus-visible,
-#style-select:focus-visible {
+#style-select:focus-visible,
+#elevation-select:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
   border-color: var(--accent);
@@ -245,6 +248,22 @@ body {
 }
 
 /* ── Zoom indicator ────────────────────────────────────────────────────────── */
+
+#elevation-readout {
+  position: absolute;
+  top: 2.1rem;
+  right: 0.5rem;
+  background: rgba(26, 26, 46, 0.78);
+  color: #e8e8f0;
+  font-size: 0.72rem;
+  font-family: ui-monospace, monospace;
+  padding: 3px 8px;
+  border-radius: 3px;
+  z-index: 10;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
 
 #zoom-indicator {
   position: absolute;
@@ -1068,6 +1087,36 @@ body {
   font-size: 0.72rem;
   color: #777;
   margin-top: 1px;
+}
+
+.lm-dem-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: #e6efe4;
+  color: #3c6b34;
+  font-weight: 600;
+}
+
+.lm-row-urls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.lm-copy-url {
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  border-radius: 3px;
+  border: 1px solid #c9d3e6;
+  background: #f5f8fd;
+  color: #3a5a92;
+  cursor: pointer;
+}
+
+.lm-copy-url:hover {
+  background: #e8eef9;
 }
 
 .lm-row-actions {

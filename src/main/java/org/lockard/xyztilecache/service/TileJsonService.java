@@ -74,10 +74,8 @@ public class TileJsonService {
     } else if (layer instanceof StyleLayer style) {
       doc.put("tileSize", style.tileSize());
     }
-    if (info != null && info.encoding() != null) {
-      // Not part of TileJSON, but some clients read it; MapLibre needs it on the style source.
-      doc.put("encoding", info.encoding());
-    }
+    // Not part of TileJSON, but some clients read it; MapLibre needs it on the style source.
+    layer.demEncoding().ifPresent(e -> doc.put("encoding", e.id()));
     if (vector) {
       // TileJSON 3.0 requires vector_layers for vector sources. Use the upstream list when the
       // layer came from a style import; PMTiles metadata may not be readable for remote sources,

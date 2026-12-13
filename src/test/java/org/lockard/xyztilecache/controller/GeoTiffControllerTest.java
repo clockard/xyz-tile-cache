@@ -64,9 +64,16 @@ class GeoTiffControllerTest {
 
   @Autowired GeoTiffTiler tiler;
 
+  /** What the real tiler reports for an ordinary image; tests that reset the mock re-apply it. */
+  private void stubImageryDetection() throws Exception {
+    Mockito.when(tiler.detect(any(Path.class), Mockito.nullable(String.class)))
+        .thenReturn(new org.lockard.xyztilecache.elevation.DemDetector.Detection(false, "3 bands"));
+  }
+
   @BeforeEach
   void resetTilerStub() throws Exception {
     Mockito.reset(tiler);
+    stubImageryDetection();
     Mockito.when(tiler.tile(any(Path.class), any(Path.class)))
         .thenAnswer(
             inv -> {
@@ -121,6 +128,7 @@ class GeoTiffControllerTest {
   @Test
   void uploadGeoTiff_whenTilerFails_returns422AndCleansUp(@Autowired MockMvc mvc) throws Exception {
     Mockito.reset(tiler);
+    stubImageryDetection();
     Mockito.when(tiler.tile(any(Path.class), any(Path.class)))
         .thenThrow(new IOException("gdal2tiles boom"));
     MockMultipartFile file =
@@ -137,6 +145,7 @@ class GeoTiffControllerTest {
   void uploadGeoTiff_whenTilerInterrupted_returns500AndCleansUp(@Autowired MockMvc mvc)
       throws Exception {
     Mockito.reset(tiler);
+    stubImageryDetection();
     Mockito.when(tiler.tile(any(Path.class), any(Path.class)))
         .thenThrow(new InterruptedException("interrupted"));
     MockMultipartFile file =
@@ -196,5 +205,148 @@ class GeoTiffControllerTest {
         .andExpect(jsonPath("$.allowedUsers[0]").value("alice"))
         .andExpect(jsonPath("$.allowedUsers[1]").value("bob"))
         .andExpect(jsonPath("$.allowedGroups[0]").value("team-foresters"));
+  }
+
+  @Test
+  void uploadGeoTiff_elevation_tilesDemAndMarksEncoding(@Autowired MockMvc mvc) throws Exception {
+    Mockito.when(
+            tiler.tileElevation(
+                any(Path.class),
+                any(Path.class),
+                Mockito.eq(org.lockard.xyztilecache.elevation.DemEncoding.MAPBOX)))
+        .thenAnswer(
+            inv -> {
+              Path output = inv.getArgument(1);
+              Files.createDirectories(output.resolve("3").resolve("1"));
+              Files.write(output.resolve("3").resolve("1").resolve("2.png"), new byte[] {1});
+              return new GeoTiffTiler.Result(3, 1L, 1L);
+            });
+    MockMultipartFile file =
+        new MockMultipartFile("file", "dem.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("name", "dem-upload")
+                .param("elevation", "true")
+                .param("encoding", "mapbox")
+                .with(userJwt()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.encoding").value("mapbox"))
+        .andExpect(jsonPath("$.maxZoom").value(3));
+    Mockito.verify(tiler, Mockito.never()).tile(any(Path.class), any(Path.class));
+  }
+
+  @Test
+  void uploadGeoTiff_elevationDefaultsToTerrarium(@Autowired MockMvc mvc) throws Exception {
+    Mockito.when(tiler.tileElevation(any(Path.class), any(Path.class), any()))
+        .thenAnswer(
+            inv -> {
+              Path output = inv.getArgument(1);
+              Files.createDirectories(output.resolve("0").resolve("0"));
+              Files.write(output.resolve("0").resolve("0").resolve("0.png"), new byte[] {1});
+              return new GeoTiffTiler.Result(0, 1L, 1L);
+            });
+    MockMultipartFile file =
+        new MockMultipartFile("file", "dem.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("name", "dem-default")
+                .param("elevation", "true")
+                .with(userJwt()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.encoding").value("terrarium"));
+  }
+
+  @Test
+  void uploadGeoTiff_elevationWithBadEncoding_returns400(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "dem.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("name", "dem-bad")
+                .param("elevation", "true")
+                .param("encoding", "rgb")
+                .with(userJwt()))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void uploadGeoTiff_auto_detectsElevationAndReportsIt(@Autowired MockMvc mvc) throws Exception {
+    Mockito.when(tiler.detect(any(Path.class), Mockito.eq("lidar.tif")))
+        .thenReturn(
+            new org.lockard.xyztilecache.elevation.DemDetector.Detection(
+                true, "single-band Float32, 788 to 1501"));
+    Mockito.when(tiler.tileElevation(any(Path.class), any(Path.class), any()))
+        .thenAnswer(
+            inv -> {
+              Path output = inv.getArgument(1);
+              Files.createDirectories(output.resolve("0").resolve("0"));
+              Files.write(output.resolve("0").resolve("0").resolve("0.png"), new byte[] {1});
+              return new GeoTiffTiler.Result(0, 1L, 1L);
+            });
+    MockMultipartFile file =
+        new MockMultipartFile("file", "lidar.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(multipart("/layers/geotiff").file(file).param("name", "auto-dem").with(userJwt()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.encoding").value("terrarium"))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                .string("X-GeoTIFF-Detected", "elevation; single-band Float32, 788 to 1501"));
+    Mockito.verify(tiler, Mockito.never()).tile(any(Path.class), any(Path.class));
+  }
+
+  @Test
+  void uploadGeoTiff_auto_imageryIsTiledAsBefore(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "photo.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(multipart("/layers/geotiff").file(file).param("name", "auto-img").with(userJwt()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.encoding").doesNotExist())
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                .string("X-GeoTIFF-Detected", "imagery; 3 bands"));
+  }
+
+  @Test
+  void uploadGeoTiff_explicitChoiceSkipsDetection(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "x.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("name", "forced-img")
+                .param("elevation", "false")
+                .with(userJwt()))
+        .andExpect(status().isCreated())
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                .string("X-GeoTIFF-Detected", "imagery; requested"));
+    Mockito.verify(tiler, Mockito.never()).detect(any(Path.class), any());
+  }
+
+  @Test
+  void uploadGeoTiff_badElevationValue_returns400(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "x.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("name", "bad-flag")
+                .param("elevation", "maybe")
+                .with(userJwt()))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void uploadGeoTiff_unreadableFile_returns422(@Autowired MockMvc mvc) throws Exception {
+    Mockito.when(tiler.detect(any(Path.class), any()))
+        .thenThrow(new IOException("gdalinfo exited 1."));
+    MockMultipartFile file =
+        new MockMultipartFile("file", "x.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(multipart("/layers/geotiff").file(file).param("name", "unreadable").with(userJwt()))
+        .andExpect(status().isUnprocessableContent());
+    assertThat(Paths.get(tileDir.getAbsolutePath(), "unreadable")).doesNotExist();
   }
 }

@@ -38,6 +38,9 @@ const SSO_SILENT_CHECK_KEY = 'xyz-sso-silent';
 
 let layerSelect, drawBtn, downloadsBtn, uploadGeoTiffBtn, manageLayersBtn;
 let styleSelect, styleSelectLabel;
+let elevationSelect, elevationSelectLabel, elevationReadout;
+let geoTiffKind, geoTiffEncoding, geoTiffEncodingRow;
+let lfEncoding, lfEncodingRow;
 let downloadsPanel, downloadsList;
 let preloadOverlay, bboxDisplay, zoomSlider, zoomValue, preloadNameInput;
 let preloadLayersContainer, preloadWarningRow;
@@ -83,6 +86,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   layerSelect      = document.getElementById('layer-select');
   styleSelect      = document.getElementById('style-select');
   styleSelectLabel = document.getElementById('style-select-label');
+  elevationSelect      = document.getElementById('elevation-select');
+  elevationSelectLabel = document.getElementById('elevation-select-label');
+  elevationReadout     = document.getElementById('elevation-readout');
   drawBtn          = document.getElementById('draw-btn');
   downloadsBtn     = document.getElementById('downloads-btn');
   uploadGeoTiffBtn = document.getElementById('upload-geotiff-btn');
@@ -109,6 +115,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   geoTiffStatus = document.getElementById('geotiff-status');
   geoTiffAllowedUsers = document.getElementById('geotiff-allowed-users');
   geoTiffAllowedGroups = document.getElementById('geotiff-allowed-groups');
+  geoTiffKind = document.getElementById('geotiff-kind');
+  geoTiffEncoding = document.getElementById('geotiff-encoding');
+  geoTiffEncodingRow = document.getElementById('geotiff-encoding-row');
   exportOverlay = document.getElementById('export-overlay');
   exportLayersContainer = document.getElementById('export-layers');
   exportBboxDisplay = document.getElementById('export-bbox-display');
@@ -153,6 +162,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   lfWmsTime           = document.getElementById('lf-wms-time');
   lfAttribution       = document.getElementById('lf-attribution');
   lfMaxZoom           = document.getElementById('lf-max-zoom');
+  lfEncoding          = document.getElementById('lf-encoding');
+  lfEncodingRow       = document.getElementById('lf-encoding-row');
   lfExpiration        = document.getElementById('lf-expiration');
   lfAllowedUsers      = document.getElementById('lf-allowed-users');
   lfAllowedGroups     = document.getElementById('lf-allowed-groups');
@@ -175,6 +186,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   styleSelect.addEventListener('change', () => {
     saveStyleChoice(layerSelect.value, styleSelect.value);
     switchLayer(layerSelect.value);
+  });
+  elevationSelect.addEventListener('change', () => {
+    localStorage.setItem(ELEVATION_CHOICE_STORAGE_KEY, elevationSelect.value);
+    hideElevationReadout();
+  });
+  // The encoding only matters for elevation; with auto-detect it applies if the file is a DEM.
+  geoTiffKind.addEventListener('change', () => {
+    geoTiffEncodingRow.classList.toggle('hidden', geoTiffKind.value === 'false');
   });
   drawBtn.addEventListener('click', toggleDraw);
   downloadsBtn.addEventListener('click', toggleDownloadsPanel);
@@ -741,6 +760,8 @@ function initMap() {
 
   map.getView().on('change:resolution', updateZoomIndicator);
   updateZoomIndicator();
+  map.on('pointermove', onElevationPointer);
+  map.getViewport().addEventListener('mouseleave', hideElevationReadout);
 }
 
 function updateZoomIndicator() {
@@ -893,6 +914,7 @@ async function loadLayers() {
     layerSelect.appendChild(opt);
   });
 
+  refreshElevationSelect();
   await Promise.all(layers.filter(isPmtilesLayer).map(resolvePmtilesFormat));
 
   const selectable = layers.filter((l) => !isRawDataLayer(l));
@@ -1560,15 +1582,109 @@ function canPreload(layer) {
 }
 
 /**
- * True for an XYZ layer holding raw data rather than images: MVT vector tiles (.pbf) or a
- * raster-dem (encoded elevation). Mirrors XyzLayer.isVectorTiles() / sourceInfo on the server.
+ * True for a layer holding raw data rather than images: MVT vector tiles (.pbf) in an XYZ layer, or
+ * a raster-dem (encoded elevation) of any type. Mirrors XyzLayer.isVectorTiles() and
+ * Layer.demEncoding() on the server.
  */
 function isRawDataLayer(layer) {
+  if (isDemLayer(layer)) return true;
   if (!layer || (layer.sourceType && layer.sourceType !== 'XYZ')) return false;
   const info = layer.sourceInfo || {};
-  if (info.format === 'pbf' || info.encoding) return true;
+  if (info.format === 'pbf') return true;
   const url = (layer.urlTemplate || '').toLowerCase().split('?')[0];
   return url.endsWith('.pbf') || url.endsWith('.mvt');
+}
+
+/** The elevation encoding of a DEM layer (`terrarium` / `mapbox`), or null for other layers. */
+function demEncodingOf(layer) {
+  if (!layer) return null;
+  return layer.encoding || (layer.sourceInfo && layer.sourceInfo.encoding) || null;
+}
+
+function isDemLayer(layer) {
+  return !!demEncodingOf(layer);
+}
+
+// ── Elevation under the cursor ────────────────────────────────────────────────
+
+const ELEVATION_CHOICE_STORAGE_KEY = 'xyz-tile-cache.elevation-layer';
+let elevationTimer = null;
+let elevationAbort = null;
+let elevationSeq = 0;
+
+/** Lists the DEM layers in the toolbar's Elevation picker; hidden when there are none. */
+function refreshElevationSelect() {
+  const dems = Object.values(layerMap)
+    .filter(isDemLayer)
+    .sort((a, b) => (a.name || a.id || '').localeCompare(b.name || b.id || '', undefined, { sensitivity: 'base' }));
+  const show = dems.length > 0;
+  elevationSelect.classList.toggle('hidden', !show);
+  elevationSelectLabel.classList.toggle('hidden', !show);
+  const saved = localStorage.getItem(ELEVATION_CHOICE_STORAGE_KEY) || '';
+  elevationSelect.replaceChildren(
+    new Option('Off', ''),
+    ...dems.map((l) => new Option(l.name || l.id, l.id || l.name))
+  );
+  elevationSelect.value = dems.some((l) => (l.id || l.name) === saved) ? saved : '';
+  if (!elevationSelect.value) hideElevationReadout();
+}
+
+function onElevationPointer(evt) {
+  const id = elevationSelect && elevationSelect.value;
+  if (!id || evt.dragging) return;
+  const [lng, lat] = ol.proj.toLonLat(evt.coordinate);
+  clearTimeout(elevationTimer);
+  // Ask once the pointer settles rather than on every pixel of movement.
+  elevationTimer = setTimeout(() => fetchElevation(id, lat, wrapLongitude(lng)), 120);
+}
+
+function wrapLongitude(lng) {
+  return ((((lng + 180) % 360) + 360) % 360) - 180;
+}
+
+async function fetchElevation(id, lat, lng) {
+  if (elevationAbort) elevationAbort.abort();
+  elevationAbort = new AbortController();
+  const seq = ++elevationSeq;
+  const clampedLat = Math.max(-85.05, Math.min(85.05, lat));
+  const location = `${clampedLat.toFixed(6)},${lng.toFixed(6)}`;
+  try {
+    const resp = await authFetch(
+      apiPath(`/v1/${encodeURIComponent(id)}?locations=${encodeURIComponent(location)}`),
+      { signal: elevationAbort.signal }
+    );
+    if (seq !== elevationSeq) return;
+    if (!resp.ok) {
+      showElevationReadout('Elevation unavailable', clampedLat, lng);
+      return;
+    }
+    const doc = await resp.json();
+    if (seq !== elevationSeq) return;
+    const result = doc.results && doc.results[0];
+    const h = result ? result.elevation : null;
+    showElevationReadout(h == null ? 'No data' : formatHeight(h), clampedLat, lng);
+  } catch (e) {
+    if (e.name !== 'AbortError' && seq === elevationSeq) {
+      showElevationReadout('Elevation unavailable', clampedLat, lng);
+    }
+  }
+}
+
+function formatHeight(h) {
+  return `${h.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m`;
+}
+
+function showElevationReadout(text, lat, lng) {
+  if (!elevationReadout || !elevationSelect.value) return;
+  elevationReadout.textContent = `${text} \u00b7 ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  elevationReadout.classList.remove('hidden');
+}
+
+function hideElevationReadout() {
+  clearTimeout(elevationTimer);
+  if (elevationAbort) elevationAbort.abort();
+  elevationSeq++;
+  if (elevationReadout) elevationReadout.classList.add('hidden');
 }
 
 function buildPreloadLayerCheckboxes() {
@@ -2150,6 +2266,9 @@ function showGeoTiffModal() {
   geoTiffStatus.textContent = '';
   geoTiffAllowedUsers.value = '';
   geoTiffAllowedGroups.value = '';
+  geoTiffKind.value = 'auto';
+  geoTiffEncoding.value = 'terrarium';
+  geoTiffEncodingRow.classList.remove('hidden');
   geoTiffOverlay.classList.remove('hidden');
 }
 
@@ -2181,6 +2300,9 @@ async function submitGeoTiff() {
   const groups = geoTiffAllowedGroups.value.trim();
   if (users) fd.append('allowedUsers', users);
   if (groups) fd.append('allowedGroups', groups);
+  // auto: the server decides from the file (one band of heights = DEM); see DemDetector.
+  fd.append('elevation', geoTiffKind.value);
+  if (geoTiffKind.value !== 'false') fd.append('encoding', geoTiffEncoding.value);
 
   geoTiffStatus.textContent = 'Uploading and tiling — this may take a while…';
   const submitBtn = document.getElementById('submit-geotiff');
@@ -2195,10 +2317,21 @@ async function submitGeoTiff() {
       const layer = await resp.json();
       const layerKey = layer.id || layer.name;
       hideGeoTiffModal();
-      showToast(`Layer '${layer.name || layerKey}' created (max zoom ${layer.maxZoom})`, 'success');
-      addLayerToSelect(layer);
-      switchLayer(layerKey);
-      layerSelect.value = layerKey;
+      // "elevation; single-band Float32, ~788 to 1501" -> say what it became and why.
+      const detected = (resp.headers.get('X-GeoTIFF-Detected') || '').split('; ');
+      const kind = isDemLayer(layer) ? 'elevation' : 'imagery';
+      const why = detected[1] && detected[1] !== 'requested' ? ` \u2014 detected: ${detected[1]}` : '';
+      showToast(`Layer '${layer.name || layerKey}' created as ${kind}, max zoom ${layer.maxZoom}${why}`, 'success');
+      if (isDemLayer(layer)) {
+        // Elevation is data, not a picture: offer it in the Elevation picker, not as a base map.
+        layerMap[layerKey] = layer;
+        localStorage.setItem(ELEVATION_CHOICE_STORAGE_KEY, layerKey);
+        refreshElevationSelect();
+      } else {
+        addLayerToSelect(layer);
+        switchLayer(layerKey);
+        layerSelect.value = layerKey;
+      }
       await loadStats();
       return;
     }
@@ -2274,6 +2407,9 @@ function renderLayerManagerList() {
         </div>
       </div>`;
     }
+    const encoding = demEncodingOf(layer);
+    const demMeta = encoding ? ` &bull; <span class="lm-dem-badge">DEM ${escapeHtml(encoding)}</span>` : '';
+    const demLinks = encoding ? demUrlButtons(layerId) : '';
     const stats = layerStats(layerId);
     const cached = stats
       ? `${formatCount(stats.cachedTiles)} tiles cached &bull; ${escapeHtml(formatBytes(stats.cachedBytes))} &bull; ${formatCount(stats.tilesServedByInstance)} served`
@@ -2281,8 +2417,8 @@ function renderLayerManagerList() {
     return `<div class="lm-layer-row" data-name="${escapeHtml(layerId)}">
       <div class="lm-row-info">
         <span class="lm-row-name">${escapeHtml(displayName)}</span>
-        <span class="lm-row-meta">${escapeHtml(layerId)} &bull; ${escapeHtml(layer.sourceType || 'XYZ')} &bull; ${access}</span>
-        <span class="lm-row-stats">${cached}</span>
+        <span class="lm-row-meta">${escapeHtml(layerId)} &bull; ${escapeHtml(layer.sourceType || 'XYZ')} &bull; ${access}${demMeta}</span>
+        <span class="lm-row-stats">${cached}</span>${demLinks}
       </div>
       <div class="lm-row-actions">
         <button class="lm-edit-btn">Edit</button>
@@ -2291,6 +2427,9 @@ function renderLayerManagerList() {
     </div>`;
   }).join('');
 
+  lmLayerList.querySelectorAll('.lm-copy-url').forEach((btn) => {
+    btn.addEventListener('click', () => copyToClipboard(btn.dataset.url, `${btn.textContent} URL copied`));
+  });
   lmLayerList.querySelectorAll('.lm-edit-btn').forEach((btn) => {
     btn.addEventListener('click', () => showEditLayerForm(btn.closest('.lm-layer-row').dataset.name));
   });
@@ -2309,6 +2448,30 @@ function renderLayerManagerList() {
       renderLayerManagerList();
     });
   });
+}
+
+/** Copy buttons for the URLs 3D and elevation clients need from a DEM layer. */
+function demUrlButtons(layerId) {
+  const id = encodeURIComponent(layerId);
+  const base = window.location.origin + appBasePath();
+  const urls = [
+    ['TileJSON (MapLibre raster-dem)', `${base}/layers/${id}/tilejson`],
+    ['Cesium terrain', `${base}/layers/${id}/terrain/`],
+    ['Elevation API', `${base}/v1/${id}?locations=`]
+  ];
+  return `<span class="lm-row-urls">${urls
+    .map(([label, url]) =>
+      `<button type="button" class="lm-copy-url" data-url="${escapeHtml(url)}" title="Copy ${escapeHtml(url)}">${escapeHtml(label)}</button>`)
+    .join('')}</span>`;
+}
+
+async function copyToClipboard(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(message, 'success');
+  } catch (e) {
+    window.prompt('Copy this URL:', text);
+  }
 }
 
 function showAddLayerForm() {
@@ -2332,6 +2495,7 @@ function populateLayerForm(layer) {
   lfUrl.value = layer ? (layer.urlTemplate || '') : '';
   lfAttribution.value = layer ? (layer.attribution || '') : '';
   lfMaxZoom.value = layer != null && layer.maxZoom != null ? layer.maxZoom : 22;
+  lfEncoding.value = demEncodingOf(layer) || '';
   lfExpiration.value = layer ? (layer.tileExpirationMinutes || 0) : 0;
   lfAllowedUsers.value = layer ? (layer.allowedUsers || []).join(', ') : '';
   lfAllowedGroups.value = layer ? (layer.allowedGroups || []).join(', ') : '';
@@ -2378,6 +2542,7 @@ function onSourceTypeChange() {
   lfStyleSection.classList.toggle('hidden', type !== 'STYLE');
   if (type === 'STYLE' && !stylePreview) scheduleStylePreview(0);
   lfUrlRow.classList.toggle('hidden', type === 'LOCAL');
+  lfEncodingRow.classList.toggle('hidden', !['XYZ', 'PMTILES', 'LOCAL'].includes(type));
   document.getElementById('lf-url-label').textContent =
     type === 'STYLE' ? 'Style URL (style.json) *' : 'URL Template *';
   lfUrl.placeholder = type === 'PMTILES'
@@ -2439,6 +2604,15 @@ function readLayerForm() {
   const existing = editingLayerName ? layerMap[editingLayerName] : null;
   if (sourceType === 'XYZ' && existing && existing.sourceInfo) {
     layer.sourceInfo = existing.sourceInfo;
+  }
+  // Elevation encoding: XYZ keeps it in sourceInfo (TileJSON metadata), LOCAL/PMTILES as a field.
+  const encoding = lfEncoding.value || null;
+  if (sourceType === 'XYZ') {
+    const info = { ...(layer.sourceInfo || {}) };
+    if (encoding) info.encoding = encoding; else delete info.encoding;
+    layer.sourceInfo = Object.keys(info).length ? info : null;
+  } else if (sourceType === 'PMTILES' || sourceType === 'LOCAL') {
+    layer.encoding = encoding;
   }
   if (sourceType === 'STYLE') {
     layer.excludedSources = selectedExcludedSources(existing);

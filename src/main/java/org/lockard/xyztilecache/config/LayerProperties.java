@@ -148,7 +148,8 @@ public class LayerProperties {
               initZoom,
               tileExpirationMinutes,
               allowedUsers,
-              allowedGroups);
+              allowedGroups,
+              encoding);
       case PMTILES ->
           new PmtilesLayer(
               id,
@@ -159,7 +160,8 @@ public class LayerProperties {
               initZoom,
               tileExpirationMinutes,
               allowedUsers,
-              allowedGroups);
+              allowedGroups,
+              encoding);
       case STYLE ->
           new StyleLayer(
               id,

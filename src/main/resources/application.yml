@@ -1,5 +1,9 @@
 server:
   port: 8383
+  tomcat:
+    # OpenTopoData clients send /v1/{dataset}?locations=lat,lng|lat,lng with a raw '|', which
+    # Tomcat rejects (400) unless it is allowed here.
+    relaxed-query-chars: "|"
 
 management:
   endpoints:
@@ -68,6 +72,13 @@ xyz:
     #excludedSourceHosts:          # style sources on these hosts are dropped on import
     prefetchGlyphs: true          # download all glyph ranges at import time
     importOnStartup: true         # import STYLE layers with no stored style (e.g. from this file) after startup
+  elevation:
+    # Layers with an "encoding" (terrarium | mapbox) are DEM datasets: their terrain-RGB tiles are
+    # cached like any other tiles and answer OpenTopoData-style /v1/{layerId} queries.
+    enabled: true
+    maxLocations: 100             # most points per /v1 request (after "samples" expansion)
+    decodedCacheBytes: 67108864   # in-memory cache of decoded DEM tiles (64 MiB)
+    meshCacheBytes: 67108864      # in-memory cache of Cesium quantized-mesh tiles (64 MiB)
   layers:
     # Each layer requires an "id" (used in tile URLs/API paths) and a "name" (shown in the UI).
     # For backward compatibility, if "id" is omitted the value of "name" is used as the id.
@@ -206,6 +217,27 @@ xyz:
       attribution: "Tiles © Esri — Source: US National Park Service"
       urlTemplate: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}"
       # Small-scale overview only — no detail beyond continental level.
+
+    # ─── Elevation (DEM) ───────────────────────────────────────────────────────
+    # "encoding" marks terrain-RGB tiles: they feed MapLibre raster-dem/terrain, the
+    # OpenTopoData-compatible /v1/{id} point API and Cesium terrain. Use lossless PNG/WebP only.
+
+    - id: "terrain"
+      name: "Terrain (AWS Terrain Tiles)"
+      sourceType: XYZ
+      maxZoom: 15
+      encoding: terrarium
+      attribution: "Terrain Tiles: ArcticDEM (PGC, NSF), EU-DEM (Copernicus), GMTED (USGS/NGA), ETOPO1 (NOAA), Kartverket, LINZ, SRTM (NASA/USGS), 3DEP (USGS), Australia DEM (Geoscience Australia), Mexico DEM (INEGI), Canada CDEM (NRCan)"
+      urlTemplate: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+
+    # Mapterhorn global terrain as a remote PMTiles archive (512px terrarium WebP; ~355 GB, read
+    # by HTTP range requests, so only the tiles you use are fetched and cached).
+    # - id: "mapterhorn"
+    #   name: "Mapterhorn Terrain"
+    #   sourceType: PMTILES
+    #   encoding: terrarium
+    #   attribution: "© Mapterhorn"
+    #   urlTemplate: "https://download.mapterhorn.com/planet.pmtiles"
 
     # ─── XYZ: Ocean & Nautical ─────────────────────────────────────────────────
 

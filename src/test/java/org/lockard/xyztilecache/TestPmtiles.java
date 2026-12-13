@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Writes minimal uncompressed PMTiles v3 archives: one MVT tile at 0/0/0 plus JSON metadata. */
+/** Writes minimal uncompressed PMTiles v3 archives: one tile at 0/0/0 plus JSON metadata. */
 final class TestPmtiles {
 
   /** Metadata of an archive in the Protomaps basemap schema. */
@@ -19,6 +19,12 @@ final class TestPmtiles {
   private TestPmtiles() {}
 
   static Path write(Path file, String metadataJson, byte[] tile, int maxZoom) throws IOException {
+    return write(file, metadataJson, tile, maxZoom, 1);
+  }
+
+  /** As above with an explicit PMTiles tile-type byte (1 MVT, 2 PNG, 3 JPEG, 4 WebP). */
+  static Path write(Path file, String metadataJson, byte[] tile, int maxZoom, int tileType)
+      throws IOException {
     byte[] metadata = metadataJson.getBytes(StandardCharsets.UTF_8);
     ByteArrayOutputStream dir = new ByteArrayOutputStream();
     // One entry: tile id 0, run length 1, length, offset + 1.
@@ -38,7 +44,7 @@ final class TestPmtiles {
     h.put((byte) 1); // clustered
     h.put((byte) 1); // internal compression: none
     h.put((byte) 1); // tile compression: none
-    h.put((byte) 1); // tile type: MVT
+    h.put((byte) tileType); // tile type
     h.put((byte) 0).put((byte) maxZoom);
     h.putInt(-1_800_000_000).putInt(-850_000_000).putInt(1_800_000_000).putInt(850_000_000);
     h.put((byte) 0).putInt(0).putInt(0); // center

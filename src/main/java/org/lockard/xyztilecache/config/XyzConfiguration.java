@@ -51,6 +51,8 @@ public class XyzConfiguration {
 
   private final Styles styles = new Styles();
 
+  private final Elevation elevation = new Elevation();
+
   private final Map<String, Layer> layers = new ConcurrentHashMap<>();
 
   private List<BoundingBox> boundingBoxes = new ArrayList<>();
@@ -220,6 +222,60 @@ public class XyzConfiguration {
 
   public Styles getStyles() {
     return styles;
+  }
+
+  public Elevation getElevation() {
+    return elevation;
+  }
+
+  /**
+   * Elevation (DEM) settings. Any XYZ, LOCAL or PMTILES layer with an {@code encoding} is a DEM
+   * dataset for the OpenTopoData-style {@code /v1/{dataset}} API and the Cesium terrain endpoints.
+   */
+  public static class Elevation {
+    /** Serve {@code /v1/**}, {@code /datasets}, {@code /health} and the terrain endpoints. */
+    private boolean enabled = true;
+
+    /** Most locations (after {@code samples} expansion) one request may ask for. */
+    private int maxLocations = 100;
+
+    /** In-memory cache of decoded DEM tiles (float grids), in bytes. */
+    private long decodedCacheBytes = 64L * 1024 * 1024;
+
+    /** In-memory cache of generated quantized-mesh terrain tiles, in bytes. */
+    private long meshCacheBytes = 64L * 1024 * 1024;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public int getMaxLocations() {
+      return maxLocations;
+    }
+
+    public void setMaxLocations(int maxLocations) {
+      this.maxLocations = maxLocations;
+    }
+
+    public long getDecodedCacheBytes() {
+      return decodedCacheBytes;
+    }
+
+    public void setDecodedCacheBytes(long decodedCacheBytes) {
+      this.decodedCacheBytes = decodedCacheBytes;
+    }
+
+    public long getMeshCacheBytes() {
+      return meshCacheBytes;
+    }
+
+    public void setMeshCacheBytes(long meshCacheBytes) {
+      this.meshCacheBytes = meshCacheBytes;
+    }
   }
 
   /**

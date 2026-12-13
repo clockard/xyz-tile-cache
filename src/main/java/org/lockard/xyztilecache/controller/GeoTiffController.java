@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.elevation.DemDetector;
+import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.service.GeoTiffTiler;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -49,8 +51,21 @@ class GeoTiffController {
       @RequestParam("name") String rawName,
       @RequestParam("file") MultipartFile file,
       @Nullable @RequestParam(value = "allowedUsers", required = false) String allowedUsersRaw,
-      @Nullable @RequestParam(value = "allowedGroups", required = false) String allowedGroupsRaw) {
+      @Nullable @RequestParam(value = "allowedGroups", required = false) String allowedGroupsRaw,
+      @RequestParam(value = "elevation", defaultValue = "auto") String elevationRaw,
+      @Nullable @RequestParam(value = "encoding", required = false) String encodingRaw) {
     String name = rawName == null ? "" : rawName.trim();
+    Boolean elevationRequested = parseElevation(elevationRaw);
+    if (elevationRequested == null && !"auto".equalsIgnoreCase(elevationRaw.trim())) {
+      return ResponseEntity.badRequest().body("elevation must be 'auto', 'true' or 'false'.");
+    }
+    DemEncoding requestedEncoding =
+        encodingRaw == null || encodingRaw.isBlank()
+            ? DemEncoding.TERRARIUM
+            : DemEncoding.parse(encodingRaw).orElse(null);
+    if (requestedEncoding == null) {
+      return ResponseEntity.badRequest().body("encoding must be 'terrarium' or 'mapbox'.");
+    }
     if (!SAFE_NAME.matcher(name).matches()) {
       return ResponseEntity.badRequest()
           .body(
@@ -84,11 +99,38 @@ class GeoTiffController {
       return ResponseEntity.internalServerError().body("Failed to save uploaded file.");
     }
 
+    // Elevation or imagery: as requested, or (elevation=auto) from what the file holds.
+    DemEncoding encoding;
+    String detected;
+    try {
+      if (elevationRequested != null) {
+        encoding = elevationRequested ? requestedEncoding : null;
+        detected = (elevationRequested ? "elevation" : "imagery") + "; requested";
+      } else {
+        DemDetector.Detection d = tiler.detect(tempFile, file.getOriginalFilename());
+        encoding = d.elevation() ? requestedEncoding : null;
+        detected = (d.elevation() ? "elevation" : "imagery") + "; " + d.reason();
+        LOGGER.info("GeoTIFF '{}' detected as {}.", name, detected);
+      }
+    } catch (IOException e) {
+      LOGGER.error("Could not inspect GeoTIFF for layer '{}'.", name, e);
+      deleteQuietly(tempFile);
+      return ResponseEntity.unprocessableContent()
+          .body("Could not read the GeoTIFF: " + e.getMessage());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      deleteQuietly(tempFile);
+      return ResponseEntity.internalServerError().body("Inspection was interrupted.");
+    }
+
     GeoTiffTiler.Result tilingResult;
     try {
-      tilingResult = tiler.tile(tempFile, outputDir);
+      tilingResult =
+          encoding != null
+              ? tiler.tileElevation(tempFile, outputDir, encoding)
+              : tiler.tile(tempFile, outputDir);
     } catch (IOException e) {
-      LOGGER.error("gdal2tiles failed for layer '{}'.", name, e);
+      LOGGER.error("Tiling failed for layer '{}'.", name, e);
       deleteRecursively(outputDir);
       return ResponseEntity.unprocessableContent().body("Tiling failed: " + e.getMessage());
     } catch (InterruptedException e) {
@@ -112,7 +154,8 @@ class GeoTiffController {
             0,
             0,
             parseCommaSeparated(allowedUsersRaw),
-            parseCommaSeparated(allowedGroupsRaw));
+            parseCommaSeparated(allowedGroupsRaw),
+            encoding == null ? null : encoding.id());
 
     try {
       layerStore.addLayer(layer);
@@ -131,7 +174,27 @@ class GeoTiffController {
       // measured rather than a delta.
       inventory.recordAbsolute(name, tilingResult.tileCount(), tilingResult.totalBytes());
     }
-    return ResponseEntity.status(HttpStatus.CREATED).body(registered);
+    // ASCII only: the reason can quote the uploaded file name, and header values must be ASCII.
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .header("X-GeoTIFF-Detected", detected.replaceAll("[^\\x20-\\x7e]", "?"))
+        .body(registered);
+  }
+
+  /** true/false for an explicit choice, null for auto (or an invalid value). */
+  private static Boolean parseElevation(String raw) {
+    return switch (raw == null ? "auto" : raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+      case "true", "yes", "elevation", "dem" -> Boolean.TRUE;
+      case "false", "no", "imagery", "image" -> Boolean.FALSE;
+      default -> null;
+    };
+  }
+
+  private static void deleteQuietly(Path file) {
+    try {
+      Files.deleteIfExists(file);
+    } catch (IOException e) {
+      LOGGER.warn("Failed to delete temp upload {}.", file, e);
+    }
   }
 
   private static List<String> parseCommaSeparated(@Nullable String raw) {

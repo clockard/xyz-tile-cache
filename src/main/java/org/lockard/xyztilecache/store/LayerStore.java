@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
@@ -187,6 +188,10 @@ public class LayerStore extends JsonFileStore<Layer> {
         && layer.sourceType() != Layer.SourceType.PMTILES
         && (layer.urlTemplate() == null || layer.urlTemplate().isBlank())) {
       throw new IllegalArgumentException("Layer urlTemplate must not be blank.");
+    }
+    if (!DemEncoding.isValid(layer.demEncodingName())) {
+      throw new IllegalArgumentException(
+          "Layer encoding must be 'terrarium' or 'mapbox' (or omitted).");
     }
   }
 }
