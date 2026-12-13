@@ -11,6 +11,7 @@ mvn test                                    # all tests
 mvn test -Dtest=ClassName#methodName        # single test
 mvn fmt:format                              # auto-format (fmt-maven-plugin runs in `validate`; build fails on bad formatting)
 scripts/vendor-ui.sh                        # re-vendor UI libraries after editing ui-vendor/package.json
+scripts/systest.py <app> <keycloak> <dems> <notdems>  # end-to-end test of a deployed instance (see its header for test data)
 
 docker build . --build-arg VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout) -t xyz-tile-cache:latest  # after mvn package
 docker run -v /tmp/tiles:/tmp/tiles -v /tmp/application.yml:/app/application.yml \
