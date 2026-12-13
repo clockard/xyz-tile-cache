@@ -77,6 +77,11 @@ public record XyzLayer(
   }
 
   @Override
+  public String demEncodingName() {
+    return sourceInfo == null ? null : sourceInfo.encoding();
+  }
+
+  @Override
   public SourceType sourceType() {
     return SourceType.XYZ;
   }
