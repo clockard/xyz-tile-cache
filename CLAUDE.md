@@ -28,7 +28,7 @@ Release secrets: `DOCKER_USERNAME`, `DOCKER_TOKEN`. If branch protection blocks 
 
 ## Architecture
 
-Spring Boot 4.1 tile proxy (Spring Framework 7, Security 7, Jackson 3, Tomcat 11, Java 25) on port 8383. Caches XYZ raster tiles, MVT vector tiles, and ingested GeoTIFFs. Supports XYZ (raster or `.pbf` vector), WMTS-REST, WMTS-KVP, WMS and PMTiles sources, plus `STYLE` layers (MapLibre styles rendered on demand by chiitiler, embedded in the Docker image).
+Spring Boot 4.2 tile proxy (Spring Framework 7.1, Security 7.2, Jackson 3, Tomcat 11, Java 25) on port 8383. Caches XYZ raster tiles, MVT vector tiles, and ingested GeoTIFFs. Supports XYZ (raster or `.pbf` vector), WMTS-REST, WMTS-KVP, WMS and PMTiles sources, plus `STYLE` layers (MapLibre styles rendered on demand by chiitiler, embedded in the Docker image).
 
 ### Tile request flow
 

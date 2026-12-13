@@ -5,20 +5,20 @@
   },
   "packages": {
     "ol": {
-      "version": "10.9.0",
+      "version": "10.11.0",
       "files": {
         "ol/LICENSE.md": "6c4347b83a8c9feef18d57b18e3b6c44cf901b3c344a4a1fbd837e421555ab8e",
         "ol/ol.css": "abc8afd72cc10bd29cc143f443bae4a6804bd3cb3fb262e6b6a6bc6c924ea34f",
-        "ol/ol.js": "c30af874edbd468011a883cbbdb51e8e986f17b440811392cd5aa375077427c7"
+        "ol/ol.js": "a4e607e98b56846d543e2131161720845c7a80170d5f00aa2bc8b6c4e0f9194a"
       }
     },
     "maplibre-gl": {
-      "version": "6.21.0",
+      "version": "6.22.0",
       "files": {
         "vendor/maplibre-gl/LICENSE.txt": "ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2",
-        "vendor/maplibre-gl/maplibre-gl-worker.mjs": "ca8f8620e73ccfbb761624c9a54773630c7e2cff6ce1d2db52839a801aaddba8",
-        "vendor/maplibre-gl/maplibre-gl.css": "a90798a1953017790e590f7e1bd35ff103a8a4263972cb47290b78adf86f8c20",
-        "vendor/maplibre-gl/maplibre-gl.mjs": "4e2ae64b895d3e7830fafb50b17a3ef4a11ccd648e5ddcc7c35d6263a4e4b8f1"
+        "vendor/maplibre-gl/maplibre-gl-worker.mjs": "14531afed0d916ee11ae33d6be255a0ed815e705f4215cf7bf742c871290f850",
+        "vendor/maplibre-gl/maplibre-gl.css": "6ab12996c35314b14b2d5fdb0a151bc40c20a94a3b8ef02128c8e82202ce6cf2",
+        "vendor/maplibre-gl/maplibre-gl.mjs": "69aabd76b8f12c0ea23ad7baa1aa2450bf03779260c27cec184c17db25468dbc"
       }
     },
     "cesium": {
