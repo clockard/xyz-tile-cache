@@ -75,4 +75,24 @@ class UiFilterTest {
 
     verify(res).sendError(HttpServletResponse.SC_NOT_FOUND);
   }
+
+  @Test
+  void filter_uiDisabled_vendoredLibrariesAndView3d_return404() throws Exception {
+    for (String path :
+        new String[] {
+          "/view3d.js", "/toolbar.js", "/vendor/cesium/Cesium.js", "/ol/ol.js", "/app/vendor/x.js"
+        }) {
+      UiFilter f = filter(false);
+      HttpServletRequest req = mock(HttpServletRequest.class);
+      HttpServletResponse res = mock(HttpServletResponse.class);
+      FilterChain chain = mock(FilterChain.class);
+      when(req.getRequestURI()).thenReturn(path);
+      when(req.getContextPath()).thenReturn(path.startsWith("/app/") ? "/app" : "");
+
+      f.doFilterInternal(req, res, chain);
+
+      verify(res).sendError(HttpServletResponse.SC_NOT_FOUND);
+      verify(chain, never()).doFilter(any(), any());
+    }
+  }
 }

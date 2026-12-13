@@ -922,11 +922,18 @@ async function loadLayers() {
     layerSelect.value = previous;
     switchLayer(previous);
   } else if (selectable.length > 0) {
-    const firstId = selectable[0].id || selectable[0].name;
-    layerSelect.value = firstId;
-    switchLayer(firstId);
+    // Nothing chosen yet (page load): the default layer if this user can see it, else the first.
+    const fallback = selectable[0].id || selectable[0].name;
+    const initial = selectable.some((l) => (l.id || l.name) === DEFAULT_LAYER_ID)
+      ? DEFAULT_LAYER_ID
+      : fallback;
+    layerSelect.value = initial;
+    switchLayer(initial);
   }
 }
+
+/** Base layer shown when the page loads (falls back to the first layer when it is absent). */
+const DEFAULT_LAYER_ID = 'imagery-wmts';
 
 /**
  * Learns what a PMTiles layer holds. A PMTiles archive can carry vector or raster tiles, and only
@@ -1630,19 +1637,28 @@ function refreshElevationSelect() {
 }
 
 function onElevationPointer(evt) {
-  const id = elevationSelect && elevationSelect.value;
-  if (!id || evt.dragging) return;
+  if (evt.dragging) return;
   const [lng, lat] = ol.proj.toLonLat(evt.coordinate);
+  scheduleElevationLookup(lat, lng);
+}
+
+/**
+ * Shows the Elevation picker's height at lat/lng once the pointer settles. `extra` is appended to
+ * the readout (the 3D view passes the height its renderer drew there, for comparison).
+ */
+function scheduleElevationLookup(lat, lng, extra = '') {
+  const id = elevationSelect && elevationSelect.value;
+  if (!id) return;
   clearTimeout(elevationTimer);
   // Ask once the pointer settles rather than on every pixel of movement.
-  elevationTimer = setTimeout(() => fetchElevation(id, lat, wrapLongitude(lng)), 120);
+  elevationTimer = setTimeout(() => fetchElevation(id, lat, wrapLongitude(lng), extra), 120);
 }
 
 function wrapLongitude(lng) {
   return ((((lng + 180) % 360) + 360) % 360) - 180;
 }
 
-async function fetchElevation(id, lat, lng) {
+async function fetchElevation(id, lat, lng, extra = '') {
   if (elevationAbort) elevationAbort.abort();
   elevationAbort = new AbortController();
   const seq = ++elevationSeq;
@@ -1662,7 +1678,7 @@ async function fetchElevation(id, lat, lng) {
     if (seq !== elevationSeq) return;
     const result = doc.results && doc.results[0];
     const h = result ? result.elevation : null;
-    showElevationReadout(h == null ? 'No data' : formatHeight(h), clampedLat, lng);
+    showElevationReadout((h == null ? 'No data' : formatHeight(h)) + extra, clampedLat, lng);
   } catch (e) {
     if (e.name !== 'AbortError' && seq === elevationSeq) {
       showElevationReadout('Elevation unavailable', clampedLat, lng);
@@ -2064,6 +2080,10 @@ function renderDownloads(preloads) {
       ${preloadActionsHtml(p)}
     </li>`;
   }).join('');
+  // Widths go through the CSSOM rather than inline style attributes, which a strict CSP blocks.
+  downloadsList.querySelectorAll('[data-percent]').forEach((bar) => {
+    bar.style.width = `${bar.dataset.percent}%`;
+  });
 }
 
 const PRELOAD_STATUS_LABELS = {
@@ -2096,7 +2116,7 @@ function preloadProgressHtml(p) {
   const percent = Math.max(0, Math.min(100, progress.percentComplete || 0));
   const barClass = p.status === 'FAILED' ? 'preload-progress-bar failed' : 'preload-progress-bar';
   return `<div class="preload-progress">
-      <div class="preload-progress-track"><div class="${barClass}" style="width:${percent}%"></div></div>
+      <div class="preload-progress-track"><div class="${barClass}" data-percent="${percent}"></div></div>
       <div class="preload-progress-text">
         ${percent}% &bull; ${formatCount(progress.completedTiles)} / ${formatCount(progress.totalTiles)} tiles${failedNote}
       </div>

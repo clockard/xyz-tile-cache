@@ -1,0 +1,11 @@
+{
+  "name": "xyz-tile-cache-ui-vendor",
+  "private": true,
+  "description": "Pinned browser libraries vendored into src/main/resources/static by scripts/vendor-ui.sh. Edit versions here, run the script, commit both. UiVendorManifestTest fails if they drift.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "cesium": "1.148.1",
+    "maplibre-gl": "6.21.0",
+    "ol": "10.9.0"
+  }
+}

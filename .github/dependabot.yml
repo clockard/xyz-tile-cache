@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # Browser libraries vendored into the UI (see ui-vendor/package.json). A bump PR only changes the
+  # lockfile: run scripts/vendor-ui.sh on the branch and commit, or UiVendorManifestTest fails.
+  - package-ecosystem: npm
+    directory: /ui-vendor
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3

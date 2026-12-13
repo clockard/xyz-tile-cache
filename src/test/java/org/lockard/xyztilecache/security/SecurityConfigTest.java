@@ -137,4 +137,18 @@ class SecurityConfigTest {
                         result.getResponse().getHeaders("Access-Control-Allow-Origin"))
                     .containsExactly("*"));
   }
+
+  @Test
+  void everyResponseCarriesTheContentSecurityPolicy(@Autowired MockMvc mvc) throws Exception {
+    mvc.perform(get("/layers"))
+        .andExpect(
+            header()
+                .string(
+                    "Content-Security-Policy",
+                    org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString(
+                            "script-src 'self' 'wasm-unsafe-eval';"),
+                        org.hamcrest.Matchers.containsString("style-src 'self' 'unsafe-inline';"),
+                        org.hamcrest.Matchers.containsString("object-src 'none'"))));
+  }
 }

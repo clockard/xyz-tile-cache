@@ -47,6 +47,8 @@ public class XyzConfiguration {
 
   private final Auth auth = new Auth();
 
+  private final Security security = new Security();
+
   private final Render render = new Render();
 
   private final Styles styles = new Styles();
@@ -210,6 +212,52 @@ public class XyzConfiguration {
 
   public void setTileTimeoutSeconds(int tileTimeoutSeconds) {
     this.tileTimeoutSeconds = tileTimeoutSeconds;
+  }
+
+  public Security getSecurity() {
+    return security;
+  }
+
+  /** HTTP security headers. */
+  public static class Security {
+    private final Csp csp = new Csp();
+
+    public Csp getCsp() {
+      return csp;
+    }
+  }
+
+  /**
+   * Content-Security-Policy sent with every response (see {@code
+   * SecurityConfig.contentSecurityPolicy}). Behind a reverse proxy that sets its own policy, or
+   * when the UI is embedded in another site, adjust it here.
+   */
+  public static class Csp {
+    /** Send the header at all. */
+    private boolean enabled = true;
+
+    /**
+     * Extra sources per directive, appended to the built-in ones, e.g. {@code frame-ancestors:
+     * "https://portal.example.com"}. Keys are directive names; case, '-' and '_' are ignored, so
+     * {@code XYZ_SECURITY_CSP_EXTRA_FRAMEANCESTORS} works. Values are space-separated sources.
+     */
+    private Map<String, String> extra = new java.util.LinkedHashMap<>();
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public Map<String, String> getExtra() {
+      return extra;
+    }
+
+    public void setExtra(Map<String, String> extra) {
+      this.extra = extra == null ? new java.util.LinkedHashMap<>() : extra;
+    }
   }
 
   public Auth getAuth() {
