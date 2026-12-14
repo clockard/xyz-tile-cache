@@ -9,6 +9,17 @@ public class ExportRequest {
   private Integer minZoom;
   private Integer maxZoom;
 
+  /** {@code zip} (default), {@code mbtiles} or {@code pmtiles}. */
+  private String format;
+
+  public String getFormat() {
+    return format;
+  }
+
+  public void setFormat(String format) {
+    this.format = format;
+  }
+
   public List<String> getLayers() {
     return layers;
   }

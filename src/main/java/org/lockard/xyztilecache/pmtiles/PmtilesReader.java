@@ -88,6 +88,86 @@ public class PmtilesReader implements Closeable {
     return Optional.empty();
   }
 
+  /** Receives each tile of an archive. */
+  @FunctionalInterface
+  public interface TileVisitor {
+    void visit(int z, int x, int y, byte[] data) throws IOException;
+  }
+
+  /**
+   * Visits every tile in the archive, in tile-id order, with the archive's tile compression. Only
+   * tiles accepted by {@code filter} (by {@code z, x, y}) are read.
+   */
+  public void forEachTile(TileFilter filter, TileVisitor visitor) throws IOException {
+    visitDirectory(rootDir, filter, visitor, 0);
+  }
+
+  /** Chooses which tile positions {@link #forEachTile} reads. */
+  @FunctionalInterface
+  public interface TileFilter {
+    boolean accept(int z, int x, int y);
+  }
+
+  private void visitDirectory(
+      List<PmtilesEntry> dir, TileFilter filter, TileVisitor visitor, int depth)
+      throws IOException {
+    if (depth > 4) {
+      throw new IOException("PMTiles leaf directories nest too deep in " + localFile);
+    }
+    for (PmtilesEntry entry : dir) {
+      if (entry.runLength() == 0) {
+        visitDirectory(loadLeaf(entry), filter, visitor, depth + 1);
+        continue;
+      }
+      byte[] data = null;
+      for (long id = entry.tileId(); id < entry.tileId() + entry.runLength(); id++) {
+        int[] zxy = zxy(id);
+        if (!filter.accept(zxy[0], zxy[1], zxy[2])) continue;
+        if (data == null) {
+          data = readRawBytes(header.tileDataOffset() + entry.offset(), entry.length());
+        }
+        visitor.visit(zxy[0], zxy[1], zxy[2], data);
+      }
+    }
+  }
+
+  /** The inverse of {@link #tileId}: {@code {z, x, y}}. */
+  static int[] zxy(long tileId) {
+    long acc = 0;
+    for (int z = 0; z < 32; z++) {
+      long count = 1L << (2 * z);
+      if (acc + count > tileId) {
+        long[] xy = hilbertToXy(1L << z, tileId - acc);
+        return new int[] {z, (int) xy[0], (int) xy[1]};
+      }
+      acc += count;
+    }
+    throw new IllegalArgumentException("Tile id out of range: " + tileId);
+  }
+
+  private static long[] hilbertToXy(long n, long d) {
+    long x = 0;
+    long y = 0;
+    long t = d;
+    for (long s = 1; s < n; s *= 2) {
+      long rx = 1 & (t / 2);
+      long ry = 1 & (t ^ rx);
+      if (ry == 0) {
+        if (rx == 1) {
+          x = s - 1 - x;
+          y = s - 1 - y;
+        }
+        long tmp = x;
+        x = y;
+        y = tmp;
+      }
+      x += s * rx;
+      y += s * ry;
+      t /= 4;
+    }
+    return new long[] {x, y};
+  }
+
   public Path getLocalFile() {
     return localFile;
   }
