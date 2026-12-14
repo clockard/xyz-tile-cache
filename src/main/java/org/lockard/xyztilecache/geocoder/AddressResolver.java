@@ -93,6 +93,13 @@ public final class AddressResolver {
           .ifPresent(p -> parts.put(p.key(), p.name()));
     }
 
+    // Region and country label points (vector-tile harvests have no boundary polygons).
+    for (String level : List.of("state", "country")) {
+      if (!parts.containsKey(level) && !level.equals(selfKey)) {
+        nearestPlace(lat, lon, rank, List.of(level)).ifPresent(p -> parts.put(p.key(), p.name()));
+      }
+    }
+
     if (rank >= 30 && !parts.containsKey("road")) {
       nearestStreet(lat, lon, selfGeometry).ifPresent(s -> parts.put("road", s));
     }
