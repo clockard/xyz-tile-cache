@@ -3,7 +3,8 @@
 
 Exercises the live API end to end: platform and CSP, layer CRUD and ACLs, every tile source type,
 the elevation API and Cesium terrain, GeoTIFF uploads (DEM and imagery, auto-detected and forced),
-a preload, an export/import round trip, offline mode and stats. Prints PASS/FAIL per check and a
+a preload, an export/import round trip, offline mode and stats; then upstream politeness, cache
+purges, MBTiles/PMTiles exports, personal API tokens and the sync serving endpoints. Prints PASS/FAIL per check and a
 summary; exits non-zero if any check fails.
 
 It creates only systest-* layers and preloads and removes them at the end, and always switches
@@ -354,6 +355,84 @@ try:
           f"cachedTiles={s.get('cachedTiles')} served={s.get('tilesServedByInstance')}")
     check(sec, "/stats hides private layer from anonymous",
           not any(l["name"] == "systest-private" for l in get("/stats").json()["layers"]))
+
+    # ── J. Upstream politeness (roadmap 2) ────────────────────────────────────
+    sec = "politeness"
+    osm_layer = next((l for l in get("/layers").json() if l["id"] == "osm"), {})
+    check(sec, "bundled osm layer forbids preloads", (osm_layer.get("policy") or {}).get("preloadAllowed") is False,
+          str(osm_layer.get("policy")))
+    r = S.post(BASE + "/preloads", json={**body, "name": "systest-osm-bulk", "layers": ["osm"]}, headers=ALICE)
+    check(sec, "preload of osm -> 400", r.status_code == 400, r.text[:100])
+    s = get("/stats", ALICE).json()
+    check(sec, "/stats reports upstream counters",
+          all("upstreamRequests" in l and "upstreamThrottled" in l for l in s["layers"]))
+
+    # ── K. Purge (roadmap 1) ──────────────────────────────────────────────────
+    sec = "purge"
+    check(sec, "purge as dan -> 403", S.delete(BASE + "/layers/systest-osm/tiles", headers=DAN).status_code == 403)
+    before = next((l["cachedTiles"] for l in get("/stats", ALICE).json()["layers"] if l["name"] == "systest-osm"), 0)
+    r = S.delete(BASE + "/layers/systest-osm/tiles", params={"bbox": "-121.8,46.8,-121.7,46.9", "minZoom": 8},
+                 headers=ALICE)
+    check(sec, "DELETE /layers/{id}/tiles?bbox -> 202", r.status_code == 202, r.text[:100])
+    if r.status_code == 202:
+        job = poll(f"/layers/systest-osm/tiles/purges/{r.json()['id']}", ALICE)
+        after = next((l["cachedTiles"] for l in get("/stats", ALICE).json()["layers"] if l["name"] == "systest-osm"), 0)
+        check(sec, "purge DONE and inventory shrank", job.get("status") == "DONE" and after == before - job.get("deletedTiles", -1),
+              f"deleted {job.get('deletedTiles')}, {before} -> {after}")
+    check(sec, "purge of an uploaded LOCAL layer -> 400",
+          S.delete(BASE + "/layers/systest-img/tiles", headers=ALICE).status_code == 400)
+
+    # ── L. MBTiles / PMTiles export (roadmap 3) ───────────────────────────────
+    sec = "archive export"
+    for fmt, ctype, magic in (("pmtiles", "application/vnd.pmtiles", b"PMTiles"),
+                              ("mbtiles", "application/vnd.sqlite3", b"SQLite format 3")):
+        r = S.post(BASE + "/export", json={"layers": ["systest-osm"], "format": fmt, "maxZoom": 6}, headers=ALICE)
+        check(sec, f"POST /export format={fmt} -> 202", r.status_code == 202, r.text[:80])
+        if r.status_code == 202:
+            eid = r.json()["id"]
+            poll(f"/exports/{eid}", ALICE)
+            d = get(f"/exports/{eid}/download", ALICE)
+            check(sec, f"{fmt} download is one {fmt} file",
+                  d.status_code == 200 and d.headers.get("Content-Type", "").startswith(ctype) and d.content.startswith(magic),
+                  f"{d.status_code} {d.headers.get('Content-Type')} {len(d.content)}B")
+
+    # ── M. Personal API tokens (roadmap 5) ────────────────────────────────────
+    sec = "api tokens"
+    r = S.post(BASE + "/api-tokens", json={"name": "systest", "lifetimeDays": 1}, headers=CAROL)
+    check(sec, "carol creates a token", r.status_code == 201, r.text[:80])
+    carol_token = r.json().get("token", "") if r.ok else ""
+    r = S.post(BASE + "/api-tokens", json={"name": "systest", "lifetimeDays": 1}, headers=DAN)
+    dan_token = r.json().get("token", "") if r.ok else ""
+    alice_token = (S.post(BASE + "/api-tokens", json={"name": "systest", "lifetimeDays": 1}, headers=ALICE).json()
+                   .get("token", ""))
+    t = "/tilesZXY/systest-private/3/1/2.png"
+    check(sec, "carol's token reads her group's private layer (?key=)", get(t, params={"key": carol_token}).status_code == 200)
+    check(sec, "dan's token is refused like dan (403)", get(t, {"X-API-Key": dan_token}).status_code == 403)
+    check(sec, "a bad token -> 401", get(t, {"Authorization": "Bearer xyz_bad"}).status_code == 401)
+    check(sec, "a token cannot manage tokens", get("/api-tokens", params={"key": carol_token}).status_code == 403)
+    tj = get("/layers/systest-private/tilejson", params={"key": carol_token}).json()
+    check(sec, "TileJSON carries the key into tile URLs", tj.get("tiles", [""])[0].endswith("?key=" + carol_token))
+    for tok, who in ((carol_token, CAROL), (dan_token, DAN)):
+        if tok:
+            S.delete(BASE + f"/api-tokens/{tok[4:20]}", headers=who)
+    check(sec, "revoked token -> 401", get(t, params={"key": carol_token}).status_code == 401)
+
+    # ── N. Sync serving side (roadmap 4) ──────────────────────────────────────
+    sec = "sync"
+    r = get("/sync/manifest", {"Authorization": "Bearer " + alice_token}, params={"layer": "systest-osm"})
+    lines = [json.loads(x) for x in r.text.splitlines() if x.strip()] if r.ok else []
+    check(sec, "manifest lists tiles with server time", r.ok and lines and "X-Sync-Server-Time" in r.headers,
+          f"{r.status_code} {len(lines)} tiles")
+    if lines:
+        r = S.post(BASE + "/sync/tiles", json={"layer": "systest-osm", "paths": [lines[0]["path"]]},
+                   headers={"Authorization": "Bearer " + alice_token})
+        names = zipfile.ZipFile(io.BytesIO(r.content)).namelist() if r.ok else []
+        check(sec, "tile batch is a zip of the asked tiles", names == [lines[0]["path"]], str(names))
+    check(sec, "private layer manifest hidden from dan",
+          get("/sync/manifest", DAN, params={"layer": "systest-private"}).status_code == 404)
+    check(sec, "GET /sync/status as admin", get("/sync/status", ALICE).status_code == 200)
+    if alice_token:
+        S.delete(BASE + f"/api-tokens/{alice_token[4:20]}", headers=ALICE)
 finally:
     # ── Cleanup ──────────────────────────────────────────────────────────────
     S.put(BASE + "/config/offline", json={"offline": False}, headers=ALICE)

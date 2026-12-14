@@ -239,6 +239,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('export-btn').addEventListener('click', showExportModal);
   document.getElementById('import-btn').addEventListener('click', showImportModal);
   document.getElementById('tokens-btn').addEventListener('click', showTokensModal);
+  document.getElementById('sync-btn').addEventListener('click', showSyncModal);
+  document.getElementById('close-sync').addEventListener('click', hideSyncModal);
+  document.getElementById('sync-all-btn').addEventListener('click', () => runSync(null));
+  document.getElementById('sync-overlay').addEventListener('click', (e) => {
+    if (e.target.id === 'sync-overlay') hideSyncModal();
+  });
   document.getElementById('close-tokens').addEventListener('click', hideTokensModal);
   document.getElementById('create-token-btn').addEventListener('click', createApiToken);
   document.getElementById('copy-token-btn').addEventListener('click', () =>
@@ -3127,6 +3133,66 @@ async function submitExport() {
   } finally {
     submitBtn.disabled = false;
   }
+}
+
+// ── Sync ──────────────────────────────────────────────────────────────────────
+
+let syncPoll = null;
+
+function showSyncModal() {
+  document.getElementById('sync-overlay').classList.remove('hidden');
+  loadSyncStatus();
+  syncPoll = setInterval(loadSyncStatus, 3000);
+}
+
+function hideSyncModal() {
+  document.getElementById('sync-overlay').classList.add('hidden');
+  clearInterval(syncPoll);
+  syncPoll = null;
+}
+
+async function loadSyncStatus() {
+  const list = document.getElementById('sync-list');
+  try {
+    const resp = await authFetch(apiPath('/sync/status'));
+    if (!resp.ok) { list.textContent = `Could not load sync status (${resp.status})`; return; }
+    const sources = await resp.json();
+    if (sources.length === 0) {
+      list.innerHTML = '<div class="empty-state">No sync sources configured</div>';
+      return;
+    }
+    const when = (t) => (t ? new Date(t).toLocaleString() : 'never');
+    list.innerHTML = sources.map((s) => {
+      const layers = Object.entries(s.layers || {})
+        .map(([id, r]) => `${escapeHtml(id)}: ${escapeHtml(r)}`).join('<br>');
+      return `<div class="sync-source" data-name="${escapeHtml(s.name)}">
+        <div class="sync-head">
+          <span class="sync-name">${escapeHtml(s.name)}</span>
+          <span>${escapeHtml(s.state)}</span>
+          <button class="sync-run" ${s.state === 'RUNNING' ? 'disabled' : ''}>Sync now</button>
+        </div>
+        <div class="sync-detail">${escapeHtml(s.url)} &bull; last run ${escapeHtml(when(s.lastRunAt))}
+          &bull; last success ${escapeHtml(when(s.lastSuccessAt))}
+          &bull; ${formatCount(s.tilesPulled)} tiles, ${escapeHtml(formatBytes(s.bytesPulled))}
+          ${s.error ? `<br>${escapeHtml(s.error)}` : ''}${layers ? `<br>${layers}` : ''}</div>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('.sync-run').forEach((btn) =>
+      btn.addEventListener('click', () => runSync(btn.closest('.sync-source').dataset.name)));
+  } catch (e) {
+    list.textContent = 'Network error loading sync status.';
+  }
+}
+
+async function runSync(name) {
+  const query = name ? `?source=${encodeURIComponent(name)}` : '';
+  try {
+    const resp = await authFetch(apiPath('/sync/run' + query), { method: 'POST' });
+    if (resp.status !== 202) showToast(`Sync failed to start (${resp.status})`, 'error');
+  } catch (e) {
+    showToast('Network error starting sync', 'error');
+  }
+  loadSyncStatus();
 }
 
 // ── API tokens ────────────────────────────────────────────────────────────────

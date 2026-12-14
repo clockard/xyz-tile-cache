@@ -846,6 +846,42 @@ cp ~/tiles-backup.zip /path/to/imports/
 docker run ... -v /path/to/imports:/app/imports xyz-tile-cache:latest
 ```
 
+### Instance sync (field node ← HQ)
+
+A field instance pulls layers and changed tiles from another instance whenever there is a link, instead of carrying export zips around. The other instance (HQ) needs nothing configured: it serves the two sync endpoints to anyone who can read the layers. On the field node, list the sources, each with a [personal API token](#personal-api-tokens) created on HQ (the pull then sees exactly what that HQ user sees):
+
+```yaml
+xyz:
+  sync:
+    sources:
+      - name: hq
+        url: "https://hq.example.org/tiles"
+        token: "${HQ_SYNC_TOKEN}"         # xyz_... created on HQ
+        layers: [esri-satellite, terrain]  # empty = every layer the token can read
+        boundingBox: {west: -122.0, south: 46.6, east: -121.5, north: 47.0}
+        maxZoom: 16
+        schedule: "0 0 * * * *"            # Spring cron (hourly); empty = only on request
+        createLayers: true                  # add layers HQ has and this node does not
+        updateLayers: false                 # overwrite local definitions that differ
+        batchSize: 200                      # tiles per request (max 2000)
+        maxBytesPerSecond: 0                # bandwidth cap; 0 = unlimited
+```
+
+Each pull: `GET /layers` on HQ (unreachable → status `UNREACHABLE`, nothing else happens); for every selected layer, create it if missing; then `GET /sync/manifest` lists the layer's tiles changed since the previous pull (in the area and zoom range), and the ones not already here with the same or a newer time are fetched in batches from `POST /sync/tiles` and written with HQ's modification time. The layer's cursor (HQ's clock, in `sync-state.json`) advances only when all its tiles are in, and tiles already here are skipped, so an interrupted pull resumes cheaply. Nothing local is ever deleted. Written tiles count towards the inventory and quotas like any other.
+
+- Synced layer types: `XYZ`, `WMTS_REST`, `WMTS_KVP`, `WMS`, `LOCAL` (individual tile files). `PMTILES` (archives) and `STYLE` (style import needs the internet) layers are skipped — move them with an [export](#import--export).
+- A local layer with the same id but a different source is left alone (reported in the status) unless `updateLayers` is on.
+- A layer's ACL (`allowedUsers`/`allowedGroups`) is copied as HQ has it; with a different identity provider in the field, review it.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/sync/manifest?layer=&since=&bbox=&minZoom=&maxZoom=` | per-layer | NDJSON, one `{"path":"z/x/y.png","size":…,"mtime":…}` per tile changed after `since` (epoch ms). Header `X-Sync-Server-Time`: the next `since`. `404` for unreadable layers, `400` for PMTILES/STYLE. |
+| `POST` | `/sync/tiles` | per-layer | `{"layer": "…", "paths": ["z/x/y.png", …]}` (≤ 2000) → zip of those tiles (missing ones left out). |
+| `GET` | `/sync/status` | admin | Per source: `state` (IDLE/RUNNING/OK/FAILED/UNREACHABLE), `lastRunAt`, `lastSuccessAt`, `tilesPulled`, `bytesPulled`, per-layer results, `error`. |
+| `POST` | `/sync/run[?source=]` | admin | Starts a pull now (one source or all); `202` with the status. In the UI: **Sync** in the toolbar. |
+
+Manifests walk the layer directory, so they cost one directory scan per layer and pull; fine for regional caches, slow for planet-scale ones.
+
 ### Elevation API (OpenTopoData-compatible)
 
 Point and path elevations from any [elevation layer](#elevation-dem-layers), following the [OpenTopoData API](https://www.opentopodata.org/api/) — existing OpenTopoData clients work by pointing them at this host. Datasets are layer ids, and per-layer ACLs apply.

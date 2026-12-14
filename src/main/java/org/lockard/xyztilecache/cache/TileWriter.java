@@ -119,6 +119,47 @@ public class TileWriter {
   }
 
   /**
+   * Writes a tile pulled from another instance, synchronously, keeping that instance's modification
+   * time (so expiry and the next sync compare like with like).
+   *
+   * @param relativePath {@code z/x/y.ext} inside the layer directory (validated by the caller)
+   * @return false when it was not written (disk below {@code minFreeDiskBytes})
+   */
+  public boolean writeSynced(String layerId, String relativePath, byte[] data, long mtimeMillis)
+      throws IOException {
+    Path layerDir = Paths.get(configuration.getBaseTileDirectory(), layerId).normalize();
+    Path output = layerDir.resolve(relativePath).normalize();
+    if (!output.startsWith(layerDir)) {
+      throw new IOException("Tile path escapes the layer directory: " + relativePath);
+    }
+    long free =
+        Files.getFileStore(Paths.get(configuration.getBaseTileDirectory())).getUsableSpace();
+    if (free < configuration.getMinFreeDiskBytes()) {
+      return false;
+    }
+    Files.createDirectories(output.getParent());
+    long previousSize = TileInventoryStore.sizeOrMissing(output);
+    Path tmp = Files.createTempFile(output.getParent(), ".", ".tmp");
+    try {
+      Files.write(tmp, data);
+      Files.setLastModifiedTime(tmp, java.nio.file.attribute.FileTime.fromMillis(mtimeMillis));
+      Files.move(
+          tmp,
+          output,
+          java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+          java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    } finally {
+      Files.deleteIfExists(tmp);
+    }
+    inventory.recordWrite(
+        layerId, previousSize < 0 ? 1 : 0, data.length - Math.max(previousSize, 0));
+    if (evictionService != null) {
+      evictionService.afterWrite(layerId);
+    }
+    return true;
+  }
+
+  /**
    * Removes the on-disk tile directory for a layer that has been removed from the config or whose
    * source has changed (which makes previously-cached tiles stale).
    */

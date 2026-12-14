@@ -227,6 +227,10 @@ public class SecurityConfig {
                     // per-layer ACLs are applied by ElevationService.
                     .requestMatchers(HttpMethod.POST, "/v1/*")
                     .permitAll()
+                    // Sync batches are reads (a POST only for the long path list); the layer ACL
+                    // is applied by SyncController.
+                    .requestMatchers(HttpMethod.POST, "/sync/tiles")
+                    .permitAll()
                     .requestMatchers(HttpMethod.POST, "/export")
                     .authenticated()
                     .requestMatchers(HttpMethod.POST, "/layers/geotiff")
