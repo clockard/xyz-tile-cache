@@ -28,6 +28,7 @@ public class TileWriter {
   private final LayerStore layerStore;
   private final TileInventoryStore inventory;
   private final TileLayerResolver resolver;
+  private CacheEvictionService evictionService;
 
   public TileWriter(
       final XyzConfiguration configuration,
@@ -46,6 +47,12 @@ public class TileWriter {
     this.layerStore = layerStore;
     this.inventory = inventory;
     this.resolver = resolver;
+  }
+
+  /** Optional so tests can build a writer without quotas. */
+  @Autowired(required = false)
+  void setEvictionService(CacheEvictionService evictionService) {
+    this.evictionService = evictionService;
   }
 
   /**
@@ -99,10 +106,12 @@ public class TileWriter {
       long previousSize = TileInventoryStore.sizeOrMissing(output);
       Files.write(output, data);
       // A STYLE layer's sub-source tiles count toward the STYLE layer itself.
+      String ownerId = resolver.ownerId(tile.layerId());
       inventory.recordWrite(
-          resolver.ownerId(tile.layerId()),
-          previousSize < 0 ? 1 : 0,
-          data.length - Math.max(previousSize, 0));
+          ownerId, previousSize < 0 ? 1 : 0, data.length - Math.max(previousSize, 0));
+      if (evictionService != null) {
+        evictionService.afterWrite(ownerId);
+      }
       LOGGER.debug("Wrote tile {} to {}.", tile, output);
     } catch (IOException e) {
       LOGGER.debug("Failed to write tile {} to {}.", tile, output, e);

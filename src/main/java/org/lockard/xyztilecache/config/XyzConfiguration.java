@@ -57,6 +57,8 @@ public class XyzConfiguration {
 
   private final Upstream upstream = new Upstream();
 
+  private final CacheSettings cache = new CacheSettings();
+
   private final Map<String, Layer> layers = new ConcurrentHashMap<>();
 
   private List<BoundingBox> boundingBoxes = new ArrayList<>();
@@ -280,6 +282,88 @@ public class XyzConfiguration {
 
   public Upstream getUpstream() {
     return upstream;
+  }
+
+  public CacheSettings getCache() {
+    return cache;
+  }
+
+  /**
+   * Disk cache lifecycle: quotas and least-recently-used eviction. LOCAL layers (uploaded data) and
+   * PMTiles archives are never evicted; only individually cached tiles are.
+   */
+  public static class CacheSettings {
+    /** Cap on all cached tiles together, in bytes; 0 = unlimited. */
+    private long maxBytes = 0;
+
+    /** Quota for a layer whose policy sets no {@code maxCacheBytes}; 0 = unlimited. */
+    private long defaultLayerMaxBytes = 0;
+
+    /** Eviction stops once usage is down to this share of the quota (hysteresis). */
+    private int lowWaterPercent = 90;
+
+    /**
+     * Below {@code xyz.minFreeDiskBytes} free, evict cached tiles instead of only refusing to write
+     * new ones.
+     */
+    private boolean evictForFreeSpace = false;
+
+    /** How often quotas and free space are checked in the background, in seconds. */
+    private int checkSeconds = 300;
+
+    /**
+     * How often the access times of served tiles are written to disk, in seconds. Eviction is least
+     * recently <em>used</em> because of these, not least recently fetched.
+     */
+    private int accessFlushSeconds = 60;
+
+    public long getMaxBytes() {
+      return maxBytes;
+    }
+
+    public void setMaxBytes(long maxBytes) {
+      this.maxBytes = maxBytes;
+    }
+
+    public long getDefaultLayerMaxBytes() {
+      return defaultLayerMaxBytes;
+    }
+
+    public void setDefaultLayerMaxBytes(long defaultLayerMaxBytes) {
+      this.defaultLayerMaxBytes = defaultLayerMaxBytes;
+    }
+
+    public int getLowWaterPercent() {
+      return lowWaterPercent;
+    }
+
+    public void setLowWaterPercent(int lowWaterPercent) {
+      this.lowWaterPercent = lowWaterPercent;
+    }
+
+    public boolean isEvictForFreeSpace() {
+      return evictForFreeSpace;
+    }
+
+    public void setEvictForFreeSpace(boolean evictForFreeSpace) {
+      this.evictForFreeSpace = evictForFreeSpace;
+    }
+
+    public int getCheckSeconds() {
+      return checkSeconds;
+    }
+
+    public void setCheckSeconds(int checkSeconds) {
+      this.checkSeconds = checkSeconds;
+    }
+
+    public int getAccessFlushSeconds() {
+      return accessFlushSeconds;
+    }
+
+    public void setAccessFlushSeconds(int accessFlushSeconds) {
+      this.accessFlushSeconds = accessFlushSeconds;
+    }
   }
 
   /**

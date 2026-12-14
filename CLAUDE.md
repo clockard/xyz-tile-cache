@@ -80,6 +80,7 @@ GET /tilesZYX/{layer}/{z}/{y}/{x}.{ext}
 - `OnlineCacheLoader` / `OfflineCacheLoader` — Caffeine `CacheLoader` impls for HTTP vs. disk (stale-if-error fallback).
 - `TileWriter` — async persistence; enforces `xyz.minFreeDiskBytes`; inventories on startup.
 - `XyzUtil` — XYZ ↔ lat/lon math; bbox → tile enumeration.
+- Cache lifecycle (`cache/`): `TileFiles` (walks a layer dir's `{z}/{x}/{y}` tiles, incl. STYLE `sources/*/`; `isEvictable` = not LOCAL/PMTILES), `CachePurgeService` (`DELETE /layers/{id}/tiles`, async job, publishes `LayerChangedEvent.Kind.TILES_PURGED` so memory caches drop the layer — listeners treating "not ACL" as "source changed" must ignore it, e.g. `PmtilesManager`), `CacheEvictionService` (quota = `policy.maxCacheBytes` else `xyz.cache.defaultLayerMaxBytes`, global `xyz.cache.maxBytes`, `evictForFreeSpace`; two-pass histogram LRU down to `lowWaterPercent`; triggered from `TileWriter` after writes), `TileAccessRecorder` (`RasterTileHandler` records serves; flush sets atime only — mtime drives expiry).
 - `SecurityConfig`, `AdminTokenAuthFilter`, `LayerAccessService`, `UiFilter` — see Authentication.
 
 ### Configuration
