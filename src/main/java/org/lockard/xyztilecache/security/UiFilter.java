@@ -16,7 +16,14 @@ public class UiFilter extends OncePerRequestFilter {
 
   private static final Set<String> UI_PATHS =
       Set.of(
-          "/", "/index.html", "/app.js", "/view3d.js", "/toolbar.js", "/style.css", "/favicon.ico");
+          "/",
+          "/index.html",
+          "/app.js",
+          "/view3d.js",
+          "/toolbar.js",
+          "/geocoder.js",
+          "/style.css",
+          "/favicon.ico");
 
   /** Vendored browser libraries (scripts/vendor-ui.sh) that only the UI uses. */
   private static final List<String> UI_PREFIXES = List.of("/ol/", "/vendor/");

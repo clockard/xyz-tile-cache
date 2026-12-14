@@ -13,6 +13,15 @@ public class PreloadCreateRequest {
   private Set<String> layers = new HashSet<>();
   private List<String> allowedUsers = new ArrayList<>();
   private List<String> allowedGroups = new ArrayList<>();
+  private GeocodeOptions geocode;
+
+  public GeocodeOptions getGeocode() {
+    return geocode;
+  }
+
+  public void setGeocode(GeocodeOptions geocode) {
+    this.geocode = geocode;
+  }
 
   public String getName() {
     return name;

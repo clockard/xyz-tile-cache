@@ -90,6 +90,26 @@ public class ExportService {
       TileArchiveExporter.Format format,
       String ownerName)
       throws IOException {
+    return submit(layers, bbox, minZoom, maxZoom, format, List.of(), ownerName);
+  }
+
+  /**
+   * As {@link #submit(List, BoundingBox, Integer, Integer, TileArchiveExporter.Format, String)},
+   * with extra package content (zip format only).
+   */
+  public ExportJobStatus submit(
+      List<Layer> layers,
+      BoundingBox bbox,
+      Integer minZoom,
+      Integer maxZoom,
+      TileArchiveExporter.Format format,
+      List<PackageSection.Export> extras,
+      String ownerName)
+      throws IOException {
+    if (!extras.isEmpty() && format != TileArchiveExporter.Format.ZIP) {
+      throw new IllegalArgumentException("Geocoder areas can only be exported in the zip format.");
+    }
+    List<PackageSection.Export> resolvedExtras = List.copyOf(extras);
     for (Layer layer : layers) {
       TileArchiveExporter.requireExportable(layer, format);
     }
@@ -110,7 +130,12 @@ public class ExportService {
           try {
             if (format == TileArchiveExporter.Format.ZIP) {
               try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(tempFile))) {
-                importExportService.streamExport(resolvedLayers, bbox, minZoom, maxZoom, out);
+                if (resolvedExtras.isEmpty()) {
+                  importExportService.streamExport(resolvedLayers, bbox, minZoom, maxZoom, out);
+                } else {
+                  importExportService.streamExport(
+                      resolvedLayers, bbox, minZoom, maxZoom, resolvedExtras, out);
+                }
               }
             } else if (bareFile) {
               archiveExporter.write(

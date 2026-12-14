@@ -12,6 +12,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -103,6 +104,18 @@ public class ImportExportService {
   public void streamExport(
       List<Layer> layers, BoundingBox bbox, Integer minZoom, Integer maxZoom, OutputStream out)
       throws IOException {
+    streamExport(layers, bbox, minZoom, maxZoom, List.of(), out);
+  }
+
+  /** As {@link #streamExport(List, BoundingBox, Integer, Integer, OutputStream)}, plus extras. */
+  public void streamExport(
+      List<Layer> layers,
+      BoundingBox bbox,
+      Integer minZoom,
+      Integer maxZoom,
+      List<PackageSection.Export> extras,
+      OutputStream out)
+      throws IOException {
     Path baseDir = Paths.get(configuration.getBaseTileDirectory()).toAbsolutePath().normalize();
     try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(out))) {
       for (Layer layer : layers) {
@@ -136,6 +149,9 @@ public class ImportExportService {
           int start = minZoom != null ? Math.max(0, minZoom) : 0;
           addRasterBboxTilesFromDir(zos, layerDir, layerId + "/", bbox, start, effectiveMax);
         }
+      }
+      for (PackageSection.Export extra : extras) {
+        extra.write(zos);
       }
     }
   }
@@ -490,6 +506,21 @@ public class ImportExportService {
     }
   }
 
+  private List<PackageSection> packageSections = List.of();
+
+  /** Non-layer package content (geocoder areas, ...). */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setPackageSections(List<PackageSection> sections) {
+    this.packageSections = List.copyOf(sections);
+  }
+
+  private PackageSection sectionFor(String entryName) {
+    for (PackageSection section : packageSections) {
+      if (entryName.startsWith(section.directory() + "/")) return section;
+    }
+    return null;
+  }
+
   private static void writeEntry(ZipOutputStream zos, String entryName, Path file)
       throws IOException {
     zos.putNextEntry(new ZipEntry(entryName));
@@ -562,6 +593,9 @@ public class ImportExportService {
     // skip the entries after it (style.json sorts after style-manifest.json).
     Map<String, Boolean> styleWritable = new HashMap<>();
 
+    Map<PackageSection, PackageSection.ImportSession> sessions = new LinkedHashMap<>();
+    List<String> sectionsImported = new ArrayList<>();
+    boolean completed = false;
     try (ZipInputStream zis = new ZipInputStream(in)) {
       ZipEntry entry;
       while ((entry = zis.getNextEntry()) != null) {
@@ -571,6 +605,15 @@ public class ImportExportService {
         String name = entry.getName();
         if (name.startsWith("/") || name.contains("..") || name.contains("\\")) {
           throw new IllegalArgumentException("Illegal entry name: " + name);
+        }
+        PackageSection section = sectionFor(name);
+        if (section != null) {
+          sessions
+              .computeIfAbsent(section, sec -> sec.beginImport(auth))
+              .entry(
+                  name.substring(section.directory().length() + 1),
+                  target -> copyEntry(zis, target, baseDir, budget));
+          continue;
         }
 
         int slash = name.indexOf('/');
@@ -649,7 +692,14 @@ public class ImportExportService {
           pmtilesImported++;
         }
       }
+      for (PackageSection.ImportSession session : sessions.values()) {
+        sectionsImported.addAll(session.finish());
+      }
+      completed = true;
     } finally {
+      if (!completed) {
+        sessions.values().forEach(PackageSection.ImportSession::abort);
+      }
       written.forEach((id, delta) -> inventory.recordBulk(id, delta[0], delta[1]));
       // A detection marker may have arrived: detect the flavors again.
       flavorLayersTouched.forEach(flavors::forget);
@@ -661,7 +711,7 @@ public class ImportExportService {
       }
     }
 
-    return new ImportSummary(added, skipped, tilesWritten, pmtilesImported);
+    return new ImportSummary(added, skipped, tilesWritten, pmtilesImported, sectionsImported);
   }
 
   private static final Pattern STYLE_SOURCE_TILE =

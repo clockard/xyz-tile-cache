@@ -28,6 +28,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleSource;
@@ -36,7 +37,9 @@ import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
@@ -56,6 +59,8 @@ public class PreloadService {
   private final StyleFiles styleFiles;
 
   private final ExecutorService xyzExecutor = Executors.newVirtualThreadPerTaskExecutor();
+
+  private ApplicationEventPublisher eventPublisher;
   private final AtomicInteger inflightXyzPreloads = new AtomicInteger();
 
   /**
@@ -87,6 +92,12 @@ public class PreloadService {
     this.pmtilesDownloader = pmtilesDownloader;
     this.meterRegistry = meterRegistry;
     this.configuration = configuration;
+  }
+
+  /** Optional so unit tests can build the service without a context. */
+  @Autowired(required = false)
+  void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+    this.eventPublisher = eventPublisher;
   }
 
   @PostConstruct
@@ -518,6 +529,9 @@ public class PreloadService {
       cancelFlags.remove(preload.getId());
       String failure = firstError.get();
       updateStatus(preload, failure == null ? Preload.Status.DONE : Preload.Status.FAILED, failure);
+      if (eventPublisher != null) {
+        eventPublisher.publishEvent(new PreloadFinishedEvent(preload));
+      }
     }
   }
 

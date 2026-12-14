@@ -80,7 +80,12 @@ class UiFilterTest {
   void filter_uiDisabled_vendoredLibrariesAndView3d_return404() throws Exception {
     for (String path :
         new String[] {
-          "/view3d.js", "/toolbar.js", "/vendor/cesium/Cesium.js", "/ol/ol.js", "/app/vendor/x.js"
+          "/view3d.js",
+          "/toolbar.js",
+          "/geocoder.js",
+          "/vendor/cesium/Cesium.js",
+          "/ol/ol.js",
+          "/app/vendor/x.js"
         }) {
       UiFilter f = filter(false);
       HttpServletRequest req = mock(HttpServletRequest.class);

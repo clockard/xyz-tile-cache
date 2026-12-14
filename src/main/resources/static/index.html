@@ -43,6 +43,11 @@
       </span>
     </div>
     <div class="toolbar-actions">
+      <span class="tb-field geocode-field hidden" data-overflow id="geocode-field">
+        <input type="search" id="geocode-input" placeholder="Search places" autocomplete="off"
+               aria-label="Search places" title="Search places by name or address (Enter); right-click the map for what is there">
+        <ul id="geocode-results" class="hidden" role="listbox" aria-label="Search results"></ul>
+      </span>
       <button data-overflow id="manage-layers-btn" class="admin-only hidden">
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M7 1.5L12.5 4 7 6.5 1.5 4z"/>
@@ -178,6 +183,12 @@
       <div class="form-row">
         <label>Layers</label>
         <div id="preload-layers"></div>
+      </div>
+      <div class="form-row hidden" id="preload-geocode-row">
+        <label class="checkbox-label" title="Index the place names in this area's vector tiles for /nominatim search once the preload finishes">
+          <input type="checkbox" id="preload-geocode" checked> Make place names searchable
+        </label>
+        <select id="preload-geocode-layer" class="hidden" title="Vector layer whose names are indexed"></select>
       </div>
       <div class="form-row hidden" id="preload-warning-row">
         <div id="preload-warning">
@@ -365,6 +376,22 @@
 
       <div id="lm-list-view">
         <div id="lm-layer-list"></div>
+        <div id="lm-geocoder-section" class="hidden">
+          <div class="panel-section-label">Geocoder areas <span class="field-hint">(place search, /nominatim/*)</span></div>
+          <div id="lm-geocoder-list"></div>
+          <div class="gc-add">
+            <select id="gc-source" aria-label="Geocoder source">
+              <option value="VECTOR_TILES">Names in cached vector tiles</option>
+              <option value="PBF_URL">OSM extract from a URL</option>
+              <option value="PBF_UPLOAD">Upload an OSM extract</option>
+            </select>
+            <select id="gc-layer" aria-label="Vector layer"></select>
+            <input type="url" id="gc-url" class="hidden" placeholder="https://download.geofabrik.de/…/area-latest.osm.pbf" aria-label="Extract URL">
+            <input type="file" id="gc-file" class="hidden" accept=".pbf,.osm" aria-label="Extract file">
+            <input type="text" id="gc-name" placeholder="Name" aria-label="Area name">
+            <button id="gc-add-btn" type="button" title="Vector tiles and URL extracts cover the current map view; an uploaded extract covers itself">+ Add Area</button>
+          </div>
+        </div>
         <div class="modal-buttons">
           <button id="lm-add-btn">+ Add Layer</button>
           <button id="lm-done-btn" class="secondary">Close</button>
@@ -594,6 +621,7 @@
   <script src="ol/ol.js"></script>
   <script src="app.js"></script>
   <script src="view3d.js"></script>
+  <script src="geocoder.js"></script>
   <script src="toolbar.js"></script>
 </body>
 </html>

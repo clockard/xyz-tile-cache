@@ -6,8 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.lockard.xyztilecache.export.TileArchiveExporter;
+import org.lockard.xyztilecache.geocoder.GeocoderArea;
+import org.lockard.xyztilecache.geocoder.GeocoderPackage;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
 import org.lockard.xyztilecache.model.ExportRequest;
@@ -17,9 +20,11 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.service.ExportService;
 import org.lockard.xyztilecache.service.ImportExportService;
 import org.lockard.xyztilecache.service.LayerAccessService;
+import org.lockard.xyztilecache.service.PackageSection;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -44,12 +49,15 @@ class ImportExportController {
   private final LayerAccessService layerAccessService;
   private final ImportExportService importExportService;
   private final ExportService exportService;
+  private final ObjectProvider<GeocoderPackage> geocoderPackage;
 
   ImportExportController(
       LayerStore layerStore,
       LayerAccessService layerAccessService,
       ImportExportService importExportService,
-      ExportService exportService) {
+      ExportService exportService,
+      ObjectProvider<GeocoderPackage> geocoderPackage) {
+    this.geocoderPackage = geocoderPackage;
     this.layerStore = layerStore;
     this.layerAccessService = layerAccessService;
     this.importExportService = importExportService;
@@ -89,6 +97,24 @@ class ImportExportController {
       resolved.add(layer);
     }
 
+    // Geocoder areas ride along in zip packages: those inside the bbox, or the ones named.
+    List<PackageSection.Export> extras = new ArrayList<>();
+    GeocoderPackage geocoder = geocoderPackage.getIfAvailable();
+    if (geocoder != null
+        && (format == TileArchiveExporter.Format.ZIP || request.getGeocoderAreas() != null)) {
+      List<GeocoderArea> areas;
+      try {
+        areas = geocoder.forExport(request.getGeocoderAreas(), request.getBoundingBox(), auth);
+      } catch (NoSuchElementException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
+      } catch (IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(e.getMessage());
+      }
+      if (!areas.isEmpty()) {
+        extras.add(geocoder.export(areas));
+      }
+    }
+
     try {
       ExportJobStatus status =
           exportService.submit(
@@ -97,6 +123,7 @@ class ImportExportController {
               request.getMinZoom(),
               request.getMaxZoom(),
               format,
+              extras,
               auth.getName());
       return ResponseEntity.accepted().body(status);
     } catch (IllegalArgumentException e) {

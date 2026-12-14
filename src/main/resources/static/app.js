@@ -712,6 +712,7 @@ function applyAuthUiState() {
   document.querySelectorAll('.auth-only').forEach((el) => {
     el.classList.toggle('hidden', !loggedIn);
   });
+  if (typeof geocoderOnAuthChange === 'function') geocoderOnAuthChange();
 }
 
 async function authFetch(input, init = {}) {
@@ -1831,6 +1832,9 @@ function getSelectedPreloadLayerKeys() {
 
 function updatePreloadEstimates() {
   if (!pendingBbox) return;
+  if (typeof geocoderRefreshPreloadRow === 'function') {
+    geocoderRefreshPreloadRow(getSelectedPreloadLayerKeys());
+  }
   const maxZoom = parseInt(zoomSlider.value, 10);
   let xyzSelected = false;
 
@@ -1929,6 +1933,8 @@ async function submitPreload() {
 
   try {
     const body = { name, boundingBox: bbox, maxZoom, layers: selected, allowedUsers, allowedGroups };
+    const geocode = typeof geocoderPreloadOption === 'function' ? geocoderPreloadOption(selected) : null;
+    if (geocode) body.geocode = geocode;
     const resp = await authFetch(apiPath('/preloads'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2470,6 +2476,7 @@ function showLayerManager() {
   lmDeleteConfirm = null;
   renderLayerManagerList();
   layerManagerOverlay.classList.remove('hidden');
+  if (typeof geocoderOnLayerManagerOpen === 'function') geocoderOnLayerManagerOpen();
   // Paint with what we have, then repaint when fresh figures land rather than blocking the open.
   loadStats();
 }

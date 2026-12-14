@@ -29,6 +29,10 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.geocoder.GeocoderArea.GeoBox;
 import org.lockard.xyztilecache.geocoder.GeocoderArea.Source;
 import org.lockard.xyztilecache.geocoder.GeocoderArea.Status;
+import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.GeocodeOptions;
+import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -158,7 +162,10 @@ public class GeocoderBuildService {
         String name = child.getFileName().toString();
         boolean staleIndex =
             name.startsWith("index-") && current.map(c -> !c.equals(child)).orElse(true);
-        if (name.startsWith("work-") || name.endsWith(".tmp") || staleIndex) {
+        if (name.startsWith("work-")
+            || name.startsWith("import-")
+            || name.endsWith(".tmp")
+            || staleIndex) {
           GeocoderService.deleteTree(child);
         }
       }
@@ -330,6 +337,117 @@ public class GeocoderBuildService {
 
   private static NoSuchElementException notFound(String id) {
     return new NoSuchElementException("Geocoder area '" + id + "' not found.");
+  }
+
+  // ── Preloads ────────────────────────────────────────────────────────────
+
+  /**
+   * The area a preload's {@code geocode} block asks for, validated before the preload starts.
+   *
+   * @throws IllegalArgumentException for an invalid block, or when the geocoder is disabled
+   */
+  public AreaRequest preloadArea(
+      GeocodeOptions options,
+      String preloadName,
+      BoundingBox bbox,
+      int maxZoom,
+      java.util.Collection<String> preloadLayers,
+      List<String> allowedUsers,
+      List<String> allowedGroups) {
+    if (!configuration.getGeocoder().isEnabled()) {
+      throw new IllegalArgumentException(
+          "geocode: the geocoder is disabled (xyz.geocoder.enabled).");
+    }
+    if (bbox == null)
+      throw new IllegalArgumentException("geocode: the preload needs a boundingBox.");
+    Source source;
+    try {
+      source =
+          Source.valueOf(options.getSource() == null ? "VECTOR_TILES" : options.getSource().trim());
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("geocode.source must be VECTOR_TILES or PBF_URL.");
+    }
+    if (source == Source.PBF_UPLOAD) {
+      throw new IllegalArgumentException("geocode.source must be VECTOR_TILES or PBF_URL.");
+    }
+    if (source == Source.VECTOR_TILES
+        && (options.getLayerId() == null || !preloadLayers.contains(options.getLayerId()))) {
+      throw new IllegalArgumentException("geocode.layerId must be one of the preloaded layers.");
+    }
+    Integer zoom = options.getVectorMaxZoom();
+    if (source == Source.VECTOR_TILES && zoom == null) {
+      zoom = Math.min(maxZoom, VectorTileGazetteerBuilder.DEFAULT_ZOOM);
+    }
+    AreaRequest request =
+        new AreaRequest(
+            null,
+            preloadName,
+            new GeoBox(bbox.getWest(), bbox.getSouth(), bbox.getEast(), bbox.getNorth()),
+            source,
+            options.getPbfUrl(),
+            source == Source.VECTOR_TILES ? options.getLayerId() : null,
+            source == Source.VECTOR_TILES ? zoom : null,
+            allowedUsers,
+            allowedGroups,
+            null);
+    validate(toArea("preview", request));
+    return request;
+  }
+
+  /**
+   * Creates the area for a submitted preload. A VECTOR_TILES area waits for the preload to fetch
+   * its tiles ({@link #onPreloadFinished}); a PBF_URL area builds right away.
+   */
+  public GeocoderArea createForPreload(String preloadId, AreaRequest request) throws IOException {
+    String id = uniqueId(request.name());
+    GeocoderArea area = validate(toArea(id, request));
+    if (area.source() == Source.VECTOR_TILES) {
+      area = area.withPreload(preloadId);
+      store.add(area);
+      LOGGER.info("Geocoder area '{}' waits for preload {}.", id, preloadId);
+      return area;
+    }
+    store.add(area);
+    return build(id);
+  }
+
+  private static GeocoderArea toArea(String id, AreaRequest r) {
+    return new GeocoderArea(
+        id,
+        r.name() == null || r.name().isBlank() ? id : r.name().trim(),
+        r.bbox(),
+        r.source(),
+        blankToNull(r.pbfUrl()),
+        blankToNull(r.vectorLayerId()),
+        r.vectorMaxZoom(),
+        r.allowedUsers(),
+        r.allowedGroups(),
+        Status.PENDING,
+        null,
+        0,
+        null,
+        null);
+  }
+
+  /** Builds the areas waiting on a finished preload (or fails them if it failed). */
+  @EventListener
+  public void onPreloadFinished(PreloadFinishedEvent event) {
+    Preload preload = event.preload();
+    for (GeocoderArea a : store.list()) {
+      if (!preload.getId().equals(a.preloadId()) || a.status() != Status.PENDING) continue;
+      try {
+        if (preload.getStatus() == Preload.Status.DONE) {
+          build(a.id());
+        } else {
+          String why = preload.getErrorMessage() == null ? "failed" : preload.getErrorMessage();
+          store.update(
+              a.id(),
+              x -> x.withStatus(Status.FAILED, "Preload did not finish: " + why).withPreload(null));
+        }
+      } catch (IOException | RuntimeException e) {
+        LOGGER.warn("Could not start geocoder area {} after preload: {}", a.id(), e.getMessage());
+      }
+    }
   }
 
   // ── Building ────────────────────────────────────────────────────────────

@@ -151,6 +151,82 @@ class GeocoderApiTests {
   }
 
   @Test
+  void parameterErrors() throws Exception {
+    for (String[] bad :
+        new String[][] {
+          {"q", "x", "addressdetails", "maybe"},
+          {"q", "x", "limit", "ten"},
+          {"q", "x", "viewbox", "1,1,1,2"},
+          {"q", "x", "viewbox", "a,b,c,d"},
+          {"q", "x", "countrycodes", "fd,usa"},
+          {"q", "x", "layer", "poi,shops"},
+          {"q", "x", "featureType", "village"},
+          {"q", "x", "exclude_place_ids", "1,two"},
+          {"q", " "}
+        }) {
+      var request = get("/nominatim/search");
+      for (int i = 0; i < bad.length; i += 2) request = request.param(bad[i], bad[i + 1]);
+      mvc.perform(request)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error.message").exists());
+    }
+    mvc.perform(get("/nominatim/reverse").param("lat", "91").param("lon", "0"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(get("/nominatim/reverse").param("lat", "NaN").param("lon", "0"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(get("/nominatim/reverse").param("lon", "0")).andExpect(status().isBadRequest());
+    mvc.perform(get("/nominatim/lookup")).andExpect(status().isBadRequest());
+    String many =
+        String.join(",", java.util.stream.IntStream.range(0, 51).mapToObj(n -> "N" + n).toList());
+    mvc.perform(get("/nominatim/lookup").param("osm_ids", many)).andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void searchOptions() throws Exception {
+    // featureType limits ranks: the state, the city, settlements.
+    mvc.perform(get("/nominatim/search").param("q", "Northshire").param("featureType", "state"))
+        .andExpect(jsonPath("$[0].name").value("Northshire"));
+    mvc.perform(get("/nominatim/search").param("q", "Freedonia").param("featuretype", "country"))
+        .andExpect(jsonPath("$[0].name").value("Freedonia"))
+        .andExpect(jsonPath("$", hasSize(1)));
+    mvc.perform(get("/nominatim/search").param("q", "Springfield").param("featureType", "city"))
+        .andExpect(jsonPath("$[0].name").value("Springfield"))
+        .andExpect(jsonPath("$", hasSize(1)));
+    mvc.perform(
+            get("/nominatim/search").param("q", "Shelbyville").param("featureType", "settlement"))
+        .andExpect(jsonPath("$[0].type").value("village"));
+    // countrycodes, exclude_place_ids, an unbounded viewbox, dedupe off, limit, the .php alias.
+    mvc.perform(get("/nominatim/search").param("q", "Springfield").param("countrycodes", "xx"))
+        .andExpect(jsonPath("$", hasSize(0)));
+    String first =
+        mvc.perform(get("/nominatim/search").param("q", "Springfield").param("countrycodes", "FD"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    long placeId =
+        tools.jackson.databind.json.JsonMapper.builder()
+            .build()
+            .readTree(first)
+            .get(0)
+            .get("place_id")
+            .asLong();
+    mvc.perform(
+            get("/nominatim/search")
+                .param("q", "Springfield")
+                .param("exclude_place_ids", String.valueOf(placeId)))
+        .andExpect(jsonPath("$[0].place_id").value(org.hamcrest.Matchers.not(placeId)));
+    mvc.perform(
+            get("/nominatim/search.php")
+                .param("q", "Main Street")
+                .param("viewbox", "10.2,50.2,9.8,49.8")
+                .param("dedupe", "0")
+                .param("limit", "1"))
+        .andExpect(jsonPath("$", hasSize(1)));
+    mvc.perform(get("/nominatim/search").param("q", "Mount").param("layer", "natural"))
+        .andExpect(jsonPath("$[0].name").value("Mount Splashmore"));
+  }
+
+  @Test
   void reverse() throws Exception {
     mvc.perform(get("/nominatim/reverse").param("lat", "50.0003").param("lon", "10.001"))
         .andExpect(status().isOk())
