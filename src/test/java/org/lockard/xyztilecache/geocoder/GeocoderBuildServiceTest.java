@@ -415,6 +415,65 @@ class GeocoderBuildServiceTest {
   }
 
   @Test
+  void indexesWorldDownloads() throws Exception {
+    org.lockard.xyztilecache.model.Layer layer =
+        new org.lockard.xyztilecache.model.PmtilesLayer(
+            "protomaps",
+            "Protomaps",
+            "https://example.com/{date}.pmtiles",
+            null,
+            15,
+            0,
+            5,
+            List.of(),
+            List.of("team"));
+    when(vector.isVector(layer)).thenReturn(true);
+    when(vector.build(any(), any(), any())).thenReturn(new BuildResult(0, null));
+    Instant t0 = Instant.now().minusSeconds(3600);
+    builds.onInitDownload(
+        new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(layer, 5, t0));
+    GeocoderArea world = await("protomaps-world");
+    assertThat(world.status()).isEqualTo(Status.READY);
+    assertThat(world.bbox()).isEqualTo(GeocoderBuildService.WORLD);
+    assertThat(world.vectorMaxZoom()).isEqualTo(5);
+    assertThat(world.vectorLayerId()).isEqualTo("protomaps");
+    assertThat(world.allowedGroups()).containsExactly("team");
+    assertThat(world.name()).isEqualTo("Protomaps (world)");
+    Instant built = world.builtAt();
+    // Same download on the next start: left alone.
+    builds.onInitDownload(
+        new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(layer, 5, t0));
+    assertThat(builds.progress("protomaps-world")).isEmpty();
+    assertThat(await("protomaps-world").builtAt()).isEqualTo(built);
+    // A newer download, now to zoom 6: rebuilt at that zoom.
+    builds.onInitDownload(
+        new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(
+            layer, 6, Instant.now().plusSeconds(5)));
+    for (int i = 0;
+        i < 200 && store.find("protomaps-world").orElseThrow().builtAt().equals(built);
+        i++) {
+      Thread.sleep(25);
+    }
+    GeocoderArea rebuilt = await("protomaps-world");
+    assertThat(rebuilt.builtAt()).isAfter(built);
+    assertThat(rebuilt.vectorMaxZoom()).isEqualTo(6);
+    // Raster layers, or indexing turned off: nothing.
+    org.lockard.xyztilecache.model.Layer raster =
+        org.lockard.xyztilecache.TestLayers.xyz("imagery", "https://example.com/{z}/{x}/{y}.png");
+    builds.onInitDownload(
+        new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(raster, 5, t0));
+    assertThat(store.find("imagery-world")).isEmpty();
+    config.getGeocoder().setIndexInitDownloads(false);
+    org.lockard.xyztilecache.model.Layer other =
+        org.lockard.xyztilecache.TestLayers.vectorPmtiles("other", "https://example.com/x.pmtiles");
+    when(vector.isVector(other)).thenReturn(true);
+    builds.onInitDownload(
+        new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(other, 5, t0));
+    assertThat(store.find("other-world")).isEmpty();
+    assertThat(GeocoderBuildService.worldAreaId("x".repeat(64))).hasSize(64);
+  }
+
+  @Test
   void serviceGuards() throws Exception {
     assertThatThrownBy(() -> geocoder.areaDir("../x")).isInstanceOf(IllegalArgumentException.class);
     Files.createDirectories(geocoder.areaDir("z"));

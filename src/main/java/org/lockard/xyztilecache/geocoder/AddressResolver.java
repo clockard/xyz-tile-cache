@@ -16,13 +16,26 @@ public final class AddressResolver {
   /** How far a house or POI may be from the street that gives it a {@code road}. */
   static final double STREET_RADIUS_M = 60;
 
+  /** How far outside a country outline a place may be and still get that country. */
+  static final double COAST_TOLERANCE_M = 25_000;
+
   /** An administrative or place area. */
   public record Area(
       String name, String key, int rank, Geometry.Polygons geometry, String countryCode) {}
 
   /** A place node: a settlement or district drawn as a point. */
   public record PlacePoint(
-      String name, String key, int rank, double lat, double lon, double radius) {}
+      String name,
+      String key,
+      int rank,
+      double lat,
+      double lon,
+      double radius,
+      String countryCode) {
+    public PlacePoint(String name, String key, int rank, double lat, double lon, double radius) {
+      this(name, key, rank, lat, lon, radius, null);
+    }
+  }
 
   /** A named street. */
   public record Street(String name, Geometry geometry) {}
@@ -46,6 +59,16 @@ public final class AddressResolver {
 
   public void addStreet(Street street) {
     streets.add(street.geometry().bbox(), street);
+  }
+
+  /** ISO code of the country area containing the point, or null. */
+  public String countryAt(double lat, double lon) {
+    for (Area a : areas.query(lon, lat)) {
+      if ("country".equals(a.key()) && a.countryCode() != null && a.geometry().contains(lat, lon)) {
+        return a.countryCode();
+      }
+    }
+    return null;
   }
 
   public int areaCount() {
@@ -80,6 +103,24 @@ public final class AddressResolver {
       parts.putIfAbsent(a.key(), a.name());
       if (countryCode == null && a.countryCode() != null) countryCode = a.countryCode();
     }
+    // A coastal place just outside a simplified country outline: the nearest country close by.
+    if (!parts.containsKey("country") && rank > 4) {
+      double r = degrees(COAST_TOLERANCE_M, lat);
+      Area nearest = null;
+      double best = COAST_TOLERANCE_M;
+      for (Area a : areas.query(lon - r, lat - r, lon + r, lat + r)) {
+        if (!"country".equals(a.key())) continue;
+        double d = a.geometry().distanceMeters(lat, lon);
+        if (d <= best) {
+          best = d;
+          nearest = a;
+        }
+      }
+      if (nearest != null) {
+        parts.put("country", nearest.name());
+        if (countryCode == null) countryCode = nearest.countryCode();
+      }
+    }
 
     // Place nodes for the settlement and district levels the polygons did not give.
     boolean selfSettlement = OsmTags.SETTLEMENT_KEYS.contains(selfKey);
@@ -93,11 +134,17 @@ public final class AddressResolver {
           .ifPresent(p -> parts.put(p.key(), p.name()));
     }
 
-    // Region and country label points (vector-tile harvests have no boundary polygons).
-    for (String level : List.of("state", "country")) {
-      if (!parts.containsKey(level) && !level.equals(selfKey)) {
-        nearestPlace(lat, lon, rank, List.of(level)).ifPresent(p -> parts.put(p.key(), p.name()));
-      }
+    // Region label points (vector-tile harvests have no region polygons), only from the same
+    // country: the nearest label across a border would name the wrong region.
+    if (!parts.containsKey("state") && !"state".equals(selfKey)) {
+      String country = countryCode;
+      nearestPlace(
+              lat,
+              lon,
+              rank,
+              List.of("state"),
+              p -> country != null && country.equals(p.countryCode()))
+          .ifPresent(p -> parts.put(p.key(), p.name()));
     }
 
     if (rank >= 30 && !parts.containsKey("road")) {
@@ -123,10 +170,19 @@ public final class AddressResolver {
 
   private java.util.Optional<PlacePoint> nearestPlace(
       double lat, double lon, int rank, List<String> keys) {
+    return nearestPlace(lat, lon, rank, keys, p -> true);
+  }
+
+  private java.util.Optional<PlacePoint> nearestPlace(
+      double lat,
+      double lon,
+      int rank,
+      List<String> keys,
+      java.util.function.Predicate<PlacePoint> accept) {
     PlacePoint best = null;
     double bestScore = Double.MAX_VALUE;
     for (PlacePoint p : places.query(lon, lat)) {
-      if (p.rank() >= rank || !keys.contains(p.key())) continue;
+      if (p.rank() >= rank || !keys.contains(p.key()) || !accept.test(p)) continue;
       double d = Geometry.haversine(lat, lon, p.lat(), p.lon());
       if (d > p.radius()) continue;
       // Relative distance, so a city 5 km away beats a hamlet 1.4 km away at its edge.

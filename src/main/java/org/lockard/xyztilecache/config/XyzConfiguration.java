@@ -745,6 +745,20 @@ public class XyzConfiguration {
     /** GDAL OSM driver configuration; blank = the bundled {@code geocoder/osmconf.ini}. */
     private String osmconf = "";
 
+    /**
+     * Make a vector layer's world-wide startup download ({@code initZoom}) searchable: an area
+     * {@code {layerId}-world} is created and rebuilt whenever the download is newer.
+     */
+    private boolean indexInitDownloads = true;
+
+    public boolean isIndexInitDownloads() {
+      return indexInitDownloads;
+    }
+
+    public void setIndexInitDownloads(boolean indexInitDownloads) {
+      this.indexInitDownloads = indexInitDownloads;
+    }
+
     /** Most tiles one vector-tile harvest reads (at the harvest zoom). */
     private long maxVectorTiles = 250_000;
 

@@ -31,6 +31,8 @@ import org.lockard.xyztilecache.geocoder.GeocoderArea.Source;
 import org.lockard.xyztilecache.geocoder.GeocoderArea.Status;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.GeocodeOptions;
+import org.lockard.xyztilecache.model.InitDownloadFinishedEvent;
+import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.slf4j.Logger;
@@ -447,6 +449,87 @@ public class GeocoderBuildService {
       } catch (IOException | RuntimeException e) {
         LOGGER.warn("Could not start geocoder area {} after preload: {}", a.id(), e.getMessage());
       }
+    }
+  }
+
+  // ── World-wide startup downloads ────────────────────────────────────────
+
+  /** The whole Web Mercator world. */
+  static final GeoBox WORLD = new GeoBox(-180, -85.0511, 180, 85.0511);
+
+  /** The area made from {@code layerId}'s world-wide startup download. */
+  static String worldAreaId(String layerId) {
+    String id = layerId.length() > 58 ? layerId.substring(0, 58) : layerId;
+    return id + "-world";
+  }
+
+  /**
+   * Makes a vector layer's world-wide startup download searchable: creates {@code {layer}-world}
+   * (the layer's ACL, harvested at the download's zoom), or rebuilds it when the download is newer
+   * than its index. Off with {@code xyz.geocoder.indexInitDownloads=false}.
+   */
+  @EventListener
+  public void onInitDownload(InitDownloadFinishedEvent event) {
+    XyzConfiguration.Geocoder settings = configuration.getGeocoder();
+    if (!settings.isEnabled() || !settings.isIndexInitDownloads()) return;
+    VectorTileGazetteerBuilder vector = vectorBuilder.getIfAvailable();
+    Layer layer = event.layer();
+    if (vector == null || !vector.isVector(layer)) return;
+    String id = worldAreaId(layer.effectiveId());
+    try {
+      GeocoderArea existing = store.find(id).orElse(null);
+      if (existing != null) {
+        boolean current =
+            existing.builtAt() != null
+                && !existing.builtAt().isBefore(event.dataTime())
+                && Integer.valueOf(event.zoom()).equals(existing.vectorMaxZoom());
+        if (current || jobs.containsKey(id)) return;
+        store.update(
+            id,
+            a ->
+                new GeocoderArea(
+                    a.id(),
+                    a.name(),
+                    a.bbox(),
+                    a.source(),
+                    a.pbfUrl(),
+                    a.vectorLayerId(),
+                    event.zoom(),
+                    a.allowedUsers(),
+                    a.allowedGroups(),
+                    a.status(),
+                    a.error(),
+                    a.featureCount(),
+                    a.builtAt(),
+                    a.preloadId()));
+        LOGGER.info("Rebuilding geocoder area '{}' from the newer world download.", id);
+      } else {
+        String name = (layer.name() == null ? layer.effectiveId() : layer.name()) + " (world)";
+        GeocoderArea area =
+            validate(
+                new GeocoderArea(
+                    id,
+                    name,
+                    WORLD,
+                    Source.VECTOR_TILES,
+                    null,
+                    layer.effectiveId(),
+                    event.zoom(),
+                    layer.allowedUsers(),
+                    layer.allowedGroups(),
+                    Status.PENDING,
+                    null,
+                    0,
+                    null,
+                    null));
+        store.add(area);
+        LOGGER.info(
+            "Indexing the world download of '{}' as geocoder area '{}'.", layer.effectiveId(), id);
+      }
+      build(id);
+    } catch (IOException | RuntimeException e) {
+      LOGGER.warn(
+          "Could not index the world download of '{}': {}", layer.effectiveId(), e.getMessage());
     }
   }
 

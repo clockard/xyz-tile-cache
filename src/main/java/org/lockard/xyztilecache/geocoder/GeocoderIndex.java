@@ -236,8 +236,8 @@ public final class GeocoderIndex implements Closeable {
     doc.add(new StringField(LAYER, p.layer(), Field.Store.NO));
     if (p.countryCode() != null) doc.add(new StringField(COUNTRY, p.countryCode(), Field.Store.NO));
     doc.add(new IntPoint(RANK, p.placeRank()));
-    doc.add(new LatLonPoint(LOCATION, p.lat(), p.lon()));
-    doc.add(new LatLonDocValuesField(LOCATION, p.lat(), p.lon()));
+    doc.add(new LatLonPoint(LOCATION, lat(p.lat()), lon(p.lon())));
+    doc.add(new LatLonDocValuesField(LOCATION, lat(p.lat()), lon(p.lon())));
     for (Field f : shapeFields(p)) doc.add(f);
     doc.add(new FeatureField(FEATURES, IMPORTANCE, (float) Math.max(p.importance(), 1e-5)));
     doc.add(new StoredField(DATA, new BytesRef(JSON.writeValueAsBytes(Stored.of(p)))));
@@ -262,8 +262,8 @@ public final class GeocoderIndex implements Closeable {
             double[] lats = new double[line.length];
             double[] lons = new double[line.length];
             for (int i = 0; i < line.length; i++) {
-              lons[i] = line[i][0];
-              lats[i] = line[i][1];
+              lons[i] = lon(line[i][0]);
+              lats[i] = lat(line[i][1]);
             }
             out.addAll(List.of(LatLonShape.createIndexableFields(SHAPE, new Line(lats, lons))));
           }
@@ -275,9 +275,18 @@ public final class GeocoderIndex implements Closeable {
       out.clear();
     }
     if (out.isEmpty()) {
-      out.addAll(List.of(LatLonShape.createIndexableFields(SHAPE, p.lat(), p.lon())));
+      out.addAll(List.of(LatLonShape.createIndexableFields(SHAPE, lat(p.lat()), lon(p.lon()))));
     }
     return out;
+  }
+
+  /** Lucene refuses coordinates off the globe; data at the antimeridian can stray past it. */
+  private static double lon(double v) {
+    return Math.clamp(v, -180.0, 180.0);
+  }
+
+  private static double lat(double v) {
+    return Math.clamp(v, -90.0, 90.0);
   }
 
   private static Polygon lucenePolygon(List<double[][]> rings) {
@@ -291,8 +300,8 @@ public final class GeocoderIndex implements Closeable {
     double[] lats = new double[ring.length];
     double[] lons = new double[ring.length];
     for (int i = 0; i < ring.length; i++) {
-      lons[i] = ring[i][0];
-      lats[i] = Math.clamp(ring[i][1], -90, 90);
+      lons[i] = lon(ring[i][0]);
+      lats[i] = lat(ring[i][1]);
     }
     return new Polygon(lats, lons);
   }

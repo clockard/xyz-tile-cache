@@ -231,6 +231,7 @@ final class VectorSchema {
           return null;
         }
         copy(props, tags, "population");
+        copy(props, tags, "wikidata");
       }
       case "pois" -> poi(tags, kind != null ? kind : detail);
       case "roads" -> {

@@ -941,7 +941,7 @@ The data comes from **geocoder areas**, each a gazetteer (a Lucene index under `
 
 - **`PBF_URL`** — an OSM extract (e.g. from [Geofabrik](https://download.geofabrik.de/)) downloaded by the server, read with GDAL's `ogr2ogr` (in the image), clipped to the area's `bbox`. Full quality: every named place, street, POI and house number, with address hierarchies from the administrative boundaries. Rebuilding downloads it again; offline, or when the download fails, the extract already on disk is used.
 - **`PBF_UPLOAD`** — the same from an uploaded `.osm.pbf` (or `.osm`) file; without a `bbox` the area covers the whole extract.
-- **`VECTOR_TILES`** — names harvested from a vector layer's cached tiles (Protomaps or OpenMapTiles schema; other schemas keep any named feature): nothing to download, so it suits areas that were preloaded for offline use. Places, POIs, roads, water and peaks become searchable; addresses are built from the nearest place labels and streets (no house numbers unless the tiles carry them, no OSM ids). Tiles come through the layer's normal cache, so offline only cached ones are read; `vectorMaxZoom` (default: the layer's max zoom, at most 14) is the zoom read, capped by `xyz.geocoder.maxVectorTiles`.
+- **`VECTOR_TILES`** — names harvested from a vector layer's cached tiles (Protomaps or OpenMapTiles schema; other schemas keep any named feature): nothing to download, so it suits areas that were preloaded for offline use. Places, POIs, roads, water and peaks become searchable; addresses are built from the nearest place labels, streets and country outlines (no house numbers unless the tiles carry them, no OSM ids). Tiles come through the layer's normal cache, so offline only cached ones are read; `vectorMaxZoom` (default: the layer's max zoom, at most 14) is the zoom read, capped by `xyz.geocoder.maxVectorTiles`.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
@@ -962,6 +962,8 @@ The data comes from **geocoder areas**, each a gazetteer (a Lucene index under `
 
 `status` goes `PENDING` → `BUILDING` → `READY` / `FAILED`. Builds run one at a time in the background; a rebuild that fails keeps serving the previous index (and says so in `error`). An area keeps answering from its previous index while it is rebuilt.
 
+- **World-wide startup download** — a vector layer with `initZoom` (e.g. `XYZ_PROTOMAPS_INIT_ZOOM=5`) is also indexed, as area `{layerId}-world` with the layer's ACL: countries, regions, cities and oceans, as many as the tiles carry at that zoom (zoom 5 has about 3,000 places: large cities, not towns). It is rebuilt when the download is newer, and recreated if deleted; `xyz.geocoder.indexInitDownloads: false` turns this off.
+- **Countries in vector-tile areas** come from bundled country outlines ([Natural Earth](https://www.naturalearthdata.com/) 1:10m, public domain, simplified to about 1 km; places up to 25 km off a coast take the nearby country), named as the tiles' country label where its Wikidata id matches. A region label only names places in its own country.
 - **With a preload** — add `"geocode": {"layerId": "protomaps"}` to a `POST /preloads` body (`layerId` must be one of its vector layers; optional `vectorMaxZoom`) and a `VECTOR_TILES` area with the preload's name, bbox and ACL is built once the preload is `DONE`. `"geocode": {"source": "PBF_URL", "pbfUrl": "…"}` builds from an extract instead, right away. The UI's preload dialog has a "Make place names searchable" box for this.
 - **In packages** — zip exports carry the built areas the exporter can read that lie inside the export's bounding box (all of them without one), as `_geocoder/{id}/area.json` plus the index; `"geocoderAreas": ["id", …]` in the export request picks them instead (`[]` for none). Importing installs an area unless the local one was built later, so a field instance gets search without GDAL or the source data.
 
@@ -988,6 +990,7 @@ xyz:
     ogr2ogrCommand: ogr2ogr
     osmconf: ""                   # GDAL OSM driver config; blank = the bundled one
     maxVectorTiles: 250000
+    indexInitDownloads: true      # index a vector layer's world initZoom download as {layerId}-world
     licence: "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright"
     upstream:
       url: ""                     # blank = no fallback

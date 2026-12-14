@@ -5,13 +5,16 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.InitDownloadFinishedEvent;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Preload;
@@ -26,6 +29,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -44,6 +48,19 @@ public class XyzTileCacheApplication {
   private final LoadingCache<Tile, byte[]> tileCache;
   private final PreloadService preloadService;
   private final PmtilesDownloader pmtilesDownloader;
+  private ApplicationEventPublisher eventPublisher;
+
+  /** Optional so tests can build the application without a context. */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+    this.eventPublisher = eventPublisher;
+  }
+
+  private void initDownloadFinished(Layer layer, int zoom, Instant dataTime) {
+    if (eventPublisher != null) {
+      eventPublisher.publishEvent(new InitDownloadFinishedEvent(layer, zoom, dataTime));
+    }
+  }
 
   public XyzTileCacheApplication(
       final XyzConfiguration configuration,
@@ -138,7 +155,11 @@ public class XyzTileCacheApplication {
         BoundingBox world = worldBbox(layer.initZoom());
         Thread.ofVirtual()
             .name("init-xyz-" + layerId)
-            .start(() -> preloadService.preloadXyzTiles(Collections.singleton(layerId), world));
+            .start(
+                () -> {
+                  preloadService.preloadXyzTiles(Collections.singleton(layerId), world);
+                  initDownloadFinished(layer, layer.initZoom(), Instant.now());
+                });
       }
     }
   }
@@ -170,6 +191,11 @@ public class XyzTileCacheApplication {
           "Init file already exists for PMTiles layer '{}' at zoom {}; skipping download",
           layerId,
           zoom);
+      try {
+        initDownloadFinished(layer, zoom, Files.getLastModifiedTime(outputPath).toInstant());
+      } catch (IOException e) {
+        LOGGER.warn("Cannot read {}: {}", outputPath, e.getMessage());
+      }
       return;
     }
     Preload preload = new Preload();
@@ -178,7 +204,12 @@ public class XyzTileCacheApplication {
     preload.setBoundingBox(worldBbox(zoom));
     preload.setMaxZoom(zoom);
     try {
-      pmtilesDownloader.startDownload(preload, layer);
+      pmtilesDownloader
+          .startDownload(preload, layer)
+          .whenComplete(
+              (ok, error) -> {
+                if (error == null) initDownloadFinished(layer, zoom, Instant.now());
+              });
       LOGGER.info("Started init download for PMTiles layer '{}' up to zoom {}", layerId, zoom);
     } catch (Exception e) {
       LOGGER.error("Failed to start init download for PMTiles layer '{}'", layerId, e);
