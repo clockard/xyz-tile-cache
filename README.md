@@ -738,13 +738,24 @@ Export requires an authenticated principal; import requires the admin role. Per-
     "maxZoom": 14
   },
   "minZoom": 8,
-  "maxZoom": 14
+  "maxZoom": 14,
+  "format": "zip"
 }
 ```
 
-`boundingBox`, `minZoom`, and `maxZoom` are all optional. `layers` must be specified. When `boundingBox` is omitted every cached tile under each layer directory is included. `minZoom`/`maxZoom` further restrict the zoom range (clamped by each layer's `maxZoom`). Tiles not present on disk are silently skipped.
+`boundingBox`, `minZoom`, `maxZoom` and `format` are all optional. `layers` must be specified. When `boundingBox` is omitted every cached tile under each layer directory is included. `minZoom`/`maxZoom` further restrict the zoom range (clamped by each layer's `maxZoom`). Tiles not present on disk are silently skipped.
 
 `PMTILES` layers are included like any other layer. Without a `boundingBox`, all `.pmtiles` bundles and individually cached `.pbf` tiles in `{baseTileDirectory}/{id}/` are included. With a `boundingBox`, `pmtiles extract` is run on each bundle to produce a cropped copy (skipped with a warning if the CLI is unavailable or fails), and individual `.pbf` tiles are filtered to the bbox.
+
+`format` picks the package:
+
+| `format` | Download | Use |
+|----------|----------|-----|
+| `zip` (default) | `tile-export-<ts>.zip` in this cache's own layout (below) | Importing into another xyz-tile-cache (`POST /import`). |
+| `mbtiles` | One layer: `<layer>-<ts>.mbtiles`. Several: a zip of `<layer>.mbtiles` files. | QGIS, QField, ATAK, OsmAnd, mobile SDKs. MBTiles 1.3: TMS rows, `metadata` with `name`, `format`, `bounds`, `center`, `minzoom`, `maxzoom`, `attribution`, and `json` (`vector_layers`) for vector tiles. |
+| `pmtiles` | One layer: `<layer>-<ts>.pmtiles`. Several: a zip of `<layer>.pmtiles` files. | MapLibre / OpenLayers / Leaflet via the `pmtiles` library, static hosting. PMTiles v3, clustered, identical tiles (ocean, empty land) stored once. |
+
+For `mbtiles` and `pmtiles`, each layer's cached `{z}/{x}/{y}` tiles in the bbox and zoom range go into one file; a `PMTILES` layer's archives are read tile by tile and merged with its cached tiles. Vector tiles are stored gzipped (as both formats expect), whether or not the source gzipped them. An elevation layer's `encoding` is written to the metadata, so uploading the `.pmtiles` again (`POST /layers/pmtiles`, or Manage Layers → PMTiles upload) creates an elevation layer. `STYLE` layers are drawn on demand from several sources and can only be exported as `zip` (`400` otherwise). Both formats are imported with the PMTiles upload (MBTiles is converted on upload).
 
 `POST /export` returns 202 Accepted immediately with a job-status object:
 
@@ -752,7 +763,7 @@ Export requires an authenticated principal; import requires the admin role. Per-
 { "id": "a1b2c3d4-...", "status": "PENDING", "filename": "tile-export-20260101-120000.zip", "error": null }
 ```
 
-`status` cycles through `PENDING → RUNNING → DONE` (or `FAILED`). Poll `GET /exports/{id}` until `status` is `DONE`, then fetch the file from `GET /exports/{id}/download`. The download response is `Content-Type: application/zip`; the job entry is deleted after a successful download.
+`status` cycles through `PENDING → RUNNING → DONE` (or `FAILED`). Poll `GET /exports/{id}` until `status` is `DONE`, then fetch the file from `GET /exports/{id}/download`. The download response is `Content-Type: application/zip` (`application/vnd.sqlite3` for a single `.mbtiles`, `application/vnd.pmtiles` for a single `.pmtiles`); the job entry is deleted after a successful download.
 
 #### Export zip layout
 

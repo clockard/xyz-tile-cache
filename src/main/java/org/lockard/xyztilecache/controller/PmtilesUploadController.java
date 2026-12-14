@@ -6,8 +6,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.service.PmtilesManager;
 import org.lockard.xyztilecache.service.PmtilesUploadService;
@@ -22,6 +24,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Creates PMTiles layers from uploaded archives, and adds archives to existing ones.
@@ -108,7 +112,9 @@ class PmtilesUploadController {
             0,
             0,
             parseCommaSeparated(allowedUsersRaw),
-            parseCommaSeparated(allowedGroupsRaw));
+            parseCommaSeparated(allowedGroupsRaw),
+            // An elevation archive exported by this cache (or Mapterhorn) names its encoding.
+            encodingOf(installed));
 
     try {
       layerStore.addLayer(layer);
@@ -123,6 +129,23 @@ class PmtilesUploadController {
     pmtilesManager.initLayer(layer);
 
     return ResponseEntity.status(HttpStatus.CREATED).body(summary(id, installed));
+  }
+
+  /** The DEM {@code encoding} in the first archive's metadata that has a valid one; else null. */
+  static String encodingOf(List<PmtilesUploadService.StagedArchive> archives) {
+    for (PmtilesUploadService.StagedArchive archive : archives) {
+      try (PmtilesReader reader = new PmtilesReader(archive.path())) {
+        byte[] json = reader.metadata();
+        if (json.length == 0) continue;
+        JsonNode encoding = JsonMapper.builder().build().readTree(json).get("encoding");
+        if (encoding != null && DemEncoding.parse(encoding.asString()).isPresent()) {
+          return encoding.asString();
+        }
+      } catch (IOException | RuntimeException e) {
+        LOGGER.debug("Could not read metadata of {}: {}", archive.path(), e.getMessage());
+      }
+    }
+    return null;
   }
 
   /** Adds archives to an existing PMTiles layer. */

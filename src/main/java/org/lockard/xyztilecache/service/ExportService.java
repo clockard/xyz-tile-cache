@@ -19,7 +19,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.export.TileArchiveExporter;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
@@ -42,6 +45,7 @@ public class ExportService {
   private final ImportExportService importExportService;
   private final XyzConfiguration configuration;
   private final Clock clock;
+  private TileArchiveExporter archiveExporter;
 
   private final ConcurrentHashMap<String, ExportJob> jobs = new ConcurrentHashMap<>();
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -58,6 +62,11 @@ public class ExportService {
     this.clock = clock;
   }
 
+  @Autowired(required = false)
+  void setArchiveExporter(TileArchiveExporter archiveExporter) {
+    this.archiveExporter = archiveExporter;
+  }
+
   /**
    * Enqueues an export job and returns its initial status. The job runs asynchronously; callers
    * poll {@link #getJob(String)} until the status transitions to DONE or FAILED.
@@ -65,10 +74,32 @@ public class ExportService {
   public ExportJobStatus submit(
       List<Layer> layers, BoundingBox bbox, Integer minZoom, Integer maxZoom, String ownerName)
       throws IOException {
+    return submit(layers, bbox, minZoom, maxZoom, TileArchiveExporter.Format.ZIP, ownerName);
+  }
+
+  /**
+   * As {@link #submit(List, BoundingBox, Integer, Integer, String)} in a package format: a zip in
+   * this cache's own layout, or one MBTiles / PMTiles file per layer (a single layer downloads as
+   * that file, several as a zip of them).
+   */
+  public ExportJobStatus submit(
+      List<Layer> layers,
+      BoundingBox bbox,
+      Integer minZoom,
+      Integer maxZoom,
+      TileArchiveExporter.Format format,
+      String ownerName)
+      throws IOException {
+    for (Layer layer : layers) {
+      TileArchiveExporter.requireExportable(layer, format);
+    }
     String jobId = UUID.randomUUID().toString();
     Instant createdAt = clock.instant();
-    String filename = "tile-export-" + FILENAME_TS.format(createdAt) + ".zip";
-    Path tempFile = Files.createTempFile("tile-export-", ".zip");
+    boolean bareFile = format != TileArchiveExporter.Format.ZIP && layers.size() == 1;
+    String extension = bareFile ? format.extension() : "zip";
+    String stem = bareFile ? layers.getFirst().effectiveId() : "tile-export";
+    String filename = stem + "-" + FILENAME_TS.format(createdAt) + "." + extension;
+    Path tempFile = Files.createTempFile("tile-export-", "." + extension);
     ExportJob job = new ExportJob(jobId, filename, tempFile, ownerName, createdAt);
     jobs.put(jobId, job);
 
@@ -76,8 +107,17 @@ public class ExportService {
     executor.submit(
         () -> {
           job.setStatus(ExportStatus.RUNNING);
-          try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(tempFile))) {
-            importExportService.streamExport(resolvedLayers, bbox, minZoom, maxZoom, out);
+          try {
+            if (format == TileArchiveExporter.Format.ZIP) {
+              try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(tempFile))) {
+                importExportService.streamExport(resolvedLayers, bbox, minZoom, maxZoom, out);
+              }
+            } else if (bareFile) {
+              archiveExporter.write(
+                  resolvedLayers.getFirst(), bbox, minZoom, maxZoom, format, tempFile);
+            } else {
+              writeArchiveZip(resolvedLayers, bbox, minZoom, maxZoom, format, tempFile);
+            }
             job.setStatus(ExportStatus.DONE);
           } catch (Exception e) {
             LOGGER.error("Export job {} failed", jobId, e);
@@ -92,6 +132,31 @@ public class ExportService {
         });
 
     return statusFor(job);
+  }
+
+  /** One archive per layer, each written to a temp file and stored in the zip. */
+  private void writeArchiveZip(
+      List<Layer> layers,
+      BoundingBox bbox,
+      Integer minZoom,
+      Integer maxZoom,
+      TileArchiveExporter.Format format,
+      Path zip)
+      throws IOException {
+    try (ZipOutputStream zos =
+        new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(zip)))) {
+      for (Layer layer : layers) {
+        Path part = Files.createTempFile("tile-export-part-", "." + format.extension());
+        try {
+          archiveExporter.write(layer, bbox, minZoom, maxZoom, format, part);
+          zos.putNextEntry(new ZipEntry(layer.effectiveId() + "." + format.extension()));
+          Files.copy(part, zos);
+          zos.closeEntry();
+        } finally {
+          Files.deleteIfExists(part);
+        }
+      }
+    }
   }
 
   public List<ExportJobStatus> listForOwner(String ownerName) {

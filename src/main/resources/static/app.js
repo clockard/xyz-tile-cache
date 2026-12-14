@@ -49,6 +49,7 @@ let zoomIndicator, attributionEl, cacheStatsEl;
 let geoTiffOverlay, geoTiffNameInput, geoTiffFileInput, geoTiffStatus;
 let geoTiffAllowedUsers, geoTiffAllowedGroups;
 let exportOverlay, exportLayersContainer, exportBboxDisplay, exportMaxZoom, exportStatus;
+let exportFormat;
 let exportDrawBtn, exportClearBboxBtn;
 let exportsSection, exportsList;
 let importOverlay, importFileInput, importStatus;
@@ -125,6 +126,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   exportLayersContainer = document.getElementById('export-layers');
   exportBboxDisplay = document.getElementById('export-bbox-display');
   exportMaxZoom = document.getElementById('export-max-zoom');
+  exportFormat = document.getElementById('export-format');
   exportStatus = document.getElementById('export-status');
   exportDrawBtn = document.getElementById('export-draw-btn');
   exportClearBboxBtn = document.getElementById('export-clear-bbox-btn');
@@ -2052,6 +2054,17 @@ function renderExportJobs(jobs) {
 // network log followed by ERR_FAILED. The bytes themselves arrive fine, so piping the body to a
 // file handle instead keeps the page's memory flat whatever the size. Browsers without the File
 // System Access API still take the Blob path, which holds up at the sizes it can manage.
+/** The save-picker file type for an export's file name. */
+function saveTypeFor(name) {
+  if (name.endsWith('.mbtiles')) {
+    return { description: 'MBTiles', accept: { 'application/vnd.sqlite3': ['.mbtiles'] } };
+  }
+  if (name.endsWith('.pmtiles')) {
+    return { description: 'PMTiles', accept: { 'application/vnd.pmtiles': ['.pmtiles'] } };
+  }
+  return { description: 'Zip archive', accept: { 'application/zip': ['.zip'] } };
+}
+
 async function downloadExportJob(jobId, filename) {
   const name = filename || ('tile-export-' + Date.now() + '.zip');
   let handle = null;
@@ -2061,7 +2074,7 @@ async function downloadExportJob(jobId, filename) {
       // request would have outlived it by the time it returned.
       handle = await window.showSaveFilePicker({
         suggestedName: name,
-        types: [{ description: 'Zip archive', accept: { 'application/zip': ['.zip'] } }]
+        types: [saveTypeFor(name)]
       });
     } catch (e) {
       if (e.name === 'AbortError') return;
@@ -3067,7 +3080,7 @@ async function submitExport() {
     exportStatus.textContent = 'Select at least one layer.';
     return;
   }
-  const body = { layers };
+  const body = { layers, format: exportFormat.value };
   if (pendingExportBbox) {
     body.boundingBox = { ...pendingExportBbox, maxZoom: 22 };
   }

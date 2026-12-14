@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.lockard.xyztilecache.export.TileArchiveExporter;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
 import org.lockard.xyztilecache.model.ExportRequest;
@@ -63,6 +64,12 @@ class ImportExportController {
     if (!hasLayers) {
       return ResponseEntity.badRequest().body("layers must be specified");
     }
+    TileArchiveExporter.Format format;
+    try {
+      format = TileArchiveExporter.Format.parse(request.getFormat());
+    } catch (IllegalArgumentException e) {
+      return ResponseEntity.badRequest().body(e.getMessage());
+    }
 
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     List<Layer> resolved = new ArrayList<>();
@@ -82,14 +89,19 @@ class ImportExportController {
       resolved.add(layer);
     }
 
-    ExportJobStatus status =
-        exportService.submit(
-            resolved,
-            request.getBoundingBox(),
-            request.getMinZoom(),
-            request.getMaxZoom(),
-            auth.getName());
-    return ResponseEntity.accepted().body(status);
+    try {
+      ExportJobStatus status =
+          exportService.submit(
+              resolved,
+              request.getBoundingBox(),
+              request.getMinZoom(),
+              request.getMaxZoom(),
+              format,
+              auth.getName());
+      return ResponseEntity.accepted().body(status);
+    } catch (IllegalArgumentException e) {
+      return ResponseEntity.badRequest().body(e.getMessage());
+    }
   }
 
   @GetMapping("/exports")
@@ -155,7 +167,7 @@ class ImportExportController {
     }
 
     response.setStatus(HttpServletResponse.SC_OK);
-    response.setContentType("application/zip");
+    response.setContentType(contentTypeOf(job.getFilename()));
     response.setHeader(
         HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + job.getFilename() + "\"");
     // Declare the length so the response is fixed-length rather than chunked; chunked attachment
@@ -198,6 +210,12 @@ class ImportExportController {
       LOGGER.error("Failed to import zip.", e);
       return ResponseEntity.internalServerError().body("Failed to import: " + e.getMessage());
     }
+  }
+
+  static String contentTypeOf(String filename) {
+    if (filename.endsWith(".mbtiles")) return "application/vnd.sqlite3";
+    if (filename.endsWith(".pmtiles")) return "application/vnd.pmtiles";
+    return "application/zip";
   }
 
   private static boolean isRealUser(Authentication auth) {

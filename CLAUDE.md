@@ -54,7 +54,7 @@ GET /tilesZYX/{layer}/{z}/{y}/{x}.{ext}
 - `PreloadController` / `PreloadService` / `PreloadStore` — bounding-box preload jobs.
 - `VectorPmtilesManager` — manages PMTiles vector layers; backed by `PmtilesReader` (local) / `RemotePmtilesReader`.
 - `PmtilesDownloader` — downloads remote PMTiles files.
-- `ImportExportController` / `ImportExportService` / `ExportService` — tile package import/export (`/import`, `/export`, `/exports`).
+- `ImportExportController` / `ImportExportService` / `ExportService` — tile package import/export (`/import`, `/export`, `/exports`). `ExportRequest.format`: `zip` (own layout) or `mbtiles`/`pmtiles` via `export/TileArchiveExporter` (one file per layer; several layers → zip of files; STYLE → 400), using `pmtiles/PmtilesWriter` (clustered v3, dedup, leaf dirs past 16 KiB) and `export/MbtilesWriter` (sqlite-jdbc, TMS rows). `PmtilesReader.forEachTile` iterates archives (inverse Hilbert `zxy`). PMTiles upload reads a DEM `encoding` from archive metadata.
 - `GeoTiffController` / `GeoTiffTiler` — GeoTIFF upload + tiling. `elevation=auto` (default) asks `GeoTiffTiler.detect` → `DemDetector` (gdalinfo -json -approx_stats: one band; float, or Int16, with values in −12000..9000 and not a −1..1 index; or a vertical CRS / length unit / DEM word in band description or file name) — reported in the `X-GeoTIFF-Detected` response header; `true`/`false` force it. Elevation (+ `encoding`) takes the DEM path: `gdalwarp` to a tile-aligned Float32 ENVI raster per zoom, cut into terrain-RGB PNGs by `DemRasterCutter`; the result is a LOCAL layer with `encoding`.
 - `ConfigController` — `/config/offline` (offline mode discovery).
 - `StatsController`, `AuthConfigController` — `/stats`, `/auth/config` (UI auth discovery).
