@@ -641,6 +641,11 @@ public class XyzConfiguration {
     private Mode mode = Mode.JWT;
     private String adminToken = "";
     private String clientId = "xyz-tile-cache";
+    private final ApiTokens apiTokens = new ApiTokens();
+
+    public ApiTokens getApiTokens() {
+      return apiTokens;
+    }
 
     public Mode getMode() {
       return mode;
@@ -664,6 +669,53 @@ public class XyzConfiguration {
 
     public void setClientId(String clientId) {
       this.clientId = clientId;
+    }
+  }
+
+  /** Personal API tokens: each acts as the user who created it. */
+  public static class ApiTokens {
+    /** Accept and issue tokens at all. */
+    private boolean enabled = true;
+
+    /** Lifetime of a token created without one, in days; 0 = never expires. */
+    private int defaultLifetimeDays = 90;
+
+    /** Longest lifetime a user may ask for, in days; 0 = no limit (tokens may never expire). */
+    private int maxLifetimeDays = 365;
+
+    /** Most tokens one user may hold. */
+    private int maxPerUser = 20;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public int getDefaultLifetimeDays() {
+      return defaultLifetimeDays;
+    }
+
+    public void setDefaultLifetimeDays(int defaultLifetimeDays) {
+      this.defaultLifetimeDays = defaultLifetimeDays;
+    }
+
+    public int getMaxLifetimeDays() {
+      return maxLifetimeDays;
+    }
+
+    public void setMaxLifetimeDays(int maxLifetimeDays) {
+      this.maxLifetimeDays = maxLifetimeDays;
+    }
+
+    public int getMaxPerUser() {
+      return maxPerUser;
+    }
+
+    public void setMaxPerUser(int maxPerUser) {
+      this.maxPerUser = maxPerUser;
     }
   }
 }

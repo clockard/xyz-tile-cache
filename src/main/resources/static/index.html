@@ -102,6 +102,13 @@
         </svg>
         <span class="btn-label">Downloads</span>
       </button>
+      <button data-overflow id="tokens-btn" class="auth-only hidden" title="Personal API tokens for QGIS, scripts and other instances">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="4.5" cy="7" r="2.5"/>
+          <path d="M7 7h5.5M10.5 7v2M12.5 7v1.5"/>
+        </svg>
+        <span class="btn-label">API Tokens</span>
+      </button>
     </div>
     <div class="toolbar-spacer"></div>
     <button id="toolbar-more-btn" class="hidden" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="toolbar-menu" title="More">
@@ -292,6 +299,42 @@
       <div class="modal-buttons">
         <button id="submit-import">Upload &amp; Import</button>
         <button id="cancel-import" class="secondary">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tokens-overlay" class="hidden">
+    <div id="tokens-modal">
+      <h3>API Tokens</h3>
+      <div class="field-hint">
+        A token acts as you &mdash; same layers, same rights &mdash; for clients that cannot sign in:
+        QGIS (<code>?key=</code> on tile or WMTS URLs), scripts (<code>Authorization: Bearer</code>),
+        other instances. Your groups and roles are copied when the token is created.
+      </div>
+      <div id="tokens-list"></div>
+      <div class="form-row form-row-half">
+        <div>
+          <label for="token-name-input">Name</label>
+          <input type="text" id="token-name-input" maxlength="100" placeholder="QGIS on my laptop">
+        </div>
+        <div>
+          <label for="token-days-input">Valid for (days)</label>
+          <input type="number" id="token-days-input" min="1" value="90">
+        </div>
+      </div>
+      <div id="token-created" class="hidden">
+        <div class="field-hint">Copy it now &mdash; it is not shown again.</div>
+        <div class="token-secret-row">
+          <code id="token-secret"></code>
+          <button id="copy-token-btn" type="button">Copy</button>
+        </div>
+      </div>
+      <div class="form-row">
+        <div id="tokens-status"></div>
+      </div>
+      <div class="modal-buttons">
+        <button id="create-token-btn">Create token</button>
+        <button id="close-tokens" class="secondary">Close</button>
       </div>
     </div>
   </div>
