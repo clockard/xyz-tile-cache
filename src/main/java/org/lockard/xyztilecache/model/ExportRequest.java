@@ -12,6 +12,20 @@ public class ExportRequest {
   /** {@code zip} (default), {@code mbtiles} or {@code pmtiles}. */
   private String format;
 
+  /**
+   * Geocoder areas to include (zip only). Null: every built, readable area inside the bounding box
+   * (all of them without one); empty: none.
+   */
+  private List<String> geocoderAreas;
+
+  public List<String> getGeocoderAreas() {
+    return geocoderAreas;
+  }
+
+  public void setGeocoderAreas(List<String> geocoderAreas) {
+    this.geocoderAreas = geocoderAreas;
+  }
+
   public String getFormat() {
     return format;
   }

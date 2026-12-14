@@ -213,6 +213,70 @@ class VectorHarvestTests {
   }
 
   @Test
+  void preloadWithGeocodeBuildsTheAreaWhenItsTilesAreIn() throws Exception {
+    serveTiles();
+    // Every other tile of the preload: an empty tile.
+    wireMock.stubFor(
+        WireMock.get(com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching("/vec/.*"))
+            .atPriority(10)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withBody(
+                        new MvtTestWriter()
+                            .add(
+                                "earth",
+                                new MvtTestWriter.Feature(
+                                    0,
+                                    MvtReader.POINT,
+                                    Map.of("kind", "earth"),
+                                    List.<int[][]>of(new int[][] {{1, 1}})))
+                            .bytes())));
+    // A bad geocode block is refused before any tile is fetched.
+    mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/preloads")
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    JSON.writeValueAsString(
+                        Map.of(
+                            "name",
+                            "Bad",
+                            "boundingBox",
+                            BBOX,
+                            "maxZoom",
+                            Z,
+                            "layers",
+                            List.of("vec"),
+                            "geocode",
+                            Map.of("layerId", "raster")))))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/preloads")
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    JSON.writeValueAsString(
+                        Map.of(
+                            "name",
+                            "Springfield preload",
+                            "boundingBox",
+                            BBOX,
+                            "maxZoom",
+                            Z,
+                            "layers",
+                            List.of("vec"),
+                            "geocode",
+                            Map.of("layerId", "vec")))))
+        .andExpect(status().isAccepted());
+    Map<String, Object> area = awaitBuilt("springfield-preload");
+    assertThat(area).containsEntry("status", "READY").containsEntry("vectorMaxZoom", Z);
+    assertThat(area.get("preloadId")).isNull();
+    mvc.perform(get("/nominatim/search").param("q", "Main Street"))
+        .andExpect(jsonPath("$[0].name").value("Main Street"));
+  }
+
+  @Test
   void areaWithoutCachedTilesFails() throws Exception {
     create(
         Map.of(

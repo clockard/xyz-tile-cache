@@ -98,9 +98,10 @@ public final class MvtReader {
       int key = pbf.varint32();
       switch (key >>> 3) {
         case 1 -> id = pbf.varint64();
-        case 2 -> tags = pbf.packedVarints(key);
+        // Repeated fields: packed or not, and possibly split over several occurrences.
+        case 2 -> tags = concat(tags, pbf.packedVarints(key));
         case 3 -> type = pbf.varint32();
-        case 4 -> geometry = pbf.packedVarints(key);
+        case 4 -> geometry = concat(geometry, pbf.packedVarints(key));
         default -> pbf.skip(key);
       }
     }
@@ -112,6 +113,13 @@ public final class MvtReader {
       }
     }
     return new Feature(id, type, props, geometry(geometry, type));
+  }
+
+  private static int[] concat(int[] a, int[] b) {
+    if (a.length == 0) return b;
+    int[] out = java.util.Arrays.copyOf(a, a.length + b.length);
+    System.arraycopy(b, 0, out, a.length, b.length);
+    return out;
   }
 
   /** Decodes MoveTo/LineTo/ClosePath commands into parts. */

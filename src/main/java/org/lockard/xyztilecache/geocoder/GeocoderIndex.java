@@ -363,7 +363,9 @@ public final class GeocoderIndex implements Closeable {
     q.add(
         new BoostQuery(new TermQuery(new Term(NAME_EXACT, normalize(firstPart))), 6f),
         Occur.SHOULD);
-    q.add(FeatureField.newSaturationQuery(FEATURES, IMPORTANCE, 6f, 0.3f), Occur.SHOULD);
+    // Importance decides among equally good name matches (the town "Vaduz" before a bus stop
+    // or helipad of that name), as in Nominatim.
+    q.add(FeatureField.newSaturationQuery(FEATURES, IMPORTANCE, 16f, 0.3f), Occur.SHOULD);
     if (filters.viewbox() != null && !filters.bounded()) {
       q.add(new BoostQuery(boxQuery(filters.viewbox()), 2f), Occur.SHOULD);
     }

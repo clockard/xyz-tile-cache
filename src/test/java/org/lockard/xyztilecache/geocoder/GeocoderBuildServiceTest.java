@@ -1,0 +1,446 @@
+package org.lockard.xyztilecache.geocoder;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.cache.UpstreamThrottle;
+import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.geocoder.GeocoderArea.GeoBox;
+import org.lockard.xyztilecache.geocoder.GeocoderArea.Source;
+import org.lockard.xyztilecache.geocoder.GeocoderArea.Status;
+import org.lockard.xyztilecache.geocoder.GeocoderBuildService.AreaRequest;
+import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.GeocodeOptions;
+import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.model.PreloadFinishedEvent;
+import org.lockard.xyztilecache.service.LayerAccessService;
+import org.springframework.beans.factory.ObjectProvider;
+import tools.jackson.databind.json.JsonMapper;
+
+/** GeocoderBuildService without Spring: validation, jobs, preloads, recovery, extracts. */
+class GeocoderBuildServiceTest {
+
+  @TempDir Path dir;
+  XyzConfiguration config;
+  GeocoderAreaStore store;
+  GeocoderService geocoder;
+  VectorTileGazetteerBuilder vector;
+  ObjectProvider<VectorTileGazetteerBuilder> provider;
+  GeocoderBuildService builds;
+
+  static final GeoBox BOX = new GeoBox(9.8, 49.8, 10.2, 50.2);
+
+  @BeforeEach
+  @SuppressWarnings("unchecked")
+  void setUp() throws Exception {
+    config = new XyzConfiguration();
+    config.setBaseTileDirectory(dir.toString());
+    config.setMinFreeDiskBytes(0);
+    config
+        .getGeocoder()
+        .setOgr2ogrCommand(
+            GeocoderTestData.stubOgr2ogr(Files.createDirectories(dir.resolve("tool"))).toString());
+    store = new GeocoderAreaStore(config, JsonMapper.builder().build());
+    store.init();
+    geocoder = new GeocoderService(config, store, new LayerAccessService(config));
+    vector = mock(VectorTileGazetteerBuilder.class);
+    provider = mock(ObjectProvider.class);
+    when(provider.getIfAvailable()).thenReturn(vector);
+    when(provider.getObject()).thenReturn(vector);
+    builds =
+        new GeocoderBuildService(config, store, geocoder, new UpstreamThrottle(config), provider);
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    builds.shutdown();
+    store.close();
+  }
+
+  static AreaRequest req(
+      String id, String name, GeoBox bbox, Source source, String url, String layer, Boolean build) {
+    return new AreaRequest(id, name, bbox, source, url, layer, null, null, null, build);
+  }
+
+  GeocoderArea await(String id) throws Exception {
+    for (int i = 0; i < 200; i++) {
+      GeocoderArea a = store.find(id).orElseThrow();
+      if ((a.status() == Status.READY || a.status() == Status.FAILED)
+          && builds.progress(id).isEmpty()) {
+        return a;
+      }
+      Thread.sleep(25);
+    }
+    throw new AssertionError("not built");
+  }
+
+  @Test
+  void validatesRequests() throws Exception {
+    assertThatThrownBy(() -> builds.create(req("a", null, null, null, null, null, null)))
+        .hasMessageContaining("source");
+    assertThatThrownBy(
+            () -> builds.create(req("a", null, null, Source.PBF_URL, "ht tp://x", null, null)))
+        .hasMessageContaining("not a valid URL");
+    assertThatThrownBy(
+            () -> builds.create(req("a", null, null, Source.PBF_URL, "ftp://host/x", null, null)))
+        .hasMessageContaining("http(s)");
+    assertThatThrownBy(
+            () -> builds.create(req("a", null, null, Source.PBF_URL, "http:///x", null, null)))
+        .hasMessageContaining("http(s)");
+    assertThatThrownBy(
+            () -> builds.create(req("a", null, null, Source.VECTOR_TILES, null, "v", null)))
+        .hasMessageContaining("bbox is required");
+    when(provider.getIfAvailable()).thenReturn(null);
+    assertThatThrownBy(
+            () -> builds.create(req("a", null, BOX, Source.VECTOR_TILES, null, "v", null)))
+        .hasMessageContaining("not available");
+    assertThat(store.list()).isEmpty();
+  }
+
+  @Test
+  void derivesUniqueIdsFromNames() throws Exception {
+    assertThat(
+            builds.create(req(null, "Big City!", null, Source.PBF_UPLOAD, null, null, null)).id())
+        .isEqualTo("big-city");
+    assertThat(builds.create(req(" ", "Big City", null, Source.PBF_UPLOAD, null, null, null)).id())
+        .isEqualTo("big-city-2");
+    assertThat(builds.create(req(null, null, null, Source.PBF_UPLOAD, null, null, null)).id())
+        .isEqualTo("area");
+    assertThat(
+            builds
+                .create(req(null, "x".repeat(80), null, Source.PBF_UPLOAD, null, null, null))
+                .id())
+        .hasSize(56);
+    assertThat(store.find("area").orElseThrow().name()).isEqualTo("area");
+  }
+
+  @Test
+  void updatesKeepWhatIsNotGiven() throws Exception {
+    builds.create(req("u", "Name", BOX, Source.PBF_UPLOAD, null, null, null));
+    GeocoderArea changed =
+        builds.update(
+            "u",
+            new AreaRequest(null, " ", null, null, null, null, null, List.of("alice"), null, null));
+    assertThat(changed.name()).isEqualTo("Name");
+    assertThat(changed.bbox()).isEqualTo(BOX);
+    assertThat(changed.allowedUsers()).containsExactly("alice");
+    changed =
+        builds.update(
+            "u",
+            new AreaRequest(
+                null,
+                "New",
+                null,
+                Source.PBF_URL,
+                "https://example.com/a.pbf",
+                "",
+                3,
+                null,
+                List.of("g"),
+                null));
+    assertThat(changed.source()).isEqualTo(Source.PBF_URL);
+    assertThat(changed.vectorLayerId()).isNull();
+    assertThat(changed.allowedGroups()).containsExactly("g");
+    assertThatThrownBy(() -> builds.update("nope", req(null, null, null, null, null, null, null)))
+        .isInstanceOf(NoSuchElementException.class);
+    assertThatThrownBy(() -> builds.delete("nope")).isInstanceOf(NoSuchElementException.class);
+    assertThatThrownBy(() -> builds.build("nope")).isInstanceOf(NoSuchElementException.class);
+    assertThatThrownBy(() -> builds.upload("nope", new ByteArrayInputStream(new byte[0])))
+        .isInstanceOf(NoSuchElementException.class);
+  }
+
+  @Test
+  void uploadSwitchesSourceAndBuilds() throws Exception {
+    builds.create(req("up", "Up", null, Source.PBF_URL, "https://example.com/a.pbf", null, false));
+    assertThat(store.find("up").orElseThrow().status()).isEqualTo(Status.PENDING);
+    builds.upload("up", Files.newInputStream(GeocoderTestData.osmFile()));
+    GeocoderArea built = await("up");
+    assertThat(built.source()).isEqualTo(Source.PBF_UPLOAD);
+    assertThat(built.status()).isEqualTo(Status.READY);
+    assertThat(built.bbox()).isNotNull();
+    assertThat(builds.sourceFile("up"))
+        .hasValueSatisfying(p -> assertThat(p.getFileName().toString()).isEqualTo("source.osm"));
+  }
+
+  @Test
+  void oneBuildAtATimePerArea() throws Exception {
+    CountDownLatch release = new CountDownLatch(1);
+    when(vector.build(any(), any(), any()))
+        .thenAnswer(
+            inv -> {
+              release.await(10, TimeUnit.SECONDS);
+              return new BuildResult(0, null);
+            });
+    builds.create(req("v", "V", BOX, Source.VECTOR_TILES, null, "vec", null));
+    for (int i = 0;
+        i < 100
+            && builds.progress("v").map(p -> !p.phase().equals("queued")).orElse(false) == false;
+        i++) {
+      Thread.sleep(10);
+    }
+    assertThatThrownBy(() -> builds.build("v")).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> builds.upload("v", new ByteArrayInputStream(new byte[0])))
+        .isInstanceOf(IllegalStateException.class);
+    release.countDown();
+    assertThat(await("v").status()).isEqualTo(Status.READY);
+  }
+
+  @Test
+  void failedRebuildKeepsTheIndex() throws Exception {
+    when(vector.build(any(), any(), any())).thenReturn(new BuildResult(0, null));
+    builds.create(req("r", "R", BOX, Source.VECTOR_TILES, null, "vec", null));
+    assertThat(await("r").status()).isEqualTo(Status.READY);
+    when(vector.build(any(), any(), any())).thenThrow(new java.io.IOException("tiles gone"));
+    builds.build("r");
+    GeocoderArea after = await("r");
+    assertThat(after.status()).isEqualTo(Status.READY);
+    assertThat(after.error()).contains("still serving").contains("tiles gone");
+    // Without a previous index it is FAILED.
+    builds.create(req("f", "F", BOX, Source.VECTOR_TILES, null, "vec", null));
+    assertThat(await("f").status()).isEqualTo(Status.FAILED);
+  }
+
+  @Test
+  void uploadAreasNeedAnExtractAndOfflineUrlsNeedOneOnDisk() throws Exception {
+    builds.create(req("p", "P", null, Source.PBF_UPLOAD, null, null, null));
+    assertThatThrownBy(() -> builds.build("p")).isInstanceOf(IllegalStateException.class);
+    config.setOffline(true);
+    builds.create(
+        req("o", "O", null, Source.PBF_URL, "https://example.invalid/x.osm.pbf", null, null));
+    GeocoderArea offline = await("o");
+    assertThat(offline.status()).isEqualTo(Status.FAILED);
+    assertThat(offline.error()).contains("Offline mode");
+    // With an extract on disk it builds from that.
+    Files.copy(GeocoderTestData.osmFile(), geocoder.areaDir("o").resolve("source.osm"));
+    builds.build("o");
+    assertThat(await("o").status()).isEqualTo(Status.READY);
+  }
+
+  @Test
+  void preloadAreas() throws Exception {
+    BoundingBox bbox = new BoundingBox();
+    bbox.setWest(9.9);
+    bbox.setSouth(49.9);
+    bbox.setEast(10.1);
+    bbox.setNorth(50.1);
+    GeocodeOptions o = new GeocodeOptions();
+    o.setLayerId("vec");
+    AreaRequest r =
+        builds.preloadArea(o, "Pre", bbox, 16, List.of("vec"), List.of("bob"), List.of());
+    assertThat(r.vectorMaxZoom()).isEqualTo(14);
+    assertThat(r.allowedUsers()).containsExactly("bob");
+    assertThatThrownBy(() -> builds.preloadArea(o, "Pre", null, 16, List.of("vec"), null, null))
+        .hasMessageContaining("boundingBox");
+    assertThatThrownBy(() -> builds.preloadArea(o, "Pre", bbox, 16, List.of("other"), null, null))
+        .hasMessageContaining("layerId");
+    GeocodeOptions bad = new GeocodeOptions();
+    bad.setSource("NOPE");
+    assertThatThrownBy(() -> builds.preloadArea(bad, "Pre", bbox, 16, List.of(), null, null))
+        .hasMessageContaining("geocode.source");
+    bad.setSource("PBF_UPLOAD");
+    assertThatThrownBy(() -> builds.preloadArea(bad, "Pre", bbox, 16, List.of(), null, null))
+        .hasMessageContaining("geocode.source");
+    GeocodeOptions pbf = new GeocodeOptions();
+    pbf.setSource("PBF_URL");
+    pbf.setPbfUrl("https://example.com/x.osm.pbf");
+    assertThat(builds.preloadArea(pbf, "Pre", bbox, 16, List.of(), null, null).vectorLayerId())
+        .isNull();
+    config.getGeocoder().setEnabled(false);
+    assertThatThrownBy(() -> builds.preloadArea(o, "Pre", bbox, 16, List.of("vec"), null, null))
+        .hasMessageContaining("disabled");
+    config.getGeocoder().setEnabled(true);
+
+    // Waits for its preload; a failed preload fails it, a finished one builds it.
+    GeocoderArea waiting = builds.createForPreload("p1", r);
+    assertThat(waiting.status()).isEqualTo(Status.PENDING);
+    assertThat(waiting.preloadId()).isEqualTo("p1");
+    GeocoderArea second = builds.createForPreload("p2", r);
+    Preload failed = new Preload();
+    failed.setId("p1");
+    failed.markStatus(Preload.Status.FAILED, "boom");
+    builds.onPreloadFinished(new PreloadFinishedEvent(failed));
+    assertThat(store.find(waiting.id()).orElseThrow().error()).contains("boom");
+    when(vector.build(any(), any(), any())).thenReturn(new BuildResult(0, null));
+    Preload done = new Preload();
+    done.setId("p2");
+    done.markStatus(Preload.Status.DONE, null);
+    builds.onPreloadFinished(new PreloadFinishedEvent(done));
+    GeocoderArea built = await(second.id());
+    assertThat(built.status()).isEqualTo(Status.READY);
+    assertThat(built.preloadId()).isNull();
+  }
+
+  @Test
+  void restartRecovery() throws Exception {
+    GeocoderArea base =
+        new GeocoderArea(
+            "b",
+            "B",
+            BOX,
+            Source.PBF_UPLOAD,
+            null,
+            null,
+            null,
+            null,
+            null,
+            Status.BUILDING,
+            null,
+            0,
+            null,
+            null);
+    store.put(base);
+    store.put(
+        new GeocoderArea(
+            "w",
+            "W",
+            BOX,
+            Source.VECTOR_TILES,
+            null,
+            "v",
+            null,
+            null,
+            null,
+            Status.PENDING,
+            null,
+            0,
+            null,
+            "p"));
+    store.put(
+        new GeocoderArea(
+            "k",
+            "K",
+            BOX,
+            Source.PBF_UPLOAD,
+            null,
+            null,
+            null,
+            null,
+            null,
+            Status.PENDING,
+            null,
+            0,
+            null,
+            null));
+    // "b" had a previous index, plus leftovers of the interrupted build.
+    Path idx = geocoder.newIndexDir("b");
+    GeocoderTestData.buildIndex(idx, dir);
+    geocoder.activate("b", idx);
+    Files.createDirectories(geocoder.areaDir("b").resolve("work-1"));
+    Files.createDirectories(geocoder.areaDir("b").resolve("index-stale"));
+    Files.createDirectories(geocoder.areaDir("b").resolve("import-x"));
+    Files.writeString(geocoder.areaDir("b").resolve("download.tmp"), "x");
+    builds.recoverInterrupted();
+    assertThat(store.find("b").orElseThrow().status()).isEqualTo(Status.READY);
+    assertThat(store.find("w").orElseThrow().status()).isEqualTo(Status.FAILED);
+    assertThat(store.find("w").orElseThrow().preloadId()).isNull();
+    assertThat(store.find("k").orElseThrow().status()).isEqualTo(Status.PENDING);
+    try (var children = Files.list(geocoder.areaDir("b"))) {
+      assertThat(children.map(p -> p.getFileName().toString()).toList())
+          .containsExactlyInAnyOrder("current", idx.getFileName().toString());
+    }
+  }
+
+  @Test
+  void sniffsExtracts() throws Exception {
+    Path f = dir.resolve("f");
+    Files.write(
+        f, new byte[] {0, 0, 0, 14, 0x0A, 9, 'O', 'S', 'M', 'H', 'e', 'a', 'd', 'e', 'r', 0x18, 0});
+    assertThat(GeocoderBuildService.sniff(f)).isEqualTo("pbf");
+    Files.writeString(f, "﻿  <osm version=\"0.6\">", StandardCharsets.UTF_8);
+    assertThat(GeocoderBuildService.sniff(f)).isEqualTo("xml");
+    Files.write(f, new byte[] {0x1f, (byte) 0x8b, 8, 0});
+    assertThatThrownBy(() -> GeocoderBuildService.sniff(f)).hasMessageContaining("Compressed");
+    Files.write(f, "BZh91AY".getBytes(StandardCharsets.US_ASCII));
+    assertThatThrownBy(() -> GeocoderBuildService.sniff(f)).hasMessageContaining("Compressed");
+    Files.write(f, "hello".getBytes(StandardCharsets.US_ASCII));
+    assertThatThrownBy(() -> GeocoderBuildService.sniff(f))
+        .hasMessageContaining("Not an OSM extract");
+  }
+
+  @Test
+  void missingOgr2ogrFailsTheBuild() throws Exception {
+    config.getGeocoder().setOgr2ogrCommand(dir.resolve("no-such-ogr2ogr").toString());
+    builds.create(req("t", "T", null, Source.PBF_UPLOAD, null, null, null));
+    builds.upload("t", Files.newInputStream(GeocoderTestData.osmFile()));
+    GeocoderArea failed = await("t");
+    assertThat(failed.status()).isEqualTo(Status.FAILED);
+    assertThat(failed.error()).contains("not available");
+    // A tool that fails.
+    Path failing = dir.resolve("fail.sh");
+    Files.writeString(failing, "#!/bin/sh\necho 'ERROR 1: broken extract'\nexit 1\n");
+    failing.toFile().setExecutable(true);
+    config.getGeocoder().setOgr2ogrCommand(failing.toString());
+    builds.build("t");
+    assertThat(await("t").error()).contains("broken extract");
+    // A configured osmconf path is used as given.
+    config.getGeocoder().setOgr2ogrCommand(GeocoderTestData.stubOgr2ogr(dir).toString());
+    config.getGeocoder().setOsmconf(dir.resolve("custom.ini").toString());
+    builds.build("t");
+    assertThat(await("t").status()).isEqualTo(Status.READY);
+  }
+
+  @Test
+  void deletingStopsAndRemoves() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    when(vector.build(any(), any(), any()))
+        .thenAnswer(
+            inv -> {
+              started.countDown();
+              BuildProgress p = inv.getArgument(2);
+              for (int i = 0; i < 500 && !p.cancelled(); i++) Thread.sleep(10);
+              throw new InterruptedException("Build cancelled.");
+            });
+    builds.create(req("d", "D", BOX, Source.VECTOR_TILES, null, "vec", null));
+    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+    builds.delete("d");
+    for (int i = 0; i < 200 && builds.progress("d").isPresent(); i++) Thread.sleep(10);
+    assertThat(store.find("d")).isEmpty();
+    assertThat(geocoder.areaDir("d")).doesNotExist();
+  }
+
+  @Test
+  void serviceGuards() throws Exception {
+    assertThatThrownBy(() -> geocoder.areaDir("../x")).isInstanceOf(IllegalArgumentException.class);
+    Files.createDirectories(geocoder.areaDir("z"));
+    Files.writeString(geocoder.areaDir("z").resolve("current"), "../../etc");
+    assertThat(geocoder.currentIndexDir("z")).isEmpty();
+    Files.writeString(geocoder.areaDir("z").resolve("current"), "index-missing");
+    assertThat(geocoder.currentIndexDir("z")).isEmpty();
+    assertThat(geocoder.dataUpdated(null)).isEmpty();
+    store.put(
+        new GeocoderArea(
+            "z",
+            "Z",
+            BOX,
+            Source.PBF_UPLOAD,
+            null,
+            null,
+            null,
+            null,
+            null,
+            Status.READY,
+            null,
+            1,
+            Instant.parse("2026-01-01T00:00:00Z"),
+            null));
+    // Built but its index is unreadable: it answers nothing rather than failing.
+    assertThat(geocoder.lookup(List.of("N1"), null)).isEmpty();
+    assertThat(geocoder.dataUpdated(null)).contains(Instant.parse("2026-01-01T00:00:00Z"));
+  }
+}

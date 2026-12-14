@@ -4,10 +4,11 @@
 Exercises the live API end to end: platform and CSP, layer CRUD and ACLs, every tile source type,
 the elevation API and Cesium terrain, GeoTIFF uploads (DEM and imagery, auto-detected and forced),
 a preload, an export/import round trip, offline mode and stats; then upstream politeness, cache
-purges, MBTiles/PMTiles exports and personal API tokens. Prints PASS/FAIL per check and a
+purges, MBTiles/PMTiles exports, personal API tokens and the offline geocoder (an uploaded
+synthetic OSM extract, searched and reverse-geocoded through /nominatim). Prints PASS/FAIL per check and a
 summary; exits non-zero if any check fails.
 
-It creates only systest-* layers and preloads and removes them at the end, and always switches
+It creates only systest-* layers, preloads and geocoder areas and removes them at the end, and always switches
 offline mode back off. It needs network access (live tile sources, AWS Terrain Tiles).
 
 Usage (from the repo root, with the stack up: docker compose up -d && scripts/keycloak/setup.sh):
@@ -92,7 +93,18 @@ def poll(path, headers, done=("DONE", "FAILED"), timeout=300):
     return get(path, headers).json()
 
 
-created_layers, created_preloads = [], []
+created_layers, created_preloads, created_areas = [], [], []
+
+# A tiny made-up town for the geocoder checks (OSM XML; the image's GDAL reads it like a PBF).
+SYSTEST_OSM = """<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="systest">
+<node id="1" version="1" lat="40.0000000" lon="-100.0000000"><tag k="place" v="town"/><tag k="name" v="Systestville"/></node>
+<node id="2" version="1" lat="40.0000000" lon="-100.0100000"/>
+<node id="3" version="1" lat="40.0000000" lon="-99.9900000"/>
+<way id="10" version="1"><nd ref="2"/><nd ref="3"/><tag k="highway" v="residential"/><tag k="name" v="Probe Street"/></way>
+<node id="4" version="1" lat="40.0003000" lon="-100.0010000"><tag k="amenity" v="cafe"/><tag k="name" v="Assertion Cafe"/><tag k="addr:housenumber" v="7"/></node>
+</osm>
+"""
 try:
     # ── A. Platform ───────────────────────────────────────────────────────────
     sec = "platform"
@@ -102,7 +114,7 @@ try:
     ac = get("/auth/config").json()
     check(sec, "auth config is jwt with issuer", ac.get("mode") == "jwt" and ac.get("issuerUri"), str(ac))
     check(sec, "offline is false", get("/config/offline").json().get("offline") is False)
-    for p in ["/", "/app.js", "/view3d.js", "/toolbar.js", "/vendor/manifest.json",
+    for p in ["/", "/app.js", "/view3d.js", "/toolbar.js", "/geocoder.js", "/vendor/manifest.json",
               "/vendor/cesium/Cesium.js", "/vendor/maplibre-gl/maplibre-gl.mjs", "/ol/ol.js"]:
         check(sec, f"GET {p} 200", get(p).status_code == 200)
     csp = get("/index.html").headers.get("Content-Security-Policy", "")
@@ -419,9 +431,41 @@ try:
 
     if alice_token:
         S.delete(BASE + f"/api-tokens/{alice_token[4:20]}", headers=ALICE)
+
+    # ── N. Offline geocoder (/nominatim) ──────────────────────────────────────
+    sec = "geocoder"
+    r = get("/nominatim/status", params={"format": "json"})
+    check(sec, "GET /nominatim/status json", r.status_code == 200 and r.json().get("status") in (0, 700), r.text[:80])
+    area = {"id": "systest-geo", "name": "Systest geocoder", "source": "PBF_UPLOAD"}
+    check(sec, "POST /geocoder/areas without token -> 401",
+          S.post(BASE + "/geocoder/areas", json=area).status_code == 401)
+    check(sec, "POST /geocoder/areas as dan (no admin) -> 403",
+          S.post(BASE + "/geocoder/areas", json=area, headers=DAN).status_code == 403)
+    r = S.post(BASE + "/geocoder/areas", json=area, headers=ALICE)
+    check(sec, "POST /geocoder/areas as alice -> 201", r.status_code == 201, r.text[:100])
+    created_areas.append("systest-geo")
+    r = S.post(BASE + "/geocoder/areas/systest-geo/upload", headers=ALICE,
+               files={"file": ("systest.osm", SYSTEST_OSM.encode(), "application/xml")})
+    check(sec, "upload OSM extract -> 202", r.status_code == 202, r.text[:100])
+    a = poll("/geocoder/areas/systest-geo", ALICE, done=("READY", "FAILED"), timeout=120)
+    check(sec, "area built (GDAL OSM driver in the image)", a.get("status") == "READY" and a.get("featureCount") == 3,
+          f"{a.get('status')} {a.get('featureCount')} {a.get('error') or ''}")
+    r = get("/nominatim/search", params={"q": "Assertion Cafe", "format": "jsonv2", "addressdetails": 1})
+    hit = r.json()[0] if r.status_code == 200 and r.json() else {}
+    check(sec, "search finds the cafe with its address",
+          hit.get("category") == "amenity" and hit.get("address", {}).get("road") == "Probe Street"
+          and hit.get("address", {}).get("town") == "Systestville", json.dumps(hit)[:160])
+    r = get("/nominatim/reverse", params={"lat": "40.00005", "lon": "-100.005", "format": "jsonv2"})
+    check(sec, "reverse finds the street", r.status_code == 200 and r.json().get("name") == "Probe Street", r.text[:120])
+    r = get("/nominatim/lookup", params={"osm_ids": "W10,N4"})
+    check(sec, "lookup by OSM id", r.status_code == 200 and [p.get("name") for p in r.json()] == ["Probe Street", "Assertion Cafe"],
+          r.text[:120])
+    check(sec, "bad format -> 400", get("/nominatim/search", params={"q": "x", "format": "xml"}).status_code == 400)
 finally:
     # ── Cleanup ──────────────────────────────────────────────────────────────
     S.put(BASE + "/config/offline", json={"offline": False}, headers=ALICE)
+    for aid in created_areas:
+        S.delete(BASE + f"/geocoder/areas/{aid}", headers=ALICE)
     for pid in created_preloads:
         S.delete(BASE + f"/preloads/{pid}", headers=ALICE)
     for lid in created_layers:

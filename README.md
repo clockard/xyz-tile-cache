@@ -12,6 +12,7 @@ A caching proxy for map tiles. It sits between your map client and any tile sour
 - Elevation (DEM) data — any XYZ, PMTiles or uploaded layer of terrain-RGB tiles (e.g. the bundled AWS Terrain Tiles layer) is cached like any other layer and also served as an [OpenTopoData](https://www.opentopodata.org/)-compatible point and path elevation API, MapLibre `raster-dem` terrain, and Cesium quantized-mesh terrain.
 - PMTiles layers — `PMTILES` layers served from a local or remote PMTiles archive, vector or raster as the archive's header declares; areas can be preloaded on demand via a normal preload that includes the layer, and per-layer `initZoom > 0` triggers a world-covering download at startup. A Protomaps basemap archive can also be rendered as raster tiles in a predefined look (`?style=dark`, `light`, `white`, `grayscale`, `black`) while its vector tiles stay available.
 - MapLibre style layers — a `STYLE` layer takes a MapLibre `style.json` URL (e.g. the Open Waters Seascape or Seamap charts) and serves it as ordinary PNG/WebP tiles for raster clients (OpenLayers, Leaflet, QGIS). The style, its fonts, sprites and every tile source it uses (vector `.pbf`, raster, Terrarium `.webp` elevation) are stored in the layer's directory; a renderer embedded in the image draws each tile on demand from them, so it also works offline. Rendered images are never stored. One layer can carry several named looks (`?style=topo`) that share its cached sources.
+- Place search — a [Nominatim](https://nominatim.org/)-compatible geocoding API (`/nominatim/search`, `reverse`, `lookup`, `status`) that works offline, from OSM extracts or from the names in cached vector tiles, with an optional rate-limited fallback to an upstream Nominatim. The web UI has a search box and "What's here?" on right-click.
 - Authenticated layer management — JSON-driven CRUD with Keycloak (JWT) or a single shared admin token, plus per-layer ACLs.
 - Tile import/export — download a portable zip of cached raster tiles and/or cached vector tiles (optionally clipped to a bounding box), then re-import it on any other instance. Per-layer ACLs are enforced on both endpoints.
 - Startup auto-import — drop zip files into a watched directory and the proxy ingests them on boot, skipping files it has already processed.
@@ -915,6 +916,88 @@ Every elevation layer is also [quantized-mesh-1.0](https://github.com/CesiumGS/q
 | `GET` | `/layers/{id}/terrain/{z}/{x}/{y}.terrain` | per-layer | One gzip-encoded terrain tile; vertex normals for lighting are included when the request's `Accept` header asks for `octvertexnormals`. |
 
 Meshes are simplified to Cesium's error budget for each zoom, subdivided enough that the zoomed-out globe stays round. They are kept in memory only (`xyz.elevation.meshCacheBytes`): offline and in exports they are rebuilt from the cached elevation tiles.
+
+### Geocoding API (Nominatim-compatible)
+
+Search by name or address, and find what is at a location, for the areas you keep offline. The API follows [Nominatim's](https://nominatim.org/release-docs/latest/api/Overview/): point an existing client (Leaflet Control Geocoder, OpenLayers geocoder, scripts) at `http://host:8383/nominatim/` instead of `https://nominatim.openstreetmap.org/`.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/nominatim/search` | none (per area) | Free-form `q`, or structured `amenity`, `street`, `city`, `county`, `state`, `country`, `postalcode`. Options: `limit` (≤ `maxResults`, default 10), `viewbox` + `bounded`, `countrycodes`, `layer` (`address`, `poi`, `railway`, `natural`, `manmade`), `featureType` (`country`, `state`, `city`, `settlement`), `exclude_place_ids`, `dedupe`. |
+| `GET` | `/nominatim/reverse` | none (per area) | `lat`, `lon`, `zoom` (3 = country … 10 = city … 16 = major streets, 18 = buildings, the default), `layer`. |
+| `GET` | `/nominatim/lookup` | none (per area) | `osm_ids=N123,W456,R789`. |
+| `GET` | `/nominatim/status` | none | `OK` (text), or `{"status": 0, "message": "OK", "data_updated": …}` with `format=json`; `status` 700 / HTTP 500 when the caller has no area to search. |
+
+All three take `format` (`jsonv2`, the default, `json`, `geojson`, `geocodejson`; no `xml`), `addressdetails`, `extratags`, `namedetails`, `polygon_geojson` and `accept-language` (or the header) for `name:xx` names. Errors are Nominatim's `{"error": {"code": 400, "message": "…"}}`; a reverse lookup with no answer is `{"error": "Unable to geocode"}`.
+
+```bash
+curl 'http://localhost:8383/nominatim/search?q=Main+Street,+Springfield&addressdetails=1'
+curl 'http://localhost:8383/nominatim/reverse?lat=50.0003&lon=10.001'
+```
+
+#### Geocoder areas
+
+The data comes from **geocoder areas**, each a gazetteer (a Lucene index under `{baseTileDirectory}/_geocoder/{id}/`) with its own ACL (`allowedUsers` / `allowedGroups`, as for layers). Searches only see the areas the caller can read. Three sources:
+
+- **`PBF_URL`** — an OSM extract (e.g. from [Geofabrik](https://download.geofabrik.de/)) downloaded by the server, read with GDAL's `ogr2ogr` (in the image), clipped to the area's `bbox`. Full quality: every named place, street, POI and house number, with address hierarchies from the administrative boundaries. Rebuilding downloads it again; offline, or when the download fails, the extract already on disk is used.
+- **`PBF_UPLOAD`** — the same from an uploaded `.osm.pbf` (or `.osm`) file; without a `bbox` the area covers the whole extract.
+- **`VECTOR_TILES`** — names harvested from a vector layer's cached tiles (Protomaps or OpenMapTiles schema; other schemas keep any named feature): nothing to download, so it suits areas that were preloaded for offline use. Places, POIs, roads, water and peaks become searchable; addresses are built from the nearest place labels and streets (no house numbers unless the tiles carry them, no OSM ids). Tiles come through the layer's normal cache, so offline only cached ones are read; `vectorMaxZoom` (default: the layer's max zoom, at most 14) is the zoom read, capped by `xyz.geocoder.maxVectorTiles`.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/geocoder/areas` | none (filtered) | Areas the caller can read, with live `progress` while building. |
+| `GET` | `/geocoder/areas/{id}` | none (filtered) | One area (404 if unknown *or* not readable). |
+| `POST` | `/geocoder/areas` | admin | Create (body below). `PBF_URL` and `VECTOR_TILES` areas start building unless `"build": false`. |
+| `PUT` | `/geocoder/areas/{id}` | admin | Change name, ACL or source settings (fields left out are kept). New data needs a rebuild. |
+| `POST` | `/geocoder/areas/{id}/build` | admin | Rebuild. 409 while one is running. |
+| `POST` | `/geocoder/areas/{id}/upload` | admin | Multipart `file`: an `.osm.pbf` / `.osm` extract; starts a build. |
+| `DELETE` | `/geocoder/areas/{id}` | admin | Stop any build; delete the area, its index and extract. |
+
+```json
+{"id": "philly", "name": "Philadelphia", "source": "PBF_URL",
+ "pbfUrl": "https://download.geofabrik.de/north-america/us/pennsylvania-latest.osm.pbf",
+ "bbox": {"west": -75.3, "south": 39.8, "east": -74.9, "north": 40.1},
+ "allowedUsers": [], "allowedGroups": []}
+```
+
+`status` goes `PENDING` → `BUILDING` → `READY` / `FAILED`. Builds run one at a time in the background; a rebuild that fails keeps serving the previous index (and says so in `error`). An area keeps answering from its previous index while it is rebuilt.
+
+- **With a preload** — add `"geocode": {"layerId": "protomaps"}` to a `POST /preloads` body (`layerId` must be one of its vector layers; optional `vectorMaxZoom`) and a `VECTOR_TILES` area with the preload's name, bbox and ACL is built once the preload is `DONE`. `"geocode": {"source": "PBF_URL", "pbfUrl": "…"}` builds from an extract instead, right away. The UI's preload dialog has a "Make place names searchable" box for this.
+- **In packages** — zip exports carry the built areas the exporter can read that lie inside the export's bounding box (all of them without one), as `_geocoder/{id}/area.json` plus the index; `"geocoderAreas": ["id", …]` in the export request picks them instead (`[]` for none). Importing installs an area unless the local one was built later, so a field instance gets search without GDAL or the source data.
+
+#### Upstream fallback
+
+With `xyz.geocoder.upstream.url` set (e.g. `https://nominatim.openstreetmap.org`), a query no local area answers is forwarded upstream and the answer passed through, marked `X-Geocoder-Source: upstream` (or `upstream-cache`). It follows the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/):
+
+- at most one request per `minIntervalMs` (default 1000) for the whole instance; a caller that would wait longer than `maxWaitMs` gets the local (empty) answer;
+- an identifying User-Agent (`userAgent`, else `xyz.upstream.userAgent`, else the cache's default with `xyz.upstream.contact`);
+- every answer cached on disk (`_geocoder/.upstream-cache/`): fresh for `cacheTtl` (30 days), and served whatever its age when offline or upstream fails;
+- only signed-in callers use it, unless `anonymous: true`, so anonymous traffic cannot spend the instance's quota;
+- only Nominatim's own parameters are forwarded (never `key` or other local ones).
+
+The policy forbids bulk downloads and autocomplete, which is why offline areas come from extracts and tiles, and why the UI searches on Enter rather than on every keystroke.
+
+#### Configuration
+
+```yaml
+xyz:
+  geocoder:
+    enabled: true                 # false drops /nominatim/* and /geocoder/areas
+    defaultLimit: 10
+    maxResults: 40
+    ogr2ogrCommand: ogr2ogr
+    osmconf: ""                   # GDAL OSM driver config; blank = the bundled one
+    maxVectorTiles: 250000
+    licence: "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright"
+    upstream:
+      url: ""                     # blank = no fallback
+      userAgent: ""
+      minIntervalMs: 1000
+      maxWaitMs: 3000
+      timeoutSeconds: 10
+      cacheTtl: 30d
+      anonymous: false
+```
 
 ### Runtime config
 
