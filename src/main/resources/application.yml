@@ -76,6 +76,17 @@ xyz:
     #excludedSourceHosts:          # style sources on these hosts are dropped on import
     prefetchGlyphs: true          # download all glyph ranges at import time
     importOnStartup: true         # import STYLE layers with no stored style (e.g. from this file) after startup
+  upstream:
+    # How the cache treats the tile sources it fetches from. Per layer, a "policy" block adds
+    # preloadAllowed (false = no preloads / startup bounding boxes), maxRequestsPerSecond and
+    # maxConcurrentRequests.
+    userAgent: ""                 # empty = "xyz-tile-cache/<version> (+<contact>)"; a layer's
+                                  # own User-Agent header wins
+    contact: ""                   # e.g. "ops@example.com"; OSM's tile policy asks for one
+    maxWaitMillis: 5000           # map requests wait this long for a rate-limited source
+    maxRetryAfterSeconds: 3600    # cap on how long a 429/503 Retry-After blocks a layer
+    hostLimits: {}                # requests/second per host shared by several layers, e.g.
+                                  # "[tile.openstreetmap.org]": 2 (brackets keep the dots)
   elevation:
     # Layers with an "encoding" (terrarium | mapbox) are DEM datasets: their terrain-RGB tiles are
     # cached like any other tiles and answer OpenTopoData-style /v1/{layerId} queries.
@@ -130,8 +141,11 @@ xyz:
       urlTemplate: "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       headers:
         Referer: "https://www.openstreetmap.org/"
-      # Heavy usage requires compliance with OSM tile policy:
-      # https://operations.osmfoundation.org/policies/tiles/
+      # OSM's tile usage policy forbids bulk downloading and asks for a contact in the User-Agent
+      # (xyz.upstream.contact): https://operations.osmfoundation.org/policies/tiles/
+      policy:
+        preloadAllowed: false
+        maxRequestsPerSecond: 2
 
     - id: "osm-us"
       name: "OpenStreetMap (US)"
@@ -140,6 +154,10 @@ xyz:
       maxZoom: 19
       headers:
         Referer: "https://www.osmap.us/"
+      # A community tile server: browse it, don't bulk-download it.
+      policy:
+        preloadAllowed: false
+        maxRequestsPerSecond: 2
 
     # ─── XYZ: Satellite / Aerial ───────────────────────────────────────────────
 

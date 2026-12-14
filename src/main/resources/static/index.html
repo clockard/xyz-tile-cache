@@ -500,6 +500,29 @@
               <input type="number" id="lf-source-res-max" min="0" step="any" placeholder="e.g. 90">
             </div>
           </div>
+          <div id="lf-policy-section">
+            <div class="form-row form-row-half">
+              <div>
+                <label for="lf-max-rps">Max requests/s <span class="field-hint">(empty = no limit)</span></label>
+                <input type="number" id="lf-max-rps" min="0" step="0.1" placeholder="no limit">
+              </div>
+              <div>
+                <label for="lf-max-concurrent">Max concurrent <span class="field-hint">(empty = no limit)</span></label>
+                <input type="number" id="lf-max-concurrent" min="1" step="1" placeholder="no limit">
+              </div>
+            </div>
+            <div class="form-row form-row-half">
+              <div>
+                <label for="lf-cache-quota">Cache quota (MB) <span class="field-hint">(empty = default, 0 = unlimited)</span></label>
+                <input type="number" id="lf-cache-quota" min="0" step="1" placeholder="default">
+              </div>
+              <div>
+                <label class="checkbox-label" title="Untick when the source's terms forbid bulk downloads (e.g. tile.openstreetmap.org)">
+                  <input type="checkbox" id="lf-preload-allowed" checked> Allow preloads
+                </label>
+              </div>
+            </div>
+          </div>
           <div class="form-row">
             <label for="lf-allowed-users">Allowed Users <span class="field-hint">(comma-separated; empty = public)</span></label>
             <input type="text" id="lf-allowed-users" placeholder="alice, bob">

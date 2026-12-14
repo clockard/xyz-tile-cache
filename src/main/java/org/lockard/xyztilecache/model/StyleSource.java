@@ -100,6 +100,15 @@ public record StyleSource(
         parent.allowedGroups(),
         Map.of(),
         null,
-        sourceInfo);
+        sourceInfo,
+        subSourcePolicy(parent.policy()));
+  }
+
+  /**
+   * A sub-source keeps its style's upstream limits; disk quotas stay with the style layer, which
+   * owns the {@code sources/} directories.
+   */
+  private static LayerPolicy subSourcePolicy(LayerPolicy policy) {
+    return policy == null ? null : LayerPolicy.orNull(policy.withMaxCacheBytes(null));
   }
 }

@@ -43,7 +43,8 @@ public record WmsLayer(
     @JsonProperty("wmsTileSize") int wmsTileSize,
     @JsonProperty("wmsTime") boolean wmsTime,
     @JsonProperty("wmsExtraParams") Map<String, String> wmsExtraParams,
-    @JsonProperty("timeFormat") String timeFormat)
+    @JsonProperty("timeFormat") String timeFormat,
+    @JsonProperty("policy") LayerPolicy policy)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
@@ -52,6 +53,7 @@ public record WmsLayer(
   private static final String VERSION_1_1_1 = "1.1.1";
 
   public WmsLayer {
+    policy = LayerPolicy.orNull(policy);
     // JSON API callers may omit maxZoom (primitive default 0), which would 404 every z>0 tile.
     if (maxZoom <= 0) maxZoom = 22;
     if (wmsStyles == null) wmsStyles = "";
@@ -64,6 +66,50 @@ public record WmsLayer(
     headers = headers == null ? Map.of() : Map.copyOf(headers);
     // Sorted so a generated URL is stable across runs, which keeps tests and logs readable.
     wmsExtraParams = wmsExtraParams == null ? Map.of() : Map.copyOf(new TreeMap<>(wmsExtraParams));
+  }
+
+  /** Layer without a {@link LayerPolicy}. */
+  public WmsLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      Map<String, String> headers,
+      String wmsLayers,
+      String wmsStyles,
+      String wmsFormat,
+      String wmsVersion,
+      boolean wmsTransparent,
+      int wmsTileSize,
+      boolean wmsTime,
+      Map<String, String> wmsExtraParams,
+      String timeFormat) {
+    this(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        headers,
+        wmsLayers,
+        wmsStyles,
+        wmsFormat,
+        wmsVersion,
+        wmsTransparent,
+        wmsTileSize,
+        wmsTime,
+        wmsExtraParams,
+        timeFormat,
+        null);
   }
 
   @Override
@@ -102,7 +148,8 @@ public record WmsLayer(
         wmsTileSize,
         wmsTime,
         wmsExtraParams,
-        timeFormat);
+        timeFormat,
+        policy);
   }
 
   /** True when the server speaks WMS 1.1.1, which names the CRS parameter {@code SRS}. */

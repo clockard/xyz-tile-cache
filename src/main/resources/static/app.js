@@ -61,6 +61,7 @@ let lfPmtilesSection, lfPmtilesFiles, lfPmtilesHint;
 let lfWmsSection, lfWmsLayers, lfWmsStyles, lfWmsFormat, lfWmsVersion;
 let lfWmsTileSize, lfWmsTransparent, lfWmsTime;
 let lfAttribution, lfMaxZoom, lfExpiration, lfAllowedUsers, lfAllowedGroups;
+let lfPolicySection, lfMaxRps, lfMaxConcurrent, lfCacheQuota, lfPreloadAllowed;
 let lfStyleSection, lfFormat, lfTileSize, lfHidpi, lfStyleSources, lfStyles;
 let lfStyleLayersRow, lfStyleLayers, lfStyleLayerFilter;
 // The style whose sources the form lists: { url, sources } once loaded, null otherwise.
@@ -169,6 +170,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   lfSourceResMax      = document.getElementById('lf-source-res-max');
   lfEncoding.addEventListener('change', updateSourceResolutionRow);
   lfExpiration        = document.getElementById('lf-expiration');
+  lfPolicySection     = document.getElementById('lf-policy-section');
+  lfMaxRps            = document.getElementById('lf-max-rps');
+  lfMaxConcurrent     = document.getElementById('lf-max-concurrent');
+  lfCacheQuota        = document.getElementById('lf-cache-quota');
+  lfPreloadAllowed    = document.getElementById('lf-preload-allowed');
   lfAllowedUsers      = document.getElementById('lf-allowed-users');
   lfAllowedGroups     = document.getElementById('lf-allowed-groups');
   lfStyleSection      = document.getElementById('lf-style-section');
@@ -1754,8 +1760,22 @@ function buildPreloadLayerCheckboxes() {
     // Covers LOCAL, whose urlTemplate is always null, as well as any other source-less layer.
     if (!canPreload(layer)) return;
     if (layerHasTimeComponent(layer)) return;
-    appendPreloadLayerRow(id, layer.name || id, { recommended: false, checked: false });
+    // Shown but not selectable, so the user learns why a layer they expect is missing.
+    const forbidden = !preloadAllowed(layer);
+    appendPreloadLayerRow(id, layer.name || id, {
+      recommended: false,
+      checked: false,
+      disabledReason: forbidden
+        ? "This source's terms forbid bulk downloads (policy.preloadAllowed: false). " +
+          'Tiles you view on the map are still cached.'
+        : null,
+    });
   });
+}
+
+/** Mirrors LayerPolicy.isPreloadAllowed() on the server. */
+function preloadAllowed(layer) {
+  return !(layer && layer.policy && layer.policy.preloadAllowed === false);
 }
 
 /**
@@ -1775,16 +1795,19 @@ function layerHasTimeComponent(layer) {
   return typeof layer.urlTemplate === 'string' && layer.urlTemplate.includes('{time}');
 }
 
-function appendPreloadLayerRow(key, label, { recommended, checked }) {
+function appendPreloadLayerRow(key, label, { recommended, checked, disabledReason = null }) {
   const row = document.createElement('div');
-  row.className = 'preload-layer-row';
+  row.className = 'preload-layer-row' + (disabledReason ? ' preload-layer-disabled' : '');
   row.dataset.key = key;
   const id = `preload-layer-${cssEscape(key)}`;
   row.innerHTML =
-    `<input type="checkbox" id="${id}" ${checked ? 'checked' : ''}>` +
+    `<input type="checkbox" id="${id}" ${checked && !disabledReason ? 'checked' : ''} ` +
+    `${disabledReason ? 'disabled' : ''}>` +
     `<label for="${id}">${escapeHtml(label)}</label>` +
     (recommended ? '<span class="recommended-tag">Recommended</span>' : '') +
+    (disabledReason ? '<span class="recommended-tag not-allowed-tag">Preload not allowed</span>' : '') +
     '<span class="tile-estimate"></span>';
+  if (disabledReason) row.title = disabledReason;
   row.querySelector('input').addEventListener('change', updatePreloadEstimates);
   preloadLayersContainer.appendChild(row);
 }
@@ -2559,6 +2582,12 @@ function populateLayerForm(layer) {
   lfSourceResMin.value = sourceRes ? sourceRes.min : '';
   lfSourceResMax.value = sourceRes ? sourceRes.max : '';
   lfExpiration.value = layer ? (layer.tileExpirationMinutes || 0) : 0;
+  const policy = (layer && layer.policy) || {};
+  lfMaxRps.value = policy.maxRequestsPerSecond ?? '';
+  lfMaxConcurrent.value = policy.maxConcurrentRequests ?? '';
+  lfCacheQuota.value =
+    policy.maxCacheBytes == null ? '' : Math.round(policy.maxCacheBytes / (1024 * 1024));
+  lfPreloadAllowed.checked = policy.preloadAllowed !== false;
   lfAllowedUsers.value = layer ? (layer.allowedUsers || []).join(', ') : '';
   lfAllowedGroups.value = layer ? (layer.allowedGroups || []).join(', ') : '';
   lfWmtsLayer.value = layer ? (layer.wmtsLayerName || '') : '';
@@ -2605,6 +2634,7 @@ function onSourceTypeChange() {
   if (type === 'STYLE' && !stylePreview) scheduleStylePreview(0);
   lfUrlRow.classList.toggle('hidden', type === 'LOCAL');
   lfEncodingRow.classList.toggle('hidden', !['XYZ', 'PMTILES', 'LOCAL'].includes(type));
+  lfPolicySection.classList.toggle('hidden', !POLICY_TYPES.includes(type));
   updateSourceResolutionRow();
   document.getElementById('lf-url-label').textContent =
     type === 'STYLE' ? 'Style URL (style.json) *' : 'URL Template *';
@@ -2623,6 +2653,22 @@ function onSourceTypeChange() {
         + ' All archives in a layer must hold the same kind of tile \u2014 put a raster archive in'
         + ' its own layer.';
   }
+}
+
+/** Source types that carry a LayerPolicy (they fetch tiles from an upstream). */
+const POLICY_TYPES = ['XYZ', 'WMTS_REST', 'WMTS_KVP', 'WMS', 'STYLE'];
+
+/** The policy fields of the layer form; null when none is set (the server's default). */
+function readPolicy() {
+  const num = (el) => (el.value.trim() === '' ? null : Number(el.value));
+  const quotaMb = num(lfCacheQuota);
+  const policy = {
+    preloadAllowed: lfPreloadAllowed.checked ? null : false,
+    maxRequestsPerSecond: num(lfMaxRps) || null,
+    maxConcurrentRequests: num(lfMaxConcurrent) || null,
+    maxCacheBytes: quotaMb == null ? null : Math.round(quotaMb * 1024 * 1024),
+  };
+  return Object.values(policy).some((v) => v !== null) ? policy : null;
 }
 
 /** Files chosen in the PMTiles section, if any. */
@@ -2662,6 +2708,9 @@ function readLayerForm() {
     allowedUsers: splitList(lfAllowedUsers.value),
     allowedGroups: splitList(lfAllowedGroups.value)
   };
+  if (POLICY_TYPES.includes(sourceType)) {
+    layer.policy = readPolicy();
+  }
   // Keep TileJSON metadata the form does not edit (vector format, zoom range, DEM encoding):
   // dropping it would change how the layer's cached tiles are read.
   const existing = editingLayerName ? layerMap[editingLayerName] : null;

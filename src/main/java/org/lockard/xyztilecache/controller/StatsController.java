@@ -60,6 +60,20 @@ class StatsController {
     return ResponseEntity.accepted().build();
   }
 
+  private StatsResponse.LayerStats layerStats(Layer layer) {
+    String id = layer.effectiveId();
+    var state = layerStore.getRuntimeState(id);
+    Long quota = layer.effectivePolicy().maxCacheBytes();
+    return new StatsResponse.LayerStats(
+        id,
+        state.getTilesServed(),
+        inventory.tiles(id),
+        inventory.bytes(id),
+        state.getUpstreamRequests(),
+        state.getUpstreamThrottled(),
+        quota == null ? 0 : quota);
+  }
+
   @GetMapping("/stats")
   ResponseEntity<StatsResponse> get() {
     // Same per-layer read ACL as /layers: don't leak ACL'd layer ids to callers who can't
@@ -69,16 +83,7 @@ class StatsController {
         layerStore.getLayers().values().stream()
             .filter(l -> layerAccessService.canRead(l, auth))
             .toList();
-    List<StatsResponse.LayerStats> layerStats =
-        layers.stream()
-            .map(
-                l ->
-                    new StatsResponse.LayerStats(
-                        l.effectiveId(),
-                        layerStore.getRuntimeState(l.effectiveId()).getTilesServed(),
-                        inventory.tiles(l.effectiveId()),
-                        inventory.bytes(l.effectiveId())))
-            .toList();
+    List<StatsResponse.LayerStats> layerStats = layers.stream().map(this::layerStats).toList();
     // Totals are summed from the visible layers so they agree with the array above rather than
     // reporting cache-wide figures a restricted caller cannot account for.
     long totalServed =
