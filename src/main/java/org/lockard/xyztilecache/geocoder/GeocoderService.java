@@ -198,7 +198,10 @@ public class GeocoderService {
       }
       try (Lease lease = lease(area)) {
         if (lease == null) continue;
-        hits.addAll(lease.index().search(params.query(), filters, params.limit() * 3 + 5));
+        hits.addAll(
+            rescore(
+                params.query(),
+                lease.index().search(params.query(), filters, params.limit() * 3 + 5)));
       }
     }
     hits.sort(Comparator.comparingDouble(GeocoderIndex.Hit::score).reversed());
@@ -210,6 +213,39 @@ public class GeocoderService {
       if (params.dedupe() && !seen.add(dedupeKey(p))) continue;
       out.add(p);
       if (out.size() >= params.limit()) break;
+    }
+    return out;
+  }
+
+  /**
+   * Scores comparable across areas. Lucene's text scores depend on each index's word statistics (a
+   * word rare in a country-sized index outscores the same match in a small world index), so they
+   * only count relative to the area's best hit; how well the place's own name matches the query and
+   * its importance decide between areas.
+   */
+  static List<GeocoderIndex.Hit> rescore(String query, List<GeocoderIndex.Hit> hits) {
+    if (hits.isEmpty()) return hits;
+    double top = hits.getFirst().score();
+    String firstPart = query.contains(",") ? query.substring(0, query.indexOf(',')) : query;
+    String wanted = GeocoderIndex.normalize(firstPart);
+    List<String> words = GeocoderIndex.tokens(firstPart);
+    List<GeocoderIndex.Hit> out = new ArrayList<>(hits.size());
+    for (GeocoderIndex.Hit h : hits) {
+      GeoPlace p = h.place();
+      boolean exact = false;
+      Set<String> nameWords = new HashSet<>();
+      List<String> names = new ArrayList<>();
+      if (p.name() != null) names.add(p.name());
+      if (p.names() != null) names.addAll(p.names().values());
+      for (String n : names) {
+        if (GeocoderIndex.normalize(n).equals(wanted)) exact = true;
+        nameWords.addAll(GeocoderIndex.tokens(n));
+      }
+      long covered = words.stream().filter(nameWords::contains).count();
+      double cover = words.isEmpty() ? 0 : (double) covered / words.size();
+      double relative = top > 0 ? h.score() / top : 0;
+      double score = (exact ? 2 : 0) + cover + 2 * p.importance() + 0.5 * relative;
+      out.add(new GeocoderIndex.Hit(p, score));
     }
     return out;
   }
