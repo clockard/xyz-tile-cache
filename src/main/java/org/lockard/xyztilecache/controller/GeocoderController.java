@@ -16,6 +16,7 @@ import org.lockard.xyztilecache.geocoder.GeoPlace;
 import org.lockard.xyztilecache.geocoder.GeocoderService;
 import org.lockard.xyztilecache.geocoder.NominatimFormatter;
 import org.lockard.xyztilecache.geocoder.NominatimFormatter.Format;
+import org.lockard.xyztilecache.geocoder.NominatimProxy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -54,10 +55,13 @@ class GeocoderController {
   private static final int MAX_LOOKUP_IDS = 50;
 
   private final GeocoderService geocoder;
+  private final NominatimProxy upstream;
   private final XyzConfiguration.Geocoder settings;
 
-  GeocoderController(GeocoderService geocoder, XyzConfiguration configuration) {
+  GeocoderController(
+      GeocoderService geocoder, NominatimProxy upstream, XyzConfiguration configuration) {
     this.geocoder = geocoder;
+    this.upstream = upstream;
     this.settings = configuration.getGeocoder();
   }
 
@@ -105,6 +109,10 @@ class GeocoderController {
     } catch (IllegalArgumentException e) {
       throw new BadRequest(e.getMessage());
     }
+    if (places.isEmpty()) {
+      Optional<ResponseEntity<?>> fallback = upstream("search", params, request, format);
+      if (fallback.isPresent()) return fallback.get();
+    }
     return ok(NominatimFormatter.list(places, options(params, request, format, false, query)));
   }
 
@@ -126,6 +134,10 @@ class GeocoderController {
     int zoom = intParam(params, "zoom", 18);
     Optional<GeoPlace> place =
         geocoder.reverse(lat, lon, zoom, layers(param(params, "layer")), auth());
+    if (place.isEmpty()) {
+      Optional<ResponseEntity<?>> fallback = upstream("reverse", params, request, format);
+      if (fallback.isPresent()) return fallback.get();
+    }
     return ok(NominatimFormatter.single(place, options(params, request, format, true, null)));
   }
 
@@ -153,13 +165,17 @@ class GeocoderController {
       throw new BadRequest("Parameter 'osm_ids': at most " + MAX_LOOKUP_IDS + " ids.");
     }
     List<GeoPlace> places = geocoder.lookup(keys, auth());
+    if (places.isEmpty()) {
+      Optional<ResponseEntity<?>> fallback = upstream("lookup", params, request, format);
+      if (fallback.isPresent()) return fallback.get();
+    }
     return ok(NominatimFormatter.list(places, options(params, request, format, false, null)));
   }
 
   @GetMapping(value = {"/status", "/status.php"})
   ResponseEntity<?> status(@RequestParam(value = "format", required = false) String format) {
     Authentication auth = auth();
-    boolean hasData = !geocoder.readableAreas(auth).isEmpty();
+    boolean hasData = !geocoder.readableAreas(auth).isEmpty() || upstream.allowedFor(auth);
     if ("json".equalsIgnoreCase(format)) {
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("status", hasData ? 0 : 700);
@@ -171,6 +187,29 @@ class GeocoderController {
     return ResponseEntity.status(hasData ? HttpStatus.OK : HttpStatus.INTERNAL_SERVER_ERROR)
         .contentType(MediaType.TEXT_PLAIN)
         .body(hasData ? "OK" : "ERROR: No database");
+  }
+
+  /**
+   * Upstream Nominatim's answer when no local area has one (and the caller may use the fallback),
+   * passed through as is. {@code X-Geocoder-Source} says whether it came from upstream or its
+   * cache.
+   */
+  private Optional<ResponseEntity<?>> upstream(
+      String endpoint,
+      MultiValueMap<String, String> params,
+      HttpServletRequest request,
+      Format format) {
+    if (!upstream.allowedFor(auth())) return Optional.empty();
+    return upstream
+        .answer(endpoint, params, format.parameter(), request.getHeader("Accept-Language"))
+        .map(
+            a ->
+                ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header(
+                        "X-Geocoder-Source",
+                        a.origin() == NominatimProxy.Origin.CACHE ? "upstream-cache" : "upstream")
+                    .body(a.body()));
   }
 
   // ── Parameters ──────────────────────────────────────────────────────────
