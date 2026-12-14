@@ -147,8 +147,41 @@ Layers are the tile sources the proxy knows about. Each layer needs an `id` (use
 | `allowedUsers` | `[]` | Read-access ACL — usernames from the JWT `preferred_username` claim. |
 | `allowedGroups` | `[]` | Read-access ACL — group names from the JWT `groups` claim. |
 | `encoding` | — | `terrarium` or `mapbox`: the layer's tiles are elevation data (terrain-RGB) — see [Elevation (DEM) layers](#elevation-dem-layers). `XYZ`, `LOCAL` and `PMTILES` only. |
+| `policy` | — | Upstream and disk policy, see [Using public tile sources responsibly](#using-public-tile-sources-responsibly). `XYZ`, `WMTS_*`, `WMS` and `STYLE` only. |
 
 Empty `allowedUsers` and `allowedGroups` together mean "public layer". A layer with either list non-empty requires authentication for reads; admins always pass.
+
+#### Using public tile sources responsibly
+
+Public tile servers are run on donations and goodwill, and most have usage policies. [OpenStreetMap's](https://operations.osmfoundation.org/policies/tiles/) forbids bulk downloading (preloading an area) and requires a User-Agent that identifies the application and how to reach its operator. Each fetching layer can carry a `policy`:
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `policy.preloadAllowed` | `true` | `false` refuses preloads (`POST /preloads` answers 400) and skips the layer in startup `boundingBoxes`. Tiles viewed on the map are still fetched and cached. The bundled `osm` and `osm-us` layers set it. |
+| `policy.maxRequestsPerSecond` | no limit | Upstream requests per second for this layer, evenly spaced. |
+| `policy.maxConcurrentRequests` | no limit | Upstream requests in flight at once for this layer. |
+| `policy.maxCacheBytes` | `xyz.cache.defaultLayerMaxBytes` | Disk quota for the layer's cached tiles, see [Cache lifecycle](#cache-lifecycle). `0` = unlimited. |
+
+```yaml
+xyz:
+  upstream:
+    contact: "ops@example.com"        # appended to the User-Agent: xyz-tile-cache/1.7.0 (+ops@example.com)
+    userAgent: ""                     # replace the whole User-Agent; a layer's own header wins
+    maxWaitMillis: 5000               # a map request waits this long for a rate-limited source
+    maxRetryAfterSeconds: 3600        # cap on how long a 429/503 Retry-After blocks a layer
+    hostLimits:                       # requests/second per host, shared by every layer on it
+      "[tile.openstreetmap.org]": 2   # brackets keep the dots in the key
+  layers:
+    - id: osm
+      urlTemplate: "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+      policy:
+        preloadAllowed: false
+        maxRequestsPerSecond: 2
+```
+
+- **Rate limits** delay requests rather than drop them. A map request that would wait longer than `xyz.upstream.maxWaitMillis` gets the stale cached tile if there is one, else `503`; preloads always wait, so they run at the allowed rate. Waiting is not a source failure, so it never trips the circuit breaker.
+- **429 / Retry-After**: a `429` (or a `503` with `Retry-After`) blocks the layer for the time the source asked for (1 minute when it does not say), capped by `maxRetryAfterSeconds`. Requests in that window are answered from the cache or with `503`, without contacting the source. `/stats` counts them per layer in `upstreamThrottled`, and Prometheus in `xyz_upstream_throttled_total`.
+- **User-Agent**: tile, style and TileJSON requests send `xyz-tile-cache/<version>`, plus `(+<contact>)` when `xyz.upstream.contact` is set. Set a `User-Agent` in a layer's `headers` to override it for that layer.
 
 #### XYZ (standard slippy map)
 
@@ -857,13 +890,17 @@ Offline mode can also be set at startup via `xyz.offline` in `application.yml` o
   "cachedBytes": 19837452288,
   "diskFreeBytes": 132100997120,
   "layers": [
-    { "name": "osm", "tilesServedByInstance": 20000, "cachedTiles": 512004, "cachedBytes": 11238844416 },
-    { "name": "esri-satellite", "tilesServedByInstance": 25230, "cachedTiles": 300000, "cachedBytes": 8598607872 }
+    { "name": "osm", "tilesServedByInstance": 20000, "cachedTiles": 512004, "cachedBytes": 11238844416,
+      "upstreamRequests": 9120, "upstreamThrottled": 0, "maxCacheBytes": 0 },
+    { "name": "esri-satellite", "tilesServedByInstance": 25230, "cachedTiles": 300000, "cachedBytes": 8598607872,
+      "upstreamRequests": 14002, "upstreamThrottled": 2, "maxCacheBytes": 10737418240 }
   ]
 }
 ```
 
 `cachedTiles` and `cachedBytes` come from the [cached-tile inventory](#cached-tile-inventory) and describe the shared tile directory, so unlike the serve counters they survive a restart. The top-level totals sum only the layers in the `layers` array, so a caller who cannot read a layer never sees its volume through the total either.
+
+`upstreamRequests` and `upstreamThrottled` count this instance's requests to the layer's source and the responses that asked it to slow down. `maxCacheBytes` is the layer's disk quota (`0` = unlimited).
 
 The serve counters are in-memory and reset on restart. With multiple instances behind a load balancer, query each one individually and aggregate client-side.
 

@@ -24,18 +24,50 @@ public record XyzLayer(
     @JsonProperty("allowedGroups") List<String> allowedGroups,
     @JsonProperty("headers") Map<String, String> headers,
     @JsonProperty("timeFormat") String timeFormat,
-    @JsonProperty("sourceInfo") TileSourceInfo sourceInfo)
+    @JsonProperty("sourceInfo") TileSourceInfo sourceInfo,
+    @JsonProperty("policy") LayerPolicy policy)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
 
   public XyzLayer {
+    policy = LayerPolicy.orNull(policy);
     // JSON API callers may omit maxZoom (primitive default 0), which would 404 every z>0 tile.
     if (maxZoom <= 0) maxZoom = 22;
     if (timeFormat == null || timeFormat.isBlank()) timeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
     headers = headers == null ? Map.of() : Map.copyOf(headers);
+  }
+
+  /** Layer without a {@link LayerPolicy}. */
+  public XyzLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      Map<String, String> headers,
+      String timeFormat,
+      TileSourceInfo sourceInfo) {
+    this(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        headers,
+        timeFormat,
+        sourceInfo,
+        null);
   }
 
   /** Layer without TileJSON metadata (the shape used before vector XYZ sources). */
@@ -113,7 +145,8 @@ public record XyzLayer(
         allowedGroups,
         headers,
         timeFormat,
-        sourceInfo);
+        sourceInfo,
+        policy);
   }
 
   /** Builds the upstream tile URL by substituting z/x/y/time. {@code y} is always XYZ order. */

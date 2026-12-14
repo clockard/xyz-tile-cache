@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.lockard.xyztilecache.XyzUtil;
+import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
@@ -117,6 +118,17 @@ public class PreloadService {
 
     if (validLayers.isEmpty()) {
       return null;
+    }
+    List<String> forbidden =
+        validLayers.stream()
+            .filter(id -> !layerStore.getLayers().get(id).effectivePolicy().isPreloadAllowed())
+            .sorted()
+            .toList();
+    if (!forbidden.isEmpty()) {
+      throw new IllegalArgumentException(
+          "Preloading is not allowed for layer(s) "
+              + String.join(", ", forbidden)
+              + ": their source's terms forbid bulk downloads (policy.preloadAllowed: false).");
     }
 
     // One PMTiles extract per preload: a PMTILES layer, or else a STYLE layer's PMTiles source
@@ -228,7 +240,20 @@ public class PreloadService {
   /** Synchronous xyz preload used by startup bounding-box initialization. */
   public void preloadXyzTiles(Set<String> layerNames, BoundingBox bbox) {
     Set<String> validLayers =
-        layerNames.stream().filter(layerStore.getLayers()::containsKey).collect(Collectors.toSet());
+        layerNames.stream()
+            .filter(layerStore.getLayers()::containsKey)
+            .filter(
+                id -> {
+                  boolean allowed =
+                      layerStore.getLayers().get(id).effectivePolicy().isPreloadAllowed();
+                  if (!allowed) {
+                    LOGGER.warn(
+                        "Skipping startup preload of layer '{}': policy.preloadAllowed is false.",
+                        id);
+                  }
+                  return allowed;
+                })
+            .collect(Collectors.toSet());
     if (validLayers.isEmpty()) return;
     // Startup preloads have no preload record, so there is nothing to cancel them through.
     runXyzPreload(validLayers, bbox, null, new AtomicBoolean());
@@ -419,9 +444,11 @@ public class PreloadService {
                   () -> {
                     try {
                       if (cancelled.get()) return;
-                      tileCache.get(tile);
+                      // Bulk: rate-limited sources make the preload wait rather than fail.
+                      UpstreamThrottle.bulk(() -> tileCache.get(tile));
                       if (counter != null) counter.recordCompleted();
-                    } catch (RuntimeException e) {
+                    } catch (Exception e) {
+                      if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                       if (counter != null) counter.recordFailed();
                       LOGGER.error(
                           "Error pre-loading bounding box tile: {}.",

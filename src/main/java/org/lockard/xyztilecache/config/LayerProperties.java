@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.LayerPolicy;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.ResolutionRange;
@@ -74,6 +75,9 @@ public class LayerProperties {
   private boolean wmsTime = false;
   private Map<String, String> wmsExtraParams = new HashMap<>();
 
+  /** Upstream and disk policy (XYZ, WMTS, WMS and STYLE layers). */
+  private LayerPolicy policy;
+
   public Layer toLayer() {
     return switch (sourceType) {
       case XYZ ->
@@ -92,7 +96,8 @@ public class LayerProperties {
               sourceInfo != null
                   ? sourceInfo
                   : TileSourceInfo.orNull(
-                      minZoom, tileSize, encoding, scheme, null, null, null, sourceResolution));
+                      minZoom, tileSize, encoding, scheme, null, null, null, sourceResolution),
+              policy);
       case WMTS_REST ->
           new WmtsRestLayer(
               id,
@@ -105,7 +110,8 @@ public class LayerProperties {
               allowedUsers,
               allowedGroups,
               headers,
-              timeFormat);
+              timeFormat,
+              policy);
       case WMTS_KVP ->
           new WmtsKvpLayer(
               id,
@@ -123,7 +129,8 @@ public class LayerProperties {
               wmtsStyle,
               wmtsFormat,
               wmtsTime,
-              timeFormat);
+              timeFormat,
+              policy);
       case WMS ->
           new WmsLayer(
               id,
@@ -144,7 +151,8 @@ public class LayerProperties {
               wmsTileSize,
               wmsTime,
               wmsExtraParams,
-              timeFormat);
+              timeFormat,
+              policy);
       case LOCAL ->
           new LocalLayer(
               id,
@@ -186,7 +194,8 @@ public class LayerProperties {
               allowedGroups,
               excludedSources,
               excludedLayers,
-              styles);
+              styles,
+              policy);
     };
   }
 
@@ -476,5 +485,13 @@ public class LayerProperties {
 
   public void setStyles(java.util.Map<String, String> styles) {
     this.styles = styles;
+  }
+
+  public LayerPolicy getPolicy() {
+    return policy;
+  }
+
+  public void setPolicy(LayerPolicy policy) {
+    this.policy = policy;
   }
 }

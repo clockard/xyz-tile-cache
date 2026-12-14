@@ -853,6 +853,15 @@ body {
   letter-spacing: 0.04em;
 }
 
+.preload-layer-row .not-allowed-tag {
+  color: #b26a00;
+}
+
+.preload-layer-disabled label {
+  color: #999;
+  cursor: not-allowed;
+}
+
 .preload-layer-row .tile-estimate {
   font-family: ui-monospace, monospace;
   font-size: 0.74rem;

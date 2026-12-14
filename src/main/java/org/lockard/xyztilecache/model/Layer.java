@@ -78,6 +78,21 @@ public sealed interface Layer
   @JsonProperty("sourceType")
   SourceType sourceType();
 
+  /**
+   * Upstream and disk policy (rate limits, preloads, cache quota); null when the layer has none.
+   * Only layers that fetch tiles (XYZ, WMTS, WMS, STYLE) carry one. Prefer {@link
+   * #effectivePolicy()}.
+   */
+  default LayerPolicy policy() {
+    return null;
+  }
+
+  /** {@link #policy()}, or {@link LayerPolicy#DEFAULT} when the layer has none. */
+  @JsonIgnore
+  default LayerPolicy effectivePolicy() {
+    return LayerPolicy.orDefault(policy());
+  }
+
   /** Returns a copy of this layer with the given id. Used when a path id overrides a body id. */
   Layer withId(String newId);
 

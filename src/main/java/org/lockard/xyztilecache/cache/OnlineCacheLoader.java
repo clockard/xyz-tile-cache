@@ -41,6 +41,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
   private static final Logger LOGGER = LoggerFactory.getLogger(OnlineCacheLoader.class);
 
   static final String UPSTREAM_FETCH_TIMER = "xyz_upstream_fetch_seconds";
+  static final String THROTTLED_COUNTER = "xyz_upstream_throttled_total";
 
   private final XyzConfiguration configuration;
   private final LayerStore layerStore;
@@ -54,6 +55,8 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
 
   private final MeterRegistry meterRegistry;
 
+  private final UpstreamThrottle throttle;
+
   private final ConcurrentMap<String, CountDownLatch> retryLatches = new ConcurrentHashMap<>();
 
   public OnlineCacheLoader(
@@ -66,7 +69,8 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
         tileWriter,
         layerStore,
         meterRegistry,
-        new TileLayerResolver(layerStore, null));
+        new TileLayerResolver(layerStore, null),
+        new UpstreamThrottle(configuration));
   }
 
   @Autowired
@@ -75,8 +79,10 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       final TileWriter tileWriter,
       final LayerStore layerStore,
       final MeterRegistry meterRegistry,
-      final TileLayerResolver resolver) {
+      final TileLayerResolver resolver,
+      final UpstreamThrottle throttle) {
     this.configuration = configuration;
+    this.throttle = throttle;
     this.layerStore = layerStore;
     this.resolver = resolver;
     offlineCacheLoader = new OfflineCacheLoader(configuration, layerStore, resolver);
@@ -190,31 +196,46 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
   private byte[] loadTileOnline(final Tile tile, final Layer layer, final LayerRuntimeState state)
       throws InterruptedException, IOException, URISyntaxException {
     LOGGER.debug("Loading tile {} from an online source.", tile);
+    final URI uri = new URI(buildTileUrl(tile, layer));
     final byte[] tileData;
-    Timer.Sample sample = Timer.start(meterRegistry);
-    try {
-      tileData = getTileFromSource(tile, layer);
-    } catch (UpstreamTileNotFoundException e) {
-      // The source answered; a missing tile is not a source failure.
+    // Waiting for a rate-limit slot is not a source failure: it stays outside the breaker.
+    try (UpstreamThrottle.Permit ignored = throttle.acquire(layer, uri)) {
+      Timer.Sample sample = Timer.start(meterRegistry);
+      state.incrementUpstreamRequests();
+      try {
+        tileData = getTileFromSource(tile, layer, uri);
+      } catch (UpstreamThrottledException e) {
+        state.sourceThrottled(e.retryAfter());
+        sample.stop(upstreamTimer(layer.effectiveId(), "throttled"));
+        meterRegistry.counter(THROTTLED_COUNTER, "layer", layer.effectiveId()).increment();
+        LOGGER.warn(
+            "Source for layer {} asked to back off for {} s (HTTP {}).",
+            layer.effectiveId(),
+            e.retryAfter().toSeconds(),
+            e.status());
+        throw e;
+      } catch (UpstreamTileNotFoundException e) {
+        // The source answered; a missing tile is not a source failure.
+        state.sourceSucceeded();
+        sample.stop(upstreamTimer(layer.effectiveId(), "not_found"));
+        throw e;
+      } catch (InterruptedException | IOException e) {
+        state.sourceFailed();
+        sample.stop(upstreamTimer(layer.effectiveId(), "failure"));
+        throw e;
+      }
+
+      if (tileData != null && tileData.length > 0) {
+        state.sourceSucceeded();
+        sample.stop(upstreamTimer(layer.effectiveId(), "success"));
+        tileWriter.storeTile(tile, tileData);
+        return tileData;
+      }
+      // Empty body: the source answered but has no tile — also not a source failure.
       state.sourceSucceeded();
       sample.stop(upstreamTimer(layer.effectiveId(), "not_found"));
-      throw e;
-    } catch (InterruptedException | IOException | URISyntaxException e) {
-      state.sourceFailed();
-      sample.stop(upstreamTimer(layer.effectiveId(), "failure"));
-      throw e;
+      throw new UpstreamTileNotFoundException("Empty tile body for %s.".formatted(tile));
     }
-
-    if (tileData != null && tileData.length > 0) {
-      state.sourceSucceeded();
-      sample.stop(upstreamTimer(layer.effectiveId(), "success"));
-      tileWriter.storeTile(tile, tileData);
-      return tileData;
-    }
-    // Empty body: the source answered but has no tile — also not a source failure.
-    state.sourceSucceeded();
-    sample.stop(upstreamTimer(layer.effectiveId(), "not_found"));
-    throw new UpstreamTileNotFoundException("Empty tile body for %s.".formatted(tile));
   }
 
   private Timer upstreamTimer(String layerId, String outcome) {
@@ -249,29 +270,43 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
         .format(java.time.format.DateTimeFormatter.ofPattern(pattern));
   }
 
-  private byte[] getTileFromSource(Tile tile, Layer layer)
-      throws InterruptedException, IOException, URISyntaxException {
-    final var url = buildTileUrl(tile, layer);
-    LOGGER.debug("Tile url for {}: {}", tile, url);
+  private byte[] getTileFromSource(Tile tile, Layer layer, URI uri)
+      throws InterruptedException, IOException {
+    LOGGER.debug("Tile url for {}: {}", tile, uri);
     final var requestBuilder =
-        HttpRequest.newBuilder(new URI(url))
+        HttpRequest.newBuilder(uri)
             .GET()
             .timeout(Duration.of(configuration.getTileTimeoutSeconds(), ChronoUnit.SECONDS));
     final var layerHeaders = layer.headers();
     layerHeaders.forEach(requestBuilder::header);
-    // User-Agent needed for some sources to respond properly
-    requestBuilder.header(
-        "User-Agent",
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36");
+    // Identify the cache honestly (tile usage policies ask for it) unless the layer sets its own.
+    if (layerHeaders.keySet().stream().noneMatch("User-Agent"::equalsIgnoreCase)) {
+      requestBuilder.header("User-Agent", throttle.userAgent());
+    }
 
     var response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofByteArray());
-    if (response.statusCode() == 404) {
+    int status = response.statusCode();
+    if (status == 404) {
       throw new UpstreamTileNotFoundException("Upstream returned HTTP 404 for tile " + tile);
     }
-    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-      throw new IOException(
-          "Upstream returned HTTP " + response.statusCode() + " for tile " + tile);
+    var retryAfter = RetryAfter.parse(response.headers().firstValue("Retry-After").orElse(null));
+    if (status == 429 || (status == 503 && retryAfter.isPresent())) {
+      // A 429 without Retry-After still means "slow down": back off for a minute.
+      java.time.Duration wait = retryAfter.orElse(java.time.Duration.ofMinutes(1));
+      if (wait.compareTo(maxRetryAfter()) > 0) {
+        wait = maxRetryAfter();
+      }
+      throw new UpstreamThrottledException(
+          "Upstream returned HTTP " + status + " for tile " + tile, status, wait);
+    }
+    if (status < 200 || status >= 300) {
+      throw new IOException("Upstream returned HTTP " + status + " for tile " + tile);
     }
     return response.body();
+  }
+
+  private java.time.Duration maxRetryAfter() {
+    return java.time.Duration.ofSeconds(
+        Math.max(1, configuration.getUpstream().getMaxRetryAfterSeconds()));
   }
 }

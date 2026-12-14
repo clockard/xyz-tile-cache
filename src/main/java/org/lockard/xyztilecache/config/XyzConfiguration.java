@@ -55,6 +55,8 @@ public class XyzConfiguration {
 
   private final Elevation elevation = new Elevation();
 
+  private final Upstream upstream = new Upstream();
+
   private final Map<String, Layer> layers = new ConcurrentHashMap<>();
 
   private List<BoundingBox> boundingBoxes = new ArrayList<>();
@@ -274,6 +276,83 @@ public class XyzConfiguration {
 
   public Elevation getElevation() {
     return elevation;
+  }
+
+  public Upstream getUpstream() {
+    return upstream;
+  }
+
+  /**
+   * How the cache behaves towards the tile sources it fetches from: how it identifies itself and
+   * how fast it may ask. Per-layer limits are in each layer's {@code policy}.
+   */
+  public static class Upstream {
+    /**
+     * User-Agent sent with tile and style requests. Empty: {@code xyz-tile-cache/<version>}, plus
+     * the contact when one is set. A layer's own {@code User-Agent} header wins.
+     */
+    private String userAgent = "";
+
+    /**
+     * How the operators of tile sources can reach you (an email address or URL), appended to the
+     * default User-Agent. OpenStreetMap's tile usage policy asks for one.
+     */
+    private String contact = "";
+
+    /**
+     * Longest a map tile request waits for a rate-limited source before it is answered as
+     * unavailable (stale tile if there is one). Preloads always wait.
+     */
+    private long maxWaitMillis = 5_000;
+
+    /**
+     * Requests per second per upstream host, for hosts several layers share, e.g. {@code
+     * tile.openstreetmap.org: 2}. Keys are host names (lower case).
+     */
+    private Map<String, Double> hostLimits = new java.util.LinkedHashMap<>();
+
+    /** Longest a 429/503 Retry-After may block a layer (longer values are capped). */
+    private long maxRetryAfterSeconds = 3_600;
+
+    public String getUserAgent() {
+      return userAgent;
+    }
+
+    public void setUserAgent(String userAgent) {
+      this.userAgent = userAgent == null ? "" : userAgent;
+    }
+
+    public String getContact() {
+      return contact;
+    }
+
+    public void setContact(String contact) {
+      this.contact = contact == null ? "" : contact;
+    }
+
+    public long getMaxWaitMillis() {
+      return maxWaitMillis;
+    }
+
+    public void setMaxWaitMillis(long maxWaitMillis) {
+      this.maxWaitMillis = maxWaitMillis;
+    }
+
+    public Map<String, Double> getHostLimits() {
+      return hostLimits;
+    }
+
+    public void setHostLimits(Map<String, Double> hostLimits) {
+      this.hostLimits = hostLimits == null ? new java.util.LinkedHashMap<>() : hostLimits;
+    }
+
+    public long getMaxRetryAfterSeconds() {
+      return maxRetryAfterSeconds;
+    }
+
+    public void setMaxRetryAfterSeconds(long maxRetryAfterSeconds) {
+      this.maxRetryAfterSeconds = maxRetryAfterSeconds;
+    }
   }
 
   /**

@@ -43,7 +43,8 @@ public record StyleLayer(
     @JsonProperty("allowedGroups") List<String> allowedGroups,
     @JsonProperty("excludedSources") List<String> excludedSources,
     @JsonProperty("excludedLayers") List<String> excludedLayers,
-    @JsonProperty("styles") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> styles)
+    @JsonProperty("styles") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> styles,
+    @JsonProperty("policy") LayerPolicy policy)
     implements Layer {
   // Every component is annotated explicitly: Jackson 3 links a record component to its
   // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
@@ -57,6 +58,7 @@ public record StyleLayer(
   }
 
   public StyleLayer {
+    policy = LayerPolicy.orNull(policy);
     if (format == null || format.isBlank()) format = "png";
     if (format.equals("jpeg")) format = "jpg";
     if (!FORMATS.contains(format)) {
@@ -88,6 +90,42 @@ public record StyleLayer(
       }
     }
     styles = Collections.unmodifiableMap(new TreeMap<>(styles));
+  }
+
+  /** Layer without a {@link LayerPolicy}. */
+  public StyleLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String format,
+      int tileSize,
+      int scale,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      List<String> excludedSources,
+      List<String> excludedLayers,
+      Map<String, String> styles) {
+    this(
+        id,
+        name,
+        urlTemplate,
+        format,
+        tileSize,
+        scale,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        excludedSources,
+        excludedLayers,
+        styles,
+        null);
   }
 
   /** As the canonical constructor, without named styles. */
@@ -222,6 +260,7 @@ public record StyleLayer(
         allowedGroups,
         excludedSources,
         excludedLayers,
-        styles);
+        styles,
+        policy);
   }
 }

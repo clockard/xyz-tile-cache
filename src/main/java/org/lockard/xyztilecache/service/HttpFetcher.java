@@ -6,14 +6,15 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Small GET client for style documents, TileJSON and style assets. */
 @Component
 public class HttpFetcher {
 
-  private static final String USER_AGENT = "xyz-tile-cache";
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
   /** A failed upstream request (bad status, network error or bad URL). */
@@ -38,8 +39,15 @@ public class HttpFetcher {
   }
 
   private final HttpClient client;
+  private final UpstreamThrottle throttle;
 
   public HttpFetcher(XyzConfiguration configuration) {
+    this(configuration, new UpstreamThrottle(configuration));
+  }
+
+  @Autowired
+  public HttpFetcher(XyzConfiguration configuration, UpstreamThrottle throttle) {
+    this.throttle = throttle;
     this.client =
         HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
@@ -62,7 +70,7 @@ public class HttpFetcher {
         HttpRequest.newBuilder(uri)
             .GET()
             .timeout(REQUEST_TIMEOUT)
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", throttle.userAgent())
             .build();
     try {
       HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
