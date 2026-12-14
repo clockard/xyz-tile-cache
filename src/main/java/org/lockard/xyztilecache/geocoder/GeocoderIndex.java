@@ -82,6 +82,9 @@ public final class GeocoderIndex implements Closeable {
   static final String DATA = "data";
   static final String GEOMETRY = "geometry";
 
+  /** A street further than this from a point inside a named lake or park loses to it. */
+  static final double DETAIL_STREET_DISTANCE_M = 50;
+
   /** Longest prefix the edge n-grams cover; longer typed words match whole words only. */
   static final int MAX_PREFIX = 20;
 
@@ -379,29 +382,13 @@ public final class GeocoderIndex implements Closeable {
 
   /**
    * The best answer at {@code lat,lon} for a detail level up to {@code maxRank}: the nearest
-   * street, address or POI (rank 26+) within a few hundred metres, else the finest area containing
-   * the point, else the nearest place node. The hit's score is its distance in metres.
+   * street, address or POI (rank 26+) within a few hundred metres, unless the point is inside a
+   * named lake, park or landuse (rank 22-25) and the street is further than {@link
+   * #DETAIL_STREET_DISTANCE_M}; else the finest area containing the point, or a finer place node
+   * nearby. The hit's score is its distance in metres (0 inside an area).
    */
   public Optional<Hit> reverse(double lat, double lon, int maxRank, Filters filters)
       throws IOException {
-    if (maxRank >= 26) {
-      for (double radius : new double[] {100, 400, 1500}) {
-        BooleanQuery.Builder q = new BooleanQuery.Builder();
-        q.add(IntPoint.newRangeQuery(RANK, 26, maxRank), Occur.FILTER);
-        q.add(
-            new BooleanQuery.Builder()
-                .add(LatLonPoint.newDistanceQuery(LOCATION, lat, lon, radius), Occur.SHOULD)
-                .add(
-                    LatLonShape.newDistanceQuery(
-                        SHAPE, ShapeField.QueryRelation.INTERSECTS, new Circle(lat, lon, radius)),
-                    Occur.SHOULD)
-                .build(),
-            Occur.FILTER);
-        addFilters(q, filters, false);
-        Optional<Hit> best = nearest(searcher.search(q.build(), 200), lat, lon, radius);
-        if (best.isPresent()) return best;
-      }
-    }
     int areaMax = Math.min(maxRank, 25);
     BooleanQuery.Builder q = new BooleanQuery.Builder();
     q.add(IntPoint.newRangeQuery(RANK, 1, areaMax), Occur.FILTER);
@@ -419,6 +406,31 @@ public final class GeocoderIndex implements Closeable {
         best = new Hit(h.place(), 0);
       }
     }
+
+    if (maxRank >= 26) {
+      for (double radius : new double[] {100, 400, 1500}) {
+        BooleanQuery.Builder near = new BooleanQuery.Builder();
+        near.add(IntPoint.newRangeQuery(RANK, 26, maxRank), Occur.FILTER);
+        near.add(
+            new BooleanQuery.Builder()
+                .add(LatLonPoint.newDistanceQuery(LOCATION, lat, lon, radius), Occur.SHOULD)
+                .add(
+                    LatLonShape.newDistanceQuery(
+                        SHAPE, ShapeField.QueryRelation.INTERSECTS, new Circle(lat, lon, radius)),
+                    Occur.SHOULD)
+                .build(),
+            Occur.FILTER);
+        addFilters(near, filters, false);
+        Optional<Hit> street = nearest(searcher.search(near.build(), 200), lat, lon, radius);
+        if (street.isPresent()) {
+          // Inside a named lake, park or landuse well away from any street: that is the answer.
+          boolean insideDetail = best != null && best.place().placeRank() >= 22;
+          if (!insideDetail || street.get().score() <= DETAIL_STREET_DISTANCE_M) return street;
+          return Optional.of(best);
+        }
+      }
+    }
+    if (best != null && best.place().placeRank() >= 22) return Optional.of(best);
 
     // A settlement or district drawn as a point, finer than the finest containing area and within
     // the distance it stands for (a village 2 km away, not 15).
