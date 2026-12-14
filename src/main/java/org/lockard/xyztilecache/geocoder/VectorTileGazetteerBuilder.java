@@ -44,21 +44,22 @@ public class VectorTileGazetteerBuilder {
   /** Place labels are also read every this many zooms below the harvest zoom. */
   private static final int PLACE_ZOOM_STEP = 3;
 
-  /** Label points of countries and states stand for their whole area, within these distances. */
-  private static final double COUNTRY_REACH_M = 1_500_000;
-
+  /** A region's label point stands for the region within this distance (same country only). */
   private static final double STATE_REACH_M = 400_000;
 
   private final LayerStore layerStore;
   private final TileSourceHandlerRegistry registry;
   private final TileJsonService tileJson;
   private final XyzConfiguration configuration;
+  private final CountryBoundaries countries;
 
   public VectorTileGazetteerBuilder(
       LayerStore layerStore,
       TileSourceHandlerRegistry registry,
       TileJsonService tileJson,
-      XyzConfiguration configuration) {
+      XyzConfiguration configuration,
+      CountryBoundaries countries) {
+    this.countries = countries;
     this.layerStore = layerStore;
     this.registry = registry;
     this.tileJson = tileJson;
@@ -99,6 +100,11 @@ public class VectorTileGazetteerBuilder {
           "The area covers %d tiles at zoom %d, more than xyz.geocoder.maxVectorTiles (%d): use a smaller bbox or a lower vectorMaxZoom."
               .formatted(tiles, zoom, max));
     }
+  }
+
+  /** Whether {@code layer} holds vector tiles to harvest. */
+  public boolean isVector(Layer layer) {
+    return tileJson.isVector(layer);
   }
 
   static int harvestZoom(GeocoderArea area, Layer layer) {
@@ -161,6 +167,7 @@ public class VectorTileGazetteerBuilder {
 
     progress.update("indexing", 0, found.size());
     AddressResolver resolver = new AddressResolver();
+    addCountries(found.values(), resolver);
     for (Harvest h : found.values()) addToResolver(h, resolver);
     BuildResult.Tally tally = new BuildResult.Tally();
     long indexed = 0;
@@ -230,19 +237,43 @@ public class VectorTileGazetteerBuilder {
     }
   }
 
+  /**
+   * Country polygons for addresses: the tiles' country labels have no extent, and the nearest label
+   * is often across a border. A country is named as its label in the tiles when one matches by
+   * Wikidata id (so names follow the tiles' language), else by Natural Earth's English name; a
+   * matching label also gets the country's ISO code.
+   */
+  private void addCountries(java.util.Collection<Harvest> harvests, AddressResolver resolver) {
+    Map<String, Harvest> labels = new java.util.HashMap<>();
+    for (Harvest h : harvests) {
+      String wikidata = h.tags.get("wikidata");
+      if ("country".equals(h.tags.get("place")) && wikidata != null && h.tags.get("name") != null) {
+        labels.putIfAbsent(wikidata, h);
+      }
+    }
+    for (CountryBoundaries.Country c : countries.countries()) {
+      Harvest label = c.wikidata() == null ? null : labels.get(c.wikidata());
+      if (label != null && c.iso() != null) {
+        label.tags.put("ISO3166-1", c.iso().toUpperCase(java.util.Locale.ROOT));
+      }
+      String name = label != null ? label.tags.get("name") : c.name();
+      if (name != null) {
+        resolver.addArea(new AddressResolver.Area(name, "country", 4, c.geometry(), c.iso()));
+      }
+    }
+  }
+
   private static void addToResolver(Harvest h, AddressResolver resolver) {
     String name = h.tags.get("name");
     if (name == null) return;
     String place = h.tags.get("place");
     if (place != null && OsmTags.PLACES.containsKey(place)) {
       OsmTags.PlaceType type = OsmTags.PLACES.get(place);
-      double reach =
-          switch (type.addressKey()) {
-            case "country" -> COUNTRY_REACH_M;
-            case "state" -> STATE_REACH_M;
-            default -> type.radius();
-          };
+      double reach = "state".equals(type.addressKey()) ? STATE_REACH_M : type.radius();
       Geometry g = h.geometry();
+      if ("country".equals(type.addressKey())) {
+        return; // countries come from their polygons (addCountries)
+      }
       if (g instanceof Geometry.Polygons polys) {
         resolver.addArea(
             new AddressResolver.Area(
@@ -251,7 +282,13 @@ public class VectorTileGazetteerBuilder {
         double[] p = g.representativePoint();
         resolver.addPlace(
             new AddressResolver.PlacePoint(
-                name, type.addressKey(), type.rank(), p[1], p[0], reach));
+                name,
+                type.addressKey(),
+                type.rank(),
+                p[1],
+                p[0],
+                reach,
+                resolver.countryAt(p[1], p[0])));
       }
     } else if (h.tags.containsKey("highway") && h.geometry() instanceof Geometry.Lines lines) {
       resolver.addStreet(new AddressResolver.Street(name, lines));
@@ -305,8 +342,13 @@ public class VectorTileGazetteerBuilder {
   private static double[] lonLat(int[] p, double n, int x, int y, int extent) {
     double wx = (x + (double) p[0] / extent) / n;
     double wy = (y + (double) p[1] / extent) / n;
-    double lon = wx * 360 - 180;
-    double lat = Math.toDegrees(Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))));
+    // Tile buffers reach past the antimeridian and the poles: keep coordinates on the globe.
+    double lon = Math.clamp(wx * 360 - 180, -180.0, 180.0);
+    double lat =
+        Math.clamp(
+            Math.toDegrees(Math.atan(Math.sinh(Math.PI * (1 - 2 * wy)))),
+            -XyzUtil.MAX_MERCATOR_LAT,
+            XyzUtil.MAX_MERCATOR_LAT);
     return new double[] {lon, lat};
   }
 

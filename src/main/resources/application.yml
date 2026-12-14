@@ -119,6 +119,7 @@ xyz:
     ogr2ogrCommand: ogr2ogr
     osmconf: ""                   # GDAL OSM driver config; blank = bundled geocoder/osmconf.ini
     maxVectorTiles: 250000        # most tiles one vector-tile harvest reads
+    indexInitDownloads: true      # index a vector layer's world initZoom download as area {layerId}-world
     licence: "Data \u00a9 OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright"
     upstream:
       # Fallback when no local area answers. Nominatim's usage policy: at most 1 request/s, an

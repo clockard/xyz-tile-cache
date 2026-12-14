@@ -127,13 +127,19 @@ class VectorHarvestTests {
     wireMock.stubFor(
         WireMock.get("/vec/%d/%d/%d.pbf".formatted(Z, t.x, t.y))
             .willReturn(aResponse().withStatus(200).withBody(tile)));
-    // A coarser tile carries the country label, outside the area.
+    // A coarser tile carries the country label, outside the area. Its Wikidata id matches the
+    // bundled country outline, which gives addresses their country (with the label's name).
     Point c = XyzUtil.getTileNumber(50.0, 10.0, PLACE_Z);
     byte[] countries =
         new MvtTestWriter()
             .add(
                 "places",
-                point(Map.of("kind", "country", "name", "Freedonia"), 10.3, 50.3, PLACE_Z, c))
+                point(
+                    Map.of("kind", "country", "name", "Deutschland", "wikidata", "Q183"),
+                    10.3,
+                    50.3,
+                    PLACE_Z,
+                    c))
             .bytes();
     wireMock.stubFor(
         WireMock.get("/vec/%d/%d/%d.pbf".formatted(PLACE_Z, c.x, c.y))
@@ -198,12 +204,13 @@ class VectorHarvestTests {
         .andExpect(jsonPath("$[0].osm_type").doesNotExist())
         .andExpect(jsonPath("$[0].address.road").value("Main Street"))
         .andExpect(jsonPath("$[0].address.city").value("Springfield"))
-        .andExpect(jsonPath("$[0].address.country").value("Freedonia"));
+        .andExpect(jsonPath("$[0].address.country").value("Deutschland"))
+        .andExpect(jsonPath("$[0].address.country_code").value("de"));
     mvc.perform(get("/nominatim/search").param("q", "Springfeld"))
         .andExpect(jsonPath("$[0].type").value("city"));
     mvc.perform(get("/nominatim/search").param("q", "Far Cafe")).andExpect(jsonPath("$").isEmpty());
     // The country label is outside the area: it names addresses but is no result of its own.
-    mvc.perform(get("/nominatim/search").param("q", "Freedonia"))
+    mvc.perform(get("/nominatim/search").param("q", "Deutschland"))
         .andExpect(jsonPath("$[?(@.type == 'country')]").isEmpty())
         .andExpect(jsonPath("$[0].name").value("Springfield"));
     mvc.perform(get("/nominatim/reverse").param("lat", "50.0015").param("lon", "9.998"))

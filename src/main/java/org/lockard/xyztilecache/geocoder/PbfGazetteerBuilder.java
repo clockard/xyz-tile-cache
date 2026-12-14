@@ -190,7 +190,10 @@ public class PbfGazetteerBuilder {
             OsmTags.addressTags(tags),
             geometry);
     String countryCode = address.get("country_code");
-    if (countryCode == null) countryCode = OsmTags.countryCode(tags);
+    if (countryCode == null) {
+      countryCode = OsmTags.countryCode(tags);
+      if (countryCode != null) address.put("country_code", countryCode);
+    }
     return new GeoPlace(
         f.key(),
         kind.cls(),
