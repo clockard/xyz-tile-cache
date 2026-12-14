@@ -72,7 +72,14 @@ class ArchiveExportTests {
           style.setName("sty");
           style.setSourceType(Layer.SourceType.STYLE);
           style.setUrlTemplate("https://s.example/style.json");
-          return List.of(img, vec, dem, style);
+          LayerProperties arch = new LayerProperties();
+          arch.setId("arch");
+          arch.setName("arch");
+          arch.setSourceType(Layer.SourceType.PMTILES);
+          arch.setMaxZoom(4);
+          LayerProperties jpg =
+              TestLayers.xyzProperties("jpg", "https://j.example/{z}/{x}/{y}.jpg");
+          return List.of(img, vec, dem, style, arch, jpg);
         });
   }
 
@@ -87,6 +94,19 @@ class ArchiveExportTests {
     // One plain and one gzipped MVT: both come out gzipped.
     write("vec", "1/0/0.pbf", "plain-mvt".getBytes(StandardCharsets.UTF_8));
     write("vec", "1/1/0.pbf", gzip("gz-mvt"));
+    write("jpg", "1/0/0.jpg", new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 1});
+
+    // A PMTILES layer: an archive of gzipped MVT with vector_layers metadata.
+    Path archive = tileDir.toPath().resolve("arch/a.pmtiles");
+    Files.createDirectories(archive.getParent());
+    try (var w =
+        new org.lockard.xyztilecache.pmtiles.PmtilesWriter(archive, PmtilesTileType.MVT, 2)) {
+      w.addTile(0, 0, 0, gzip("z0"));
+      w.addTile(2, 1, 1, gzip("z2"));
+      w.finish(
+          "{\"vector_layers\":[{\"id\":\"roads\"}]}".getBytes(StandardCharsets.UTF_8),
+          new double[] {-180, -85, 180, 85});
+    }
   }
 
   private static void write(String layer, String rel, byte[] data) throws Exception {
@@ -214,6 +234,30 @@ class ArchiveExportTests {
                 .with(admin()))
         .andExpect(status().isCreated());
     assertThat(layerStore.getLayers().get("dem-copy").demEncodingName()).isEqualTo("terrarium");
+  }
+
+  @Test
+  void pmtilesLayersExportTheirArchiveTiles() throws Exception {
+    Path file =
+        save(
+            export("{\"layers\":[\"arch\"],\"format\":\"mbtiles\"}").getContentAsByteArray(),
+            "a.mbtiles");
+    try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + file)) {
+      try (ResultSet rs = c.createStatement().executeQuery("SELECT count(*) FROM tiles")) {
+        assertThat(rs.getInt(1)).isEqualTo(2);
+      }
+      try (ResultSet rs =
+          c.createStatement().executeQuery("SELECT value FROM metadata WHERE name = 'json'")) {
+        assertThat(rs.getString(1)).contains("roads");
+      }
+    }
+    Path jpg =
+        save(
+            export("{\"layers\":[\"jpg\"],\"format\":\"pmtiles\"}").getContentAsByteArray(),
+            "j.pmtiles");
+    try (PmtilesReader reader = new PmtilesReader(jpg)) {
+      assertThat(reader.tileType()).isEqualTo(PmtilesTileType.JPEG);
+    }
   }
 
   @Test
