@@ -398,6 +398,74 @@ class GeocoderUnitTest {
     }
   }
 
+  @Test
+  void resultsFromDifferentAreasCompareByNameAndImportance() {
+    GeoPlace street =
+        new GeoPlace(
+            "W1",
+            "highway",
+            "residential",
+            "Moscow",
+            Map.of("name", "Moscow"),
+            Map.of(),
+            "road",
+            Map.of(),
+            14,
+            121,
+            new double[] {0, 0, 0, 0},
+            27,
+            0.1,
+            "ph",
+            "address",
+            null);
+    GeoPlace city =
+        new GeoPlace(
+            "X1",
+            "place",
+            "city",
+            "Москва",
+            Map.of("name", "Москва", "name:en", "Moscow"),
+            Map.of(),
+            "city",
+            Map.of(),
+            55.7,
+            37.6,
+            new double[] {0, 0, 0, 0},
+            16,
+            0.88,
+            "ru",
+            "address",
+            null);
+    GeoPlace streetPart =
+        new GeoPlace(
+            "W2",
+            "highway",
+            "tertiary",
+            "Moscow Street",
+            Map.of(),
+            Map.of(),
+            "road",
+            Map.of(),
+            14,
+            121,
+            new double[] {0, 0, 0, 0},
+            26,
+            0.2,
+            "ph",
+            "address",
+            null);
+    // A big index scores its rare word far higher than the small world index does.
+    List<GeocoderIndex.Hit> big =
+        GeocoderService.rescore(
+            "Moscow",
+            List.of(new GeocoderIndex.Hit(street, 40), new GeocoderIndex.Hit(streetPart, 30)));
+    List<GeocoderIndex.Hit> small =
+        GeocoderService.rescore("Moscow", List.of(new GeocoderIndex.Hit(city, 5)));
+    assertThat(small.getFirst().score()).isGreaterThan(big.getFirst().score());
+    assertThat(big.getFirst().score()).isGreaterThan(big.get(1).score());
+    assertThat(GeocoderService.rescore("x", List.of())).isEmpty();
+  }
+
   // ── MVT edge cases ──────────────────────────────────────────────────────
 
   @Test
