@@ -65,7 +65,7 @@ public final class GeocoderTestData {
     PbfGazetteerBuilder builder =
         new PbfGazetteerBuilder(stubOgr2ogr(work).toString(), work.resolve("osmconf.ini"));
     try (GeocoderIndex.Writer writer = GeocoderIndex.writer(index)) {
-      return builder.build(osmFile(), BBOX, work, writer, BuildProgress.NONE);
+      return builder.build(osmFile(), BBOX, work, writer, BuildProgress.NONE).count();
     }
   }
 

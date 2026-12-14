@@ -56,9 +56,9 @@ public class PbfGazetteerBuilder {
    * Indexes {@code source} (within {@code bbox}) into {@code writer}, using {@code workDir} for
    * intermediate files.
    *
-   * @return the number of places indexed
+   * @param bbox the area to read; null = the whole extract
    */
-  public long build(
+  public BuildResult build(
       Path source,
       GeocoderArea.GeoBox bbox,
       Path workDir,
@@ -141,7 +141,7 @@ public class PbfGazetteerBuilder {
         linkedNodes.size());
 
     // Pass 2: index.
-    long[] count = {0};
+    BuildResult.Tally tally = new BuildResult.Tally();
     step = 0;
     for (Map.Entry<String, Path> e : files.entrySet()) {
       progress.update("indexing " + e.getKey(), step++, files.size());
@@ -152,12 +152,15 @@ public class PbfGazetteerBuilder {
             GeoPlace place = toPlace(f, resolver, labels.get(f.key()));
             if (place != null) {
               writer.add(place);
-              count[0]++;
+              tally.add(place);
+              if (tally.count() % 10_000 == 0) {
+                progress.update("indexing " + e.getKey() + " (" + tally.count() + " places)", 0, 0);
+              }
             }
           });
       if (progress.cancelled()) throw new InterruptedException("Build cancelled.");
     }
-    return count[0];
+    return tally.result();
   }
 
   /** A place node, kept from pass 1 so an area it labels can take its position and names. */
@@ -239,29 +242,26 @@ public class PbfGazetteerBuilder {
       Path workDir,
       BuildProgress progress)
       throws IOException, InterruptedException {
-    List<String> cmd =
-        new ArrayList<>(
-            List.of(
-                ogr2ogr,
-                "-f",
-                "GeoJSONSeq",
-                "-oo",
-                "CONFIG_FILE=" + osmconf.toAbsolutePath(),
-                "-spat",
-                fmt(bbox.west()),
-                fmt(bbox.south()),
-                fmt(bbox.east()),
-                fmt(bbox.north()),
-                "-where",
-                "all_tags LIKE '%\"name%' OR all_tags LIKE '%\"addr:housenumber\"%'",
-                "-lco",
-                "COORDINATE_PRECISION=7",
-                "--config",
-                "CPL_TMPDIR",
-                workDir.toAbsolutePath().toString(),
-                out.toAbsolutePath().toString(),
-                source.toAbsolutePath().toString(),
-                layer));
+    List<String> cmd = new ArrayList<>();
+    cmd.add(ogr2ogr);
+    cmd.addAll(List.of("-f", "GeoJSONSeq", "-oo", "CONFIG_FILE=" + osmconf.toAbsolutePath()));
+    if (bbox != null) {
+      cmd.addAll(
+          List.of(
+              "-spat", fmt(bbox.west()), fmt(bbox.south()), fmt(bbox.east()), fmt(bbox.north())));
+    }
+    cmd.addAll(
+        List.of(
+            "-where",
+            "all_tags LIKE '%\"name%' OR all_tags LIKE '%\"addr:housenumber\"%'",
+            "-lco",
+            "COORDINATE_PRECISION=7",
+            "--config",
+            "CPL_TMPDIR",
+            workDir.toAbsolutePath().toString(),
+            out.toAbsolutePath().toString(),
+            source.toAbsolutePath().toString(),
+            layer));
     Process process;
     try {
       process = new ProcessBuilder(cmd).redirectErrorStream(true).start();

@@ -92,6 +92,24 @@ public record GeocoderArea(
         null);
   }
 
+  public GeocoderArea withBbox(GeoBox newBbox) {
+    return new GeocoderArea(
+        id,
+        name,
+        newBbox,
+        source,
+        pbfUrl,
+        vectorLayerId,
+        vectorMaxZoom,
+        allowedUsers,
+        allowedGroups,
+        status,
+        error,
+        featureCount,
+        builtAt,
+        preloadId);
+  }
+
   public GeocoderArea withPreload(String newPreloadId) {
     return new GeocoderArea(
         id,
