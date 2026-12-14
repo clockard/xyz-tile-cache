@@ -109,6 +109,27 @@ xyz:
     maxLocations: 100             # most points per /v1 request (after "samples" expansion)
     decodedCacheBytes: 67108864   # in-memory cache of decoded DEM tiles (64 MiB)
     meshCacheBytes: 67108864      # in-memory cache of Cesium quantized-mesh tiles (64 MiB)
+  geocoder:
+    # Nominatim-compatible /nominatim/search|reverse|lookup|status over local gazetteers, one per
+    # geocoder area (/geocoder/areas), built from an OSM extract (PBF/XML, read with GDAL's
+    # ogr2ogr) or from the names in a vector layer's cached tiles.
+    enabled: true
+    defaultLimit: 10              # results per search without "limit"
+    maxResults: 40                # most results a search may ask for
+    ogr2ogrCommand: ogr2ogr
+    osmconf: ""                   # GDAL OSM driver config; blank = bundled geocoder/osmconf.ini
+    maxVectorTiles: 250000        # most tiles one vector-tile harvest reads
+    licence: "Data \u00a9 OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright"
+    upstream:
+      # Fallback when no local area answers. Nominatim's usage policy: at most 1 request/s, an
+      # identifying User-Agent, and cache the results (kept on disk, served when offline too).
+      url: ""                     # e.g. https://nominatim.openstreetmap.org; blank = no fallback
+      userAgent: ""               # blank = xyz.upstream.userAgent / the cache's default
+      minIntervalMs: 1000
+      maxWaitMs: 3000             # callers that would wait longer get the local (empty) answer
+      timeoutSeconds: 10
+      cacheTtl: 30d
+      anonymous: false            # true = anonymous callers may use the fallback too
   layers:
     # Each layer requires an "id" (used in tile URLs/API paths) and a "name" (shown in the UI).
     # For backward compatibility, if "id" is omitted the value of "name" is used as the id.

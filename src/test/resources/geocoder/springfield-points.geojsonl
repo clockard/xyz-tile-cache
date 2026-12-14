@@ -1,0 +1,7 @@
+{"type":"Feature","properties":{"osm_id":"13","all_tags":{"place":"city","name":"Springfield","name:de":"Springfeld","population":"120000","wikidata":"Q999999"}},"geometry":{"type":"Point","coordinates":[10.0,50.0]}}
+{"type":"Feature","properties":{"osm_id":"14","all_tags":{"place":"village","name":"Shelbyville","population":"900"}},"geometry":{"type":"Point","coordinates":[10.12,50.1]}}
+{"type":"Feature","properties":{"osm_id":"15","all_tags":{"place":"suburb","name":"Old Town"}},"geometry":{"type":"Point","coordinates":[10.0,50.01]}}
+{"type":"Feature","properties":{"osm_id":"25","all_tags":{"amenity":"bar","name":"Moe's Tavern","addr:housenumber":"12","addr:street":"Main Street","opening_hours":"Mo-Su 10:00-02:00"}},"geometry":{"type":"Point","coordinates":[10.001,50.0003]}}
+{"type":"Feature","properties":{"osm_id":"30","all_tags":{"addr:housenumber":"742","addr:street":"Evergreen Terrace","addr:postcode":"12345"}},"geometry":{"type":"Point","coordinates":[10.0003,49.993]}}
+{"type":"Feature","properties":{"osm_id":"31","all_tags":{"addr:housenumber":"5"}},"geometry":{"type":"Point","coordinates":[10.005,50.0002]}}
+{"type":"Feature","properties":{"osm_id":"32","all_tags":{"natural":"peak","name":"Mount Splashmore","ele":"812"}},"geometry":{"type":"Point","coordinates":[10.1,49.9]}}
