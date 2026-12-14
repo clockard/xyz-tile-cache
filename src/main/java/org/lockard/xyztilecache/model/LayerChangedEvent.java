@@ -6,7 +6,12 @@ public record LayerChangedEvent(String layerName, Kind kind) {
     ADDED,
     UPDATED_SOURCE,
     UPDATED_ACL,
-    REMOVED
+    REMOVED,
+    /**
+     * Some of the layer's cached tiles were deleted (purge): in-memory copies must go too. The
+     * layer itself and its other files are unchanged.
+     */
+    TILES_PURGED
   }
 
   public LayerChangedEvent(String layerName) {

@@ -75,6 +75,8 @@ let stylePreviewExcludedLayers = [];
 
 let editingLayerName = null;
 let lmDeleteConfirm = null;
+// Layer id showing the inline "clear cached tiles?" row.
+let lmClearConfirm = null;
 
 /** Latest GET /stats payload; per-layer figures are keyed by layer id. */
 let cacheStats = { totals: null, layers: {} };
@@ -2455,6 +2457,7 @@ function hideLayerManager() {
   layerManagerOverlay.classList.add('hidden');
   editingLayerName = null;
   lmDeleteConfirm = null;
+  lmClearConfirm = null;
 }
 
 function showLayerManagerView(view) {
@@ -2487,15 +2490,27 @@ function renderLayerManagerList() {
         </div>
       </div>`;
     }
+    if (lmClearConfirm === layerId) {
+      return `<div class="lm-layer-row" data-name="${escapeHtml(layerId)}">
+        <span class="lm-confirm-text">Clear cached tiles of &ldquo;${escapeHtml(displayName)}&rdquo;?</span>
+        <div class="lm-row-actions">
+          <button class="btn-danger lm-confirm-clear" data-scope="all" title="Delete every cached tile of this layer">All</button>
+          <button class="btn-danger lm-confirm-clear" data-scope="view" title="Delete the cached tiles in the current map view">In view</button>
+          <button class="lm-cancel-clear">Cancel</button>
+        </div>
+      </div>`;
+    }
     const encoding = demEncodingOf(layer);
     const sourceRes = sourceResolutionOf(layer);
     const resText = sourceRes ? ` ${escapeHtml(formatResolutionRange(sourceRes))}` : '';
     const demMeta = encoding ? ` &bull; <span class="lm-dem-badge">DEM ${escapeHtml(encoding)}${resText}</span>` : '';
     const demLinks = encoding ? demUrlButtons(layerId) : '';
     const stats = layerStats(layerId);
+    const quota = stats && stats.maxCacheBytes > 0 ? ` of ${escapeHtml(formatBytes(stats.maxCacheBytes))}` : '';
     const cached = stats
-      ? `${formatCount(stats.cachedTiles)} tiles cached &bull; ${escapeHtml(formatBytes(stats.cachedBytes))} &bull; ${formatCount(stats.tilesServedByInstance)} served`
+      ? `${formatCount(stats.cachedTiles)} tiles cached &bull; ${escapeHtml(formatBytes(stats.cachedBytes))}${quota} &bull; ${formatCount(stats.tilesServedByInstance)} served`
       : '<span class="lm-stat-empty">Cache size unavailable</span>';
+    const clearable = !['LOCAL', 'PMTILES', 'VECTOR_PMTILES'].includes(layer.sourceType);
     return `<div class="lm-layer-row" data-name="${escapeHtml(layerId)}">
       <div class="lm-row-info">
         <span class="lm-row-name">${escapeHtml(displayName)}</span>
@@ -2504,10 +2519,29 @@ function renderLayerManagerList() {
       </div>
       <div class="lm-row-actions">
         <button class="lm-edit-btn">Edit</button>
+        ${clearable ? '<button class="lm-clear-btn" title="Delete cached tiles; they are fetched again when needed">Clear cache</button>' : ''}
         <button class="lm-delete-btn">Delete</button>
       </div>
     </div>`;
   }).join('');
+
+  lmLayerList.querySelectorAll('.lm-clear-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      lmClearConfirm = btn.closest('.lm-layer-row').dataset.name;
+      lmDeleteConfirm = null;
+      renderLayerManagerList();
+    });
+  });
+  lmLayerList.querySelectorAll('.lm-confirm-clear').forEach((btn) => {
+    btn.addEventListener('click', () =>
+      executeClearCache(btn.closest('.lm-layer-row').dataset.name, btn.dataset.scope));
+  });
+  lmLayerList.querySelectorAll('.lm-cancel-clear').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      lmClearConfirm = null;
+      renderLayerManagerList();
+    });
+  });
 
   lmLayerList.querySelectorAll('.lm-copy-url').forEach((btn) => {
     btn.addEventListener('click', () => copyToClipboard(btn.dataset.url, `${btn.textContent} URL copied`));
@@ -2518,6 +2552,7 @@ function renderLayerManagerList() {
   lmLayerList.querySelectorAll('.lm-delete-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       lmDeleteConfirm = btn.closest('.lm-layer-row').dataset.name;
+      lmClearConfirm = null;
       renderLayerManagerList();
     });
   });
@@ -2873,6 +2908,44 @@ async function saveLayer() {
   } finally {
     saveBtn.disabled = false;
     saveBtn.textContent = originalLabel;
+  }
+}
+
+/** Purges a layer's cached tiles (all, or those in the current map view) and waits for it. */
+async function executeClearCache(name, scope) {
+  const params = new URLSearchParams();
+  if (scope === 'view') {
+    const extent = map.getView().calculateExtent(map.getSize());
+    const [west, south] = ol.proj.toLonLat([extent[0], extent[1]]);
+    const [east, north] = ol.proj.toLonLat([extent[2], extent[3]]);
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    params.set('bbox', [clamp(west, -180, 180), clamp(south, -85, 85),
+      clamp(east, -180, 180), clamp(north, -85, 85)].map((v) => v.toFixed(6)).join(','));
+  }
+  lmClearConfirm = null;
+  renderLayerManagerList();
+  try {
+    const base = `/layers/${encodeURIComponent(name)}/tiles`;
+    const query = params.toString() ? `?${params}` : '';
+    const resp = await authFetch(apiPath(base + query), { method: 'DELETE' });
+    if (resp.status === 401 || resp.status === 403) { showToast('Admin role required', 'error'); return; }
+    if (resp.status !== 202) { showToast(`Clear failed: ${await resp.text()}`, 'error'); return; }
+    let job = await resp.json();
+    for (let i = 0; i < 120 && (job.status === 'PENDING' || job.status === 'RUNNING'); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const poll = await authFetch(apiPath(`${base}/purges/${encodeURIComponent(job.id)}`));
+      if (!poll.ok) break;
+      job = await poll.json();
+    }
+    if (job.status === 'FAILED') {
+      showToast(`Clear failed: ${job.error || 'unknown error'}`, 'error');
+    } else {
+      showToast(`Cleared ${formatCount(job.deletedTiles)} tile(s), ${formatBytes(job.deletedBytes)}`, 'success');
+    }
+    await loadStats();
+    renderLayerManagerList();
+  } catch (e) {
+    showToast('Network error clearing cache', 'error');
   }
 }
 

@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.List;
+import org.lockard.xyztilecache.cache.CacheEvictionService;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StatsResponse;
@@ -35,13 +36,16 @@ class StatsController {
   private final LayerAccessService layerAccessService;
   private final TileInventoryScanner inventoryScanner;
   private final TileInventoryStore inventory;
+  private final CacheEvictionService evictionService;
 
   StatsController(
       XyzConfiguration configuration,
       LayerStore layerStore,
       LayerAccessService layerAccessService,
       TileInventoryScanner inventoryScanner,
-      TileInventoryStore inventory) {
+      TileInventoryStore inventory,
+      CacheEvictionService evictionService) {
+    this.evictionService = evictionService;
     this.configuration = configuration;
     this.layerStore = layerStore;
     this.layerAccessService = layerAccessService;
@@ -63,7 +67,6 @@ class StatsController {
   private StatsResponse.LayerStats layerStats(Layer layer) {
     String id = layer.effectiveId();
     var state = layerStore.getRuntimeState(id);
-    Long quota = layer.effectivePolicy().maxCacheBytes();
     return new StatsResponse.LayerStats(
         id,
         state.getTilesServed(),
@@ -71,7 +74,7 @@ class StatsController {
         inventory.bytes(id),
         state.getUpstreamRequests(),
         state.getUpstreamThrottled(),
-        quota == null ? 0 : quota);
+        evictionService.quotaFor(layer));
   }
 
   @GetMapping("/stats")

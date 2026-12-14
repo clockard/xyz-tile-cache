@@ -7,12 +7,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 import org.lockard.xyztilecache.cache.StaleTileException;
+import org.lockard.xyztilecache.cache.TileAccessRecorder;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -28,9 +30,17 @@ public class RasterTileHandler implements TileSourceHandler {
           Layer.SourceType.LOCAL);
 
   private final LoadingCache<Tile, byte[]> tileCache;
+  private final TileAccessRecorder accessRecorder;
 
   public RasterTileHandler(LoadingCache<Tile, byte[]> tileCache) {
+    this(tileCache, null);
+  }
+
+  @Autowired
+  public RasterTileHandler(
+      LoadingCache<Tile, byte[]> tileCache, TileAccessRecorder accessRecorder) {
     this.tileCache = tileCache;
+    this.accessRecorder = accessRecorder;
   }
 
   @Override
@@ -41,7 +51,9 @@ public class RasterTileHandler implements TileSourceHandler {
   @Override
   public Optional<TileResult> getTile(Layer layer, int z, int x, int y) throws IOException {
     try {
-      byte[] data = tileCache.get(new Tile(layer.effectiveId(), x, y, z));
+      Tile tile = new Tile(layer.effectiveId(), x, y, z);
+      byte[] data = tileCache.get(tile);
+      if (accessRecorder != null) accessRecorder.record(tile);
       return Optional.of(toResult(layer, data));
     } catch (CompletionException e) {
       Throwable cause = e.getCause();

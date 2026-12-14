@@ -637,6 +637,8 @@ Responses:
 | `POST` | `/layers` | admin | Add a new layer (JSON body matching the `Layer` schema). 409 on duplicate id; 400 on an invalid id or missing `urlTemplate`. |
 | `PUT` | `/layers/{id}` | admin | Replace an existing layer. 404 if missing. |
 | `DELETE` | `/layers/{id}` | admin | Remove a layer and delete its cached tiles from disk. |
+| `DELETE` | `/layers/{id}/tiles` | admin | Purge cached tiles, keeping the layer: all, or `?bbox=west,south,east,north&minZoom=&maxZoom=`. `202` with a job; see [Cache lifecycle](#cache-lifecycle). |
+| `GET` | `/layers/{id}/tiles/purges[/{jobId}]` | admin | Purge jobs of the layer (kept for an hour after they finish). |
 | `POST` | `/layers/geotiff` | admin | Multipart upload (`name`, `file`, optional `allowedUsers`, `allowedGroups`, `elevation`, `encoding`). Registers the GeoTIFF as a `LOCAL` layer. `elevation=auto` (default) detects elevation data: one band of heights (float or Int16 values within −12,000..9,000 m, not a −1..1 index), or a vertical CRS, a length unit, or a DEM word in the band description or file name. DEMs are tiled as terrain-RGB (`encoding`: `terrarium` default, or `mapbox`), imagery with `gdal2tiles.py`. `true`/`false` force the choice. The `X-GeoTIFF-Detected` response header says which was used and why, e.g. `elevation; single-band Float32, ~788 to 1501`. |
 
 STYLE layers also serve (per the layer's ACL). PMTiles basemap layers serve `styles`,
@@ -903,6 +905,31 @@ Offline mode can also be set at startup via `xyz.offline` in `application.yml` o
 `upstreamRequests` and `upstreamThrottled` count this instance's requests to the layer's source and the responses that asked it to slow down. `maxCacheBytes` is the layer's disk quota (`0` = unlimited).
 
 The serve counters are in-memory and reset on restart. With multiple instances behind a load balancer, query each one individually and aggregate client-side.
+
+### Cache lifecycle
+
+Without limits the disk cache only grows. Three controls keep it in check:
+
+- **Purge** — `DELETE /layers/{id}/tiles` deletes a layer's cached tiles in the background and answers `202` with a job (`id`, `status` PENDING/RUNNING/DONE/FAILED, `deletedTiles`, `deletedBytes`). Narrow it with `bbox=west,south,east,north` (tiles intersecting it) and `minZoom`/`maxZoom`. The layer, its style files and PMTiles archives stay; the in-memory copies of purged tiles (tiles, decoded DEM grids, terrain meshes, rendered tiles) are dropped, so the next request fetches them again. LOCAL and PMTILES layers hold uploaded data with no source to refetch from and answer `400`. In the UI: **Manage Layers → Clear cache** (all, or the current map view).
+- **Quotas** — `policy.maxCacheBytes` per layer (else `xyz.cache.defaultLayerMaxBytes`), and `xyz.cache.maxBytes` across all layers. Past a quota the least recently used tiles are deleted until usage is down to `lowWaterPercent` (default 90%) of it. Checked after each tile write (from the inventory counters, no disk walk), when a layer's policy changes, and every `checkSeconds`.
+- **Free space** — with `xyz.cache.evictForFreeSpace: true`, falling below `xyz.minFreeDiskBytes` evicts tiles across all layers until there is 10% more than that free, instead of only refusing new writes.
+
+"Least recently used" means served, not fetched: served tiles are remembered in memory and their files' access time is set every `accessFlushSeconds` (it works on `noatime` mounts too, and leaves the modification time that tile expiry reads alone). A tile's last use is the later of the two times. Eviction never lists a layer in memory: one pass builds a per-minute histogram of bytes by last use to find the cut-off, a second deletes what is older.
+
+Never evicted: LOCAL layers, PMTiles archives, a STYLE layer's style, glyphs and sprites — only individually cached `{z}/{x}/{y}` tiles (for STYLE layers, those of their `sources/`). Prometheus counts deletions in `xyz_layer_evicted_tiles_total` and `xyz_layer_purged_tiles_total`; `/stats` shows each layer's quota as `maxCacheBytes`.
+
+```yaml
+xyz:
+  cache:
+    maxBytes: 214748364800        # 200 GiB for everything
+    defaultLayerMaxBytes: 0       # no per-layer quota unless a layer sets one
+    lowWaterPercent: 90
+    evictForFreeSpace: true
+  layers:
+    - id: esri-satellite
+      policy:
+        maxCacheBytes: 53687091200  # 50 GiB
+```
 
 ### Cached-tile inventory
 

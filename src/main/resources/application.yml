@@ -87,6 +87,16 @@ xyz:
     maxRetryAfterSeconds: 3600    # cap on how long a 429/503 Retry-After blocks a layer
     hostLimits: {}                # requests/second per host shared by several layers, e.g.
                                   # "[tile.openstreetmap.org]": 2 (brackets keep the dots)
+  cache:
+    # Disk cache lifecycle. Quotas evict the least recently used tiles (down to lowWaterPercent);
+    # LOCAL layers and PMTiles archives are never evicted. A layer's policy.maxCacheBytes overrides
+    # defaultLayerMaxBytes. Purge with DELETE /layers/{id}/tiles[?bbox=w,s,e,n&minZoom=&maxZoom=].
+    maxBytes: 0                   # all cached tiles together; 0 = unlimited
+    defaultLayerMaxBytes: 0       # per layer; 0 = unlimited
+    lowWaterPercent: 90
+    evictForFreeSpace: false      # below minFreeDiskBytes, evict instead of only refusing writes
+    checkSeconds: 300             # background quota / free-space check
+    accessFlushSeconds: 60        # how often served tiles' access times are written
   elevation:
     # Layers with an "encoding" (terrarium | mapbox) are DEM datasets: their terrain-RGB tiles are
     # cached like any other tiles and answer OpenTopoData-style /v1/{layerId} queries.

@@ -131,6 +131,15 @@ public class TileInventoryStore extends JsonFileStore<TileInventoryEntry> {
     return c.absolute ? c.pendingBytes.get() : c.baseBytes.get() + c.pendingBytes.get();
   }
 
+  /** Bytes of every layer together. */
+  public long totalBytes() {
+    long total = 0;
+    for (String layerId : counters.keySet()) {
+      total += bytes(layerId);
+    }
+    return total;
+  }
+
   /**
    * Size of an existing file, or {@code -1} when there is none — the input to a write delta, since
    * a caller has to know whether it is about to create a file or overwrite one already counted. An
