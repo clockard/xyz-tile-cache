@@ -18,6 +18,7 @@
         <!-- Boot 4.2.0 still manages 11.0.27; 11.0.30 fixes CVE-2026-133325 among others. Drop once
              Boot manages >= 11.0.30. -->
         <tomcat.version>11.0.30</tomcat.version>
+        <lucene.version>10.6.1</lucene.version>
     </properties>
     <dependencies>
         <dependency>
@@ -87,6 +88,17 @@
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
             <version>3.55.0.0</version>
+        </dependency>
+        <!-- Offline geocoder index (/nominatim/*): text, point and shape queries, embedded. -->
+        <dependency>
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-core</artifactId>
+            <version>${lucene.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-analysis-common</artifactId>
+            <version>${lucene.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="xyz-tile-cache test fixture (synthetic data)">
+<node id="1" version="1" lat="49.8000000" lon="9.8000000"></node>
+<node id="2" version="1" lat="49.8000000" lon="10.2000000"></node>
+<node id="3" version="1" lat="50.2000000" lon="10.2000000"></node>
+<node id="4" version="1" lat="50.2000000" lon="9.8000000"></node>
+<node id="5" version="1" lat="49.8500000" lon="9.8500000"></node>
+<node id="6" version="1" lat="49.8500000" lon="10.1500000"></node>
+<node id="7" version="1" lat="50.1500000" lon="10.1500000"></node>
+<node id="8" version="1" lat="50.1500000" lon="9.8500000"></node>
+<node id="9" version="1" lat="49.9500000" lon="9.9500000"></node>
+<node id="10" version="1" lat="49.9500000" lon="10.0500000"></node>
+<node id="11" version="1" lat="50.0500000" lon="10.0500000"></node>
+<node id="12" version="1" lat="50.0500000" lon="9.9500000"></node>
+<node id="13" version="1" lat="50.0000000" lon="10.0000000"><tag k="place" v="city"/><tag k="name" v="Springfield"/><tag k="name:de" v="Springfeld"/><tag k="population" v="120000"/><tag k="wikidata" v="Q999999"/></node>
+<node id="14" version="1" lat="50.1000000" lon="10.1200000"><tag k="place" v="village"/><tag k="name" v="Shelbyville"/><tag k="population" v="900"/></node>
+<node id="15" version="1" lat="50.0100000" lon="10.0000000"><tag k="place" v="suburb"/><tag k="name" v="Old Town"/></node>
+<node id="16" version="1" lat="50.0000000" lon="9.9900000"></node>
+<node id="17" version="1" lat="50.0000000" lon="10.0000000"></node>
+<node id="18" version="1" lat="50.0000000" lon="10.0100000"></node>
+<node id="19" version="1" lat="49.9900000" lon="10.0000000"></node>
+<node id="20" version="1" lat="49.9950000" lon="10.0000000"></node>
+<node id="21" version="1" lat="50.0200000" lon="9.9800000"></node>
+<node id="22" version="1" lat="50.0200000" lon="9.9900000"></node>
+<node id="23" version="1" lat="50.1000000" lon="10.1100000"></node>
+<node id="24" version="1" lat="50.1000000" lon="10.1300000"></node>
+<node id="25" version="1" lat="50.0003000" lon="10.0010000"><tag k="amenity" v="bar"/><tag k="name" v="Moe's Tavern"/><tag k="addr:housenumber" v="12"/><tag k="addr:street" v="Main Street"/><tag k="opening_hours" v="Mo-Su 10:00-02:00"/></node>
+<node id="26" version="1" lat="49.9955000" lon="10.0015000"></node>
+<node id="27" version="1" lat="49.9955000" lon="10.0025000"></node>
+<node id="28" version="1" lat="49.9965000" lon="10.0025000"></node>
+<node id="29" version="1" lat="49.9965000" lon="10.0015000"></node>
+<node id="30" version="1" lat="49.9930000" lon="10.0003000"><tag k="addr:housenumber" v="742"/><tag k="addr:street" v="Evergreen Terrace"/><tag k="addr:postcode" v="12345"/></node>
+<node id="31" version="1" lat="50.0002000" lon="10.0050000"><tag k="addr:housenumber" v="5"/></node>
+<node id="32" version="1" lat="49.9000000" lon="10.1000000"><tag k="natural" v="peak"/><tag k="name" v="Mount Splashmore"/><tag k="ele" v="812"/></node>
+<way id="101" version="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/></way>
+<way id="102" version="1"><nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/></way>
+<way id="103" version="1"><nd ref="9"/><nd ref="10"/><nd ref="11"/><nd ref="12"/><nd ref="9"/></way>
+<way id="104" version="1"><nd ref="16"/><nd ref="17"/><nd ref="18"/><tag k="highway" v="residential"/><tag k="name" v="Main Street"/></way>
+<way id="105" version="1"><nd ref="19"/><nd ref="20"/><tag k="highway" v="residential"/><tag k="name" v="Evergreen Terrace"/></way>
+<way id="106" version="1"><nd ref="21"/><nd ref="22"/><tag k="highway" v="tertiary"/><tag k="name" v="Zürichstraße"/></way>
+<way id="107" version="1"><nd ref="23"/><nd ref="24"/><tag k="highway" v="primary"/><tag k="name" v="Shelbyville Road"/></way>
+<way id="108" version="1"><nd ref="26"/><nd ref="27"/><nd ref="28"/><nd ref="29"/><nd ref="26"/><tag k="amenity" v="school"/><tag k="name" v="Springfield Elementary"/><tag k="building" v="school"/></way>
+<relation id="1001" version="1"><member type="way" ref="101" role="outer"/><tag k="type" v="boundary"/><tag k="boundary" v="administrative"/><tag k="admin_level" v="2"/><tag k="name" v="Freedonia"/><tag k="ISO3166-1" v="FD"/><tag k="name:en" v="Freedonia"/></relation>
+<relation id="1002" version="1"><member type="way" ref="102" role="outer"/><tag k="type" v="boundary"/><tag k="boundary" v="administrative"/><tag k="admin_level" v="4"/><tag k="name" v="Northshire"/></relation>
+<relation id="1003" version="1"><member type="way" ref="103" role="outer"/><tag k="type" v="boundary"/><tag k="boundary" v="administrative"/><tag k="admin_level" v="8"/><tag k="name" v="Springfield"/><tag k="place" v="city"/></relation>
+</osm>

@@ -57,6 +57,8 @@ public class XyzConfiguration {
 
   private final Upstream upstream = new Upstream();
 
+  private final Geocoder geocoder = new Geocoder();
+
   private final CacheSettings cache = new CacheSettings();
 
   private final Map<String, Layer> layers = new ConcurrentHashMap<>();
@@ -278,6 +280,10 @@ public class XyzConfiguration {
 
   public Elevation getElevation() {
     return elevation;
+  }
+
+  public Geocoder getGeocoder() {
+    return geocoder;
   }
 
   public Upstream getUpstream() {
@@ -716,6 +722,179 @@ public class XyzConfiguration {
 
     public void setMaxPerUser(int maxPerUser) {
       this.maxPerUser = maxPerUser;
+    }
+  }
+
+  /**
+   * Offline geocoder ({@code /nominatim/*}): gazetteers built per area from OSM extracts or cached
+   * vector tiles, with an optional rate-limited fallback to an upstream Nominatim.
+   */
+  public static class Geocoder {
+    /** Serve {@code /nominatim/*} and {@code /geocoder/areas}. */
+    private boolean enabled = true;
+
+    /** Results per search when the request gives no {@code limit}. */
+    private int defaultLimit = 10;
+
+    /** Most results one search may ask for (Nominatim's own cap is 40). */
+    private int maxResults = 40;
+
+    /** GDAL's {@code ogr2ogr}, which reads OSM PBF/XML extracts. */
+    private String ogr2ogrCommand = "ogr2ogr";
+
+    /** GDAL OSM driver configuration; blank = the bundled {@code geocoder/osmconf.ini}. */
+    private String osmconf = "";
+
+    /** Most tiles one vector-tile harvest reads (at the harvest zoom). */
+    private long maxVectorTiles = 250_000;
+
+    /** Reported as {@code licence} in every answer. */
+    private String licence =
+        "Data \u00a9 OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright";
+
+    private final GeocoderUpstream upstream = new GeocoderUpstream();
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public int getDefaultLimit() {
+      return defaultLimit;
+    }
+
+    public void setDefaultLimit(int defaultLimit) {
+      this.defaultLimit = defaultLimit;
+    }
+
+    public int getMaxResults() {
+      return maxResults;
+    }
+
+    public void setMaxResults(int maxResults) {
+      this.maxResults = maxResults;
+    }
+
+    public String getOgr2ogrCommand() {
+      return ogr2ogrCommand;
+    }
+
+    public void setOgr2ogrCommand(String ogr2ogrCommand) {
+      this.ogr2ogrCommand = ogr2ogrCommand;
+    }
+
+    public String getOsmconf() {
+      return osmconf;
+    }
+
+    public void setOsmconf(String osmconf) {
+      this.osmconf = osmconf;
+    }
+
+    public long getMaxVectorTiles() {
+      return maxVectorTiles;
+    }
+
+    public void setMaxVectorTiles(long maxVectorTiles) {
+      this.maxVectorTiles = maxVectorTiles;
+    }
+
+    public String getLicence() {
+      return licence;
+    }
+
+    public void setLicence(String licence) {
+      this.licence = licence;
+    }
+
+    public GeocoderUpstream getUpstream() {
+      return upstream;
+    }
+  }
+
+  /**
+   * Upstream Nominatim asked when the local gazetteers have no answer. Nominatim's usage policy
+   * allows at most one request per second, a User-Agent that identifies the application, and
+   * requires caching: answers are kept on disk and still served when offline.
+   */
+  public static class GeocoderUpstream {
+    /** e.g. {@code https://nominatim.openstreetmap.org}; blank = no fallback. */
+    private String url = "";
+
+    /** blank = the cache's own User-Agent ({@code xyz.upstream.userAgent}). */
+    private String userAgent = "";
+
+    /** Spacing between upstream requests (whole instance). */
+    private long minIntervalMs = 1000;
+
+    /** A request that would wait longer than this for its turn gets the local answer. */
+    private long maxWaitMs = 3000;
+
+    private int timeoutSeconds = 10;
+
+    /** How long a cached upstream answer is fresh; stale ones are still served when offline. */
+    private java.time.Duration cacheTtl = java.time.Duration.ofDays(30);
+
+    /** Let anonymous callers use the fallback (they share the instance's upstream quota). */
+    private boolean anonymous = false;
+
+    public String getUrl() {
+      return url;
+    }
+
+    public void setUrl(String url) {
+      this.url = url;
+    }
+
+    public String getUserAgent() {
+      return userAgent;
+    }
+
+    public void setUserAgent(String userAgent) {
+      this.userAgent = userAgent;
+    }
+
+    public long getMinIntervalMs() {
+      return minIntervalMs;
+    }
+
+    public void setMinIntervalMs(long minIntervalMs) {
+      this.minIntervalMs = minIntervalMs;
+    }
+
+    public long getMaxWaitMs() {
+      return maxWaitMs;
+    }
+
+    public void setMaxWaitMs(long maxWaitMs) {
+      this.maxWaitMs = maxWaitMs;
+    }
+
+    public int getTimeoutSeconds() {
+      return timeoutSeconds;
+    }
+
+    public void setTimeoutSeconds(int timeoutSeconds) {
+      this.timeoutSeconds = timeoutSeconds;
+    }
+
+    public java.time.Duration getCacheTtl() {
+      return cacheTtl;
+    }
+
+    public void setCacheTtl(java.time.Duration cacheTtl) {
+      this.cacheTtl = cacheTtl;
+    }
+
+    public boolean isAnonymous() {
+      return anonymous;
+    }
+
+    public void setAnonymous(boolean anonymous) {
+      this.anonymous = anonymous;
     }
   }
 }
