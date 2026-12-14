@@ -92,12 +92,6 @@ xyz:
     maxRetryAfterSeconds: 3600    # cap on how long a 429/503 Retry-After blocks a layer
     hostLimits: {}                # requests/second per host shared by several layers, e.g.
                                   # "[tile.openstreetmap.org]": 2 (brackets keep the dots)
-  sync:
-    # Pull layers and changed tiles from other instances (this node = field, they = HQ); see
-    # README > Instance sync. Each source: name, url, token (an API token on that instance),
-    # layers, boundingBox, minZoom, maxZoom, schedule (cron), createLayers, updateLayers,
-    # batchSize, maxBytesPerSecond.
-    sources: []
   cache:
     # Disk cache lifecycle. Quotas evict the least recently used tiles (down to lowWaterPercent);
     # LOCAL layers and PMTiles archives are never evicted. A layer's policy.maxCacheBytes overrides
