@@ -4,7 +4,7 @@
 Exercises the live API end to end: platform and CSP, layer CRUD and ACLs, every tile source type,
 the elevation API and Cesium terrain, GeoTIFF uploads (DEM and imagery, auto-detected and forced),
 a preload, an export/import round trip, offline mode and stats; then upstream politeness, cache
-purges, MBTiles/PMTiles exports, personal API tokens and the sync serving endpoints. Prints PASS/FAIL per check and a
+purges, MBTiles/PMTiles exports and personal API tokens. Prints PASS/FAIL per check and a
 summary; exits non-zero if any check fails.
 
 It creates only systest-* layers and preloads and removes them at the end, and always switches
@@ -417,20 +417,6 @@ try:
             S.delete(BASE + f"/api-tokens/{tok[4:20]}", headers=who)
     check(sec, "revoked token -> 401", get(t, params={"key": carol_token}).status_code == 401)
 
-    # ── N. Sync serving side (roadmap 4) ──────────────────────────────────────
-    sec = "sync"
-    r = get("/sync/manifest", {"Authorization": "Bearer " + alice_token}, params={"layer": "systest-osm"})
-    lines = [json.loads(x) for x in r.text.splitlines() if x.strip()] if r.ok else []
-    check(sec, "manifest lists tiles with server time", r.ok and lines and "X-Sync-Server-Time" in r.headers,
-          f"{r.status_code} {len(lines)} tiles")
-    if lines:
-        r = S.post(BASE + "/sync/tiles", json={"layer": "systest-osm", "paths": [lines[0]["path"]]},
-                   headers={"Authorization": "Bearer " + alice_token})
-        names = zipfile.ZipFile(io.BytesIO(r.content)).namelist() if r.ok else []
-        check(sec, "tile batch is a zip of the asked tiles", names == [lines[0]["path"]], str(names))
-    check(sec, "private layer manifest hidden from dan",
-          get("/sync/manifest", DAN, params={"layer": "systest-private"}).status_code == 404)
-    check(sec, "GET /sync/status as admin", get("/sync/status", ALICE).status_code == 200)
     if alice_token:
         S.delete(BASE + f"/api-tokens/{alice_token[4:20]}", headers=ALICE)
 finally:

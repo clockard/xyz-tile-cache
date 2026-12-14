@@ -679,7 +679,6 @@ body {
 #export-overlay,
 #import-overlay,
 #tokens-overlay,
-#sync-overlay,
 #login-overlay {
   position: fixed;
   inset: 0;
@@ -695,7 +694,6 @@ body {
 #export-overlay.hidden,
 #import-overlay.hidden,
 #tokens-overlay.hidden,
-#sync-overlay.hidden,
 #login-overlay.hidden {
   display: none;
 }
@@ -705,7 +703,6 @@ body {
 #export-modal,
 #import-modal,
 #tokens-modal,
-#sync-modal,
 #login-modal {
   background: #fff;
   border-radius: 8px;
@@ -720,7 +717,6 @@ body {
 #export-modal h3,
 #import-modal h3,
 #tokens-modal h3,
-#sync-modal h3,
 #login-modal h3 {
   margin: 0 0 1.1rem;
   font-size: 0.95rem;
@@ -1482,37 +1478,5 @@ body.mode-3d #map-bottom-left {
   background: #f3f3f7;
   padding: 6px;
   border-radius: 4px;
-  font-size: 0.72rem;
-}
-
-#sync-modal {
-  width: 480px;
-}
-
-#sync-list {
-  margin: 0.8rem 0;
-  max-height: 300px;
-  overflow-y: auto;
-  font-size: 0.8rem;
-}
-
-.sync-source {
-  border-bottom: 1px solid #eee;
-  padding: 6px 0;
-}
-
-.sync-source .sync-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sync-source .sync-name {
-  flex: 1;
-  font-weight: 600;
-}
-
-.sync-source .sync-detail {
-  color: #666;
   font-size: 0.72rem;
 }
