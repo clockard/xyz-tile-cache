@@ -44,8 +44,14 @@ class PbfGazetteerBuilderGdalTest {
     long count;
     try (GeocoderIndex.Writer writer = GeocoderIndex.writer(dir.resolve("index"))) {
       count =
-          builder.build(
-              GeocoderTestData.osmFile(), GeocoderTestData.BBOX, work, writer, BuildProgress.NONE);
+          builder
+              .build(
+                  GeocoderTestData.osmFile(),
+                  GeocoderTestData.BBOX,
+                  work,
+                  writer,
+                  BuildProgress.NONE)
+              .count();
     }
     // 3 boundaries + school + 4 streets + 7 points - the city node folded into its boundary.
     assertThat(count).isEqualTo(14);
