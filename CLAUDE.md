@@ -112,6 +112,10 @@ Write endpoints (`POST/PUT/DELETE`) require a bearer token with the realm role c
 - `LayerAccessService` — single source of truth for read decisions; used by tile endpoints and `GET /layers` (filters by access).
 - `SecurityConfig` — Spring Security filter chain. Maps Keycloak `realm_access.roles` → `ROLE_*`; group ACL pulls from the `groups` JWT claim.
 
+### Personal API tokens
+
+- `ApiTokenService` / `ApiTokenAuthFilter` / `ApiTokenStore` (`api-tokens.json`) / `ApiTokenController` (`/api-tokens`, any signed-in user). Token `xyz_<16 hex id>_<43 char secret>`, SHA-256 stored. On use it becomes a `JwtAuthenticationToken` (name = creator's `sub`; claims `preferred_username`, `groups`, `realm_access.roles`, `xyz_api_token`; authorities copied at creation), so `LayerAccessService`, admin rules and export ownership need no changes. Presented as Bearer / `X-API-Key` / `?key=`; the filter runs before the JWT and admin-token filters, which skip `xyz_` tokens (`SecurityConfig.keycloakTokensOnly`, `AdminTokenAuthFilter`). `ApiTokenService.isApiToken(auth)` — token requests cannot manage tokens. WMTS capabilities / TileJSON append `?key=` to tile URLs when the request used one.
+
 ### Auth modes (`xyz.auth.mode`)
 
 - `jwt` (default) — Keycloak resource-server flow. Set `KEYCLOAK_ISSUER_URI`.

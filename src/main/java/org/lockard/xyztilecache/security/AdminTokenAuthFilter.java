@@ -50,6 +50,11 @@ public class AdminTokenAuthFilter extends OncePerRequestFilter {
     }
 
     String presented = header.substring(BEARER.length()).trim();
+    if (ApiTokenService.looksLikeToken(presented)) {
+      // A personal API token: ApiTokenAuthFilter, which runs first, has already dealt with it.
+      chain.doFilter(request, response);
+      return;
+    }
     if (!matches(presented)) {
       // Match jwt mode: reject an invalid credential outright rather than silently degrading to
       // anonymous, which made a mistyped token indistinguishable from sending no token at all.

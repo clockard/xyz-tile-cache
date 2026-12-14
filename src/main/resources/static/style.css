@@ -678,6 +678,7 @@ body {
 #geotiff-overlay,
 #export-overlay,
 #import-overlay,
+#tokens-overlay,
 #login-overlay {
   position: fixed;
   inset: 0;
@@ -692,6 +693,7 @@ body {
 #geotiff-overlay.hidden,
 #export-overlay.hidden,
 #import-overlay.hidden,
+#tokens-overlay.hidden,
 #login-overlay.hidden {
   display: none;
 }
@@ -700,6 +702,7 @@ body {
 #geotiff-modal,
 #export-modal,
 #import-modal,
+#tokens-modal,
 #login-modal {
   background: #fff;
   border-radius: 8px;
@@ -713,6 +716,7 @@ body {
 #geotiff-modal h3,
 #export-modal h3,
 #import-modal h3,
+#tokens-modal h3,
 #login-modal h3 {
   margin: 0 0 1.1rem;
   font-size: 0.95rem;
@@ -1427,4 +1431,52 @@ body.mode-3d #elevation-readout {
 
 body.mode-3d #map-bottom-left {
   bottom: 2.6rem;
+}
+
+/* ── API tokens ──────────────────────────────────────────────────────────── */
+
+#tokens-modal {
+  width: 460px;
+}
+
+#tokens-list {
+  margin: 0.8rem 0;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid #eee;
+  font-size: 0.8rem;
+}
+
+.token-row .token-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.token-row .token-meta {
+  display: block;
+  color: #777;
+  font-size: 0.72rem;
+}
+
+.token-secret-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0 8px;
+}
+
+.token-secret-row code {
+  flex: 1;
+  word-break: break-all;
+  background: #f3f3f7;
+  padding: 6px;
+  border-radius: 4px;
+  font-size: 0.72rem;
 }

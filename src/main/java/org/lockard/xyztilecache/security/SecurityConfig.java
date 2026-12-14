@@ -26,6 +26,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -41,11 +43,14 @@ public class SecurityConfig {
 
   private final XyzConfiguration configuration;
   private final String contentSecurityPolicy;
+  private final ApiTokenService apiTokens;
 
   public SecurityConfig(
       XyzConfiguration configuration,
-      @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:}") String issuerUri) {
+      @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:}") String issuerUri,
+      ApiTokenService apiTokens) {
     this.configuration = configuration;
+    this.apiTokens = apiTokens;
     XyzConfiguration.Csp csp = configuration.getSecurity().getCsp();
     this.contentSecurityPolicy =
         csp.isEnabled() ? contentSecurityPolicy(issuerUri, csp.getExtra()) : null;
@@ -213,6 +218,9 @@ public class SecurityConfig {
                     // names; gate prometheus (and any other actuator endpoint) behind admin.
                     .requestMatchers("/actuator/**")
                     .hasRole(configuration.getAdminRole().toUpperCase())
+                    // Personal API tokens: any signed-in user manages their own.
+                    .requestMatchers("/api-tokens", "/api-tokens/**")
+                    .authenticated()
                     .requestMatchers(HttpMethod.GET, "/**")
                     .permitAll()
                     // OpenTopoData-style elevation queries: POST is a read (long location lists);
@@ -227,6 +235,11 @@ public class SecurityConfig {
                     .hasRole(configuration.getAdminRole().toUpperCase())
                     .anyRequest()
                     .hasRole(configuration.getAdminRole().toUpperCase()));
+
+    // Personal API tokens act as their user (any endpoint); ahead of the JWT / admin-token
+    // filters, which leave xyz_ tokens alone.
+    http.addFilterBefore(
+        new ApiTokenAuthFilter(apiTokens), UsernamePasswordAuthenticationFilter.class);
 
     // The renderer sidecar's read-only token (query parameter; see RenderTokenAuthFilter).
     http.addFilterBefore(
@@ -250,7 +263,9 @@ public class SecurityConfig {
     } else {
       http.oauth2ResourceServer(
           oauth2 ->
-              oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
+              oauth2
+                  .bearerTokenResolver(keycloakTokensOnly())
+                  .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
     }
     return http.build();
   }
@@ -271,6 +286,15 @@ public class SecurityConfig {
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
     source.registerCorsConfiguration("/**", config);
     return source;
+  }
+
+  /** Bearer tokens for the JWT decoder: everything but personal API tokens. */
+  static BearerTokenResolver keycloakTokensOnly() {
+    DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
+    return request -> {
+      String token = delegate.resolve(request);
+      return ApiTokenService.looksLikeToken(token) ? null : token;
+    };
   }
 
   static Converter<Jwt, AbstractAuthenticationToken> jwtAuthenticationConverter() {

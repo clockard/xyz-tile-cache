@@ -2,6 +2,7 @@ package org.lockard.xyztilecache.controller;
 
 import java.util.List;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.security.ApiTokenAuthFilter;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.service.WmtsCapabilitiesBuilder;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -69,7 +70,14 @@ class WmtsController {
             .filter(l -> layerAccessService.canRead(l, auth))
             .toList();
     String baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
-    String xml = builder.build(visible, baseUrl);
+    // A client that authenticated with ?key= (QGIS takes one URL) needs it on the tiles too.
+    String keyQuery =
+        ApiTokenAuthFilter.keyQuery(
+            ((org.springframework.web.context.request.ServletRequestAttributes)
+                    org.springframework.web.context.request.RequestContextHolder
+                        .currentRequestAttributes())
+                .getRequest());
+    String xml = builder.build(visible, baseUrl, keyQuery);
     HttpHeaders headers = new HttpHeaders();
     headers.setContentType(APPLICATION_XML);
     return new ResponseEntity<>(xml, headers, HttpStatus.OK);

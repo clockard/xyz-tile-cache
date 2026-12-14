@@ -127,6 +127,43 @@ Two auth backends are supported:
 
 Read access is anonymous-friendly: layers with empty `allowedUsers` and `allowedGroups` lists are public, others require an authenticated principal that matches one of the entries (or the admin role).
 
+#### Personal API tokens
+
+Clients that cannot do the Keycloak login (QGIS, scripts, another instance syncing from this one) use a personal API token. **A token acts as the user who created it, on every endpoint**: the same layers, the same rights (an admin's token can write; a user's token reads what that user can), and exports owned by the same user. Create them in the UI (**API Tokens** in the toolbar) or with the API while signed in:
+
+```bash
+curl -X POST https://tiles.example/api-tokens -H "Authorization: Bearer $JWT" \
+     -H 'Content-Type: application/json' -d '{"name":"QGIS laptop","lifetimeDays":90}'
+# {"token":"xyz_3f9a…_Qk…","info":{"id":"3f9a…","name":"QGIS laptop","expiresAt":"…",…}}
+```
+
+The secret is shown only in that response; only its SHA-256 is stored (`api-tokens.json` in the tile directory). Present it as any of:
+
+- `Authorization: Bearer xyz_…` (scripts, other instances)
+- `X-API-Key: xyz_…`
+- `?key=xyz_…` on any URL — for tile clients that cannot set headers (QGIS XYZ connections, Leaflet). `GET /wmts/1.0.0/WMTSCapabilities.xml?key=…` and `GET /layers/{id}/tilejson?key=…` put the key on every tile URL they return, so clients that only take the capabilities URL work too. Query strings end up in proxy logs and browser history: prefer a header where the client allows it.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/api-tokens` | signed in | Your tokens (`id`, `name`, `username`, `groups`, `authorities`, `createdAt`, `expiresAt`, `lastUsedAt`). `?all=true`: everyone's (admin). |
+| `POST` | `/api-tokens` | signed in | `{"name": "…", "lifetimeDays": 90}` → `201` with `token` (shown once) and `info`. |
+| `DELETE` | `/api-tokens/{id}` | signed in | Revoke one of your tokens (admins: anyone's). |
+
+- The user's identity — subject, `preferred_username`, `groups` and roles — is **copied when the token is created**. A later change in Keycloak (a removed group or role) does not reach existing tokens: revoke and recreate them, or rely on expiry. Admins can list and revoke everyone's tokens.
+- Tokens are managed only with an interactive login (or the static admin token in `token` mode): a request authenticated by an API token cannot list, create or revoke tokens, so a leaked token cannot extend itself.
+- An invalid, revoked or expired token is answered `401`, never downgraded to anonymous.
+- In `token` mode the static admin creates tokens that act as that admin.
+
+```yaml
+xyz:
+  auth:
+    apiTokens:
+      enabled: true
+      defaultLifetimeDays: 90
+      maxLifetimeDays: 365        # 0 = no limit (then lifetimeDays: 0 creates a token that never expires)
+      maxPerUser: 20
+```
+
 ### Layers
 
 Layers are the tile sources the proxy knows about. Each layer needs an `id` (used in tile URLs and as the storage subdirectory), a human-readable `name` (shown in the UI), and a source URL template. If `id` is omitted, `name` is used as the id (back-compat with older configs).

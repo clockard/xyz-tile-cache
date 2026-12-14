@@ -1,6 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.security.ApiTokenAuthFilter;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.service.TileJsonService;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -31,7 +32,8 @@ class TileJsonController {
   }
 
   @GetMapping(value = "/layers/{id}/tilejson", produces = MediaType.APPLICATION_JSON_VALUE)
-  ResponseEntity<?> tilejson(@PathVariable("id") String id) {
+  ResponseEntity<?> tilejson(
+      @PathVariable("id") String id, jakarta.servlet.http.HttpServletRequest request) {
     Layer layer = layerStore.getLayers().get(id);
     if (layer == null) {
       return ResponseEntity.notFound().build();
@@ -44,6 +46,11 @@ class TileJsonController {
       return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
     String base = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
-    return ResponseEntity.ok(tileJsonService.build(layer, base));
+    java.util.Map<String, Object> doc = tileJsonService.build(layer, base);
+    String keyQuery = ApiTokenAuthFilter.keyQuery(request);
+    if (!keyQuery.isEmpty() && doc.get("tiles") instanceof java.util.List<?> tiles) {
+      doc.put("tiles", tiles.stream().map(t -> t + keyQuery).toList());
+    }
+    return ResponseEntity.ok(doc);
   }
 }

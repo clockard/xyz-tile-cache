@@ -32,6 +32,12 @@ public class WmtsCapabilitiesBuilder {
   }
 
   public String build(Collection<Layer> layers, String baseUrl) {
+    return build(layers, baseUrl, "");
+  }
+
+  /** As {@link #build(Collection, String)}, appending {@code tileQuery} to every tile URL. */
+  public String build(Collection<Layer> layers, String baseUrl, String tileQuery) {
+    String query = tileQuery == null ? "" : tileQuery;
     StringBuilder sb = new StringBuilder(4096);
     sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         .append("<Capabilities xmlns=\"http://www.opengis.net/wmts/1.0\"")
@@ -60,7 +66,7 @@ public class WmtsCapabilitiesBuilder {
 
     sb.append("  <Contents>\n");
     for (Layer layer : layers) {
-      appendLayer(sb, layer, baseUrl);
+      appendLayer(sb, layer, baseUrl, query);
     }
     appendTileMatrixSet(sb);
     sb.append("  </Contents>\n");
@@ -73,7 +79,7 @@ public class WmtsCapabilitiesBuilder {
     return sb.toString();
   }
 
-  private void appendLayer(StringBuilder sb, Layer layer, String baseUrl) {
+  private void appendLayer(StringBuilder sb, Layer layer, String baseUrl, String tileQuery) {
     String id = layer.effectiveId();
     String title = layer.name() != null ? layer.name() : id;
     String mime = mimeFor(layer);
@@ -134,6 +140,7 @@ public class WmtsCapabilitiesBuilder {
         .append(xmlAttr(id))
         .append("/{TileMatrix}/{TileCol}/{TileRow}.")
         .append(ext)
+        .append(xmlAttr(tileQuery))
         .append("\"/>\n")
         .append("    </Layer>\n");
   }
