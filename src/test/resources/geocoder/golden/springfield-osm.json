@@ -1,0 +1,347 @@
+[ {
+  "key" : "N14",
+  "class" : "place/village",
+  "name" : "Shelbyville",
+  "names" : {
+    "name" : "Shelbyville"
+  },
+  "address" : {
+    "village" : "Shelbyville",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "village",
+  "extratags" : {
+    "population" : "900"
+  },
+  "lat" : 50.1,
+  "lon" : 10.12,
+  "rank" : 19,
+  "importance" : 0.434407,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "N15",
+  "class" : "place/suburb",
+  "name" : "Old Town",
+  "names" : {
+    "name" : "Old Town"
+  },
+  "address" : {
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "suburb",
+  "extratags" : { },
+  "lat" : 50.01,
+  "lon" : 10.0,
+  "rank" : 20,
+  "importance" : 0.3,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "N25",
+  "class" : "amenity/bar",
+  "name" : "Moe's Tavern",
+  "names" : {
+    "name" : "Moe's Tavern"
+  },
+  "address" : {
+    "amenity" : "Moe's Tavern",
+    "house_number" : "12",
+    "road" : "Main Street",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "amenity",
+  "extratags" : {
+    "opening_hours" : "Mo-Su 10:00-02:00"
+  },
+  "lat" : 50.0003,
+  "lon" : 10.001,
+  "rank" : 30,
+  "importance" : 0.15,
+  "countryCode" : "fd",
+  "layer" : "poi",
+  "geometry" : "Point/1"
+}, {
+  "key" : "N30",
+  "class" : "place/house",
+  "name" : null,
+  "names" : { },
+  "address" : {
+    "house_number" : "742",
+    "road" : "Evergreen Terrace",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "postcode" : "12345",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "place",
+  "extratags" : { },
+  "lat" : 49.993,
+  "lon" : 10.0003,
+  "rank" : 30,
+  "importance" : 0.05,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "N31",
+  "class" : "place/house",
+  "name" : null,
+  "names" : { },
+  "address" : {
+    "house_number" : "5",
+    "road" : "Main Street",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "place",
+  "extratags" : { },
+  "lat" : 50.0002,
+  "lon" : 10.005,
+  "rank" : 30,
+  "importance" : 0.05,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "N32",
+  "class" : "natural/peak",
+  "name" : "Mount Splashmore",
+  "names" : {
+    "name" : "Mount Splashmore"
+  },
+  "address" : {
+    "natural" : "Mount Splashmore",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "natural",
+  "extratags" : {
+    "ele" : "812"
+  },
+  "lat" : 49.9,
+  "lon" : 10.1,
+  "rank" : 30,
+  "importance" : 0.15,
+  "countryCode" : "fd",
+  "layer" : "natural",
+  "geometry" : "Point/1"
+}, {
+  "key" : "R1001",
+  "class" : "boundary/administrative",
+  "name" : "Freedonia",
+  "names" : {
+    "name" : "Freedonia",
+    "name:en" : "Freedonia"
+  },
+  "address" : {
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "country",
+  "extratags" : {
+    "type" : "boundary",
+    "admin_level" : "2",
+    "ISO3166-1" : "FD"
+  },
+  "lat" : 50.0,
+  "lon" : 10.0,
+  "rank" : 4,
+  "importance" : 0.81,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Polygons/5"
+}, {
+  "key" : "R1002",
+  "class" : "boundary/administrative",
+  "name" : "Northshire",
+  "names" : {
+    "name" : "Northshire"
+  },
+  "address" : {
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "state",
+  "extratags" : {
+    "type" : "boundary",
+    "admin_level" : "4"
+  },
+  "lat" : 50.0,
+  "lon" : 10.0,
+  "rank" : 8,
+  "importance" : 0.67,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Polygons/5"
+}, {
+  "key" : "R1003",
+  "class" : "boundary/administrative",
+  "name" : "Springfield",
+  "names" : {
+    "name" : "Springfield",
+    "name:de" : "Springfeld"
+  },
+  "address" : {
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "city",
+  "extratags" : {
+    "type" : "boundary",
+    "admin_level" : "8",
+    "place" : "city",
+    "population" : "120000",
+    "wikidata" : "Q999999"
+  },
+  "lat" : 50.0,
+  "lon" : 10.0,
+  "rank" : 16,
+  "importance" : 0.615119,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Polygons/5"
+}, {
+  "key" : "W104",
+  "class" : "highway/residential",
+  "name" : "Main Street",
+  "names" : {
+    "name" : "Main Street"
+  },
+  "address" : {
+    "road" : "Main Street",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "road",
+  "extratags" : { },
+  "lat" : 50.0,
+  "lon" : 10.0,
+  "rank" : 27,
+  "importance" : 0.1,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Lines/2"
+}, {
+  "key" : "W105",
+  "class" : "highway/residential",
+  "name" : "Evergreen Terrace",
+  "names" : {
+    "name" : "Evergreen Terrace"
+  },
+  "address" : {
+    "road" : "Evergreen Terrace",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "road",
+  "extratags" : { },
+  "lat" : 49.9925,
+  "lon" : 10.0,
+  "rank" : 27,
+  "importance" : 0.1,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Lines/2"
+}, {
+  "key" : "W106",
+  "class" : "highway/tertiary",
+  "name" : "Zürichstraße",
+  "names" : {
+    "name" : "Zürichstraße"
+  },
+  "address" : {
+    "road" : "Zürichstraße",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "road",
+  "extratags" : { },
+  "lat" : 50.02,
+  "lon" : 9.985,
+  "rank" : 26,
+  "importance" : 0.2,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Lines/2"
+}, {
+  "key" : "W107",
+  "class" : "highway/primary",
+  "name" : "Shelbyville Road",
+  "names" : {
+    "name" : "Shelbyville Road"
+  },
+  "address" : {
+    "road" : "Shelbyville Road",
+    "village" : "Shelbyville",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "road",
+  "extratags" : { },
+  "lat" : 50.1,
+  "lon" : 10.12,
+  "rank" : 26,
+  "importance" : 0.2,
+  "countryCode" : "fd",
+  "layer" : "address",
+  "geometry" : "Lines/2"
+}, {
+  "key" : "W108",
+  "class" : "amenity/school",
+  "name" : "Springfield Elementary",
+  "names" : {
+    "name" : "Springfield Elementary"
+  },
+  "address" : {
+    "amenity" : "Springfield Elementary",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Northshire",
+    "country" : "Freedonia",
+    "country_code" : "fd"
+  },
+  "addressType" : "amenity",
+  "extratags" : {
+    "building" : "school"
+  },
+  "lat" : 49.996,
+  "lon" : 10.002,
+  "rank" : 30,
+  "importance" : 0.15,
+  "countryCode" : "fd",
+  "layer" : "poi",
+  "geometry" : "Polygons/5"
+} ]
