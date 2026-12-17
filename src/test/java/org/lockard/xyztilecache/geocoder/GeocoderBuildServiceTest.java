@@ -474,6 +474,80 @@ class GeocoderBuildServiceTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void remotePmtilesAreasDownloadOneExtractFirst() throws Exception {
+    org.lockard.xyztilecache.service.PreloadService preloadService =
+        mock(org.lockard.xyztilecache.service.PreloadService.class);
+    org.lockard.xyztilecache.store.PreloadStore preloadStore =
+        mock(org.lockard.xyztilecache.store.PreloadStore.class);
+    ObjectProvider<org.lockard.xyztilecache.service.PreloadService> sp = mock(ObjectProvider.class);
+    ObjectProvider<org.lockard.xyztilecache.store.PreloadStore> st = mock(ObjectProvider.class);
+    when(sp.getIfAvailable()).thenReturn(preloadService);
+    when(sp.getObject()).thenReturn(preloadService);
+    when(st.getIfAvailable()).thenReturn(preloadStore);
+    builds.setPreloads(sp, st);
+    when(vector.downloadsAsExtract(any())).thenReturn(true);
+    when(vector.harvestZoom(any())).thenReturn(14);
+    when(vector.build(any(), any(), any())).thenReturn(new BuildResult(0, null));
+    Preload preload = new Preload();
+    preload.setId("pre-1");
+    when(preloadService.submit(
+            any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any()))
+        .thenReturn(preload);
+    when(preloadStore.findById("pre-1")).thenReturn(java.util.Optional.of(preload));
+
+    GeocoderArea area =
+        builds.create(req("ex", "Extract", BOX, Source.VECTOR_TILES, null, "protomaps", null));
+    assertThat(area.status()).isEqualTo(Status.PENDING);
+    assertThat(area.preloadId()).isEqualTo("pre-1");
+    assertThat(builds.progress("ex")).isEmpty(); // waits for the download, nothing fetched
+    org.mockito.ArgumentCaptor<BoundingBox> bbox =
+        org.mockito.ArgumentCaptor.forClass(BoundingBox.class);
+    org.mockito.Mockito.verify(preloadService)
+        .submit(
+            org.mockito.ArgumentMatchers.eq("Extract"),
+            bbox.capture(),
+            org.mockito.ArgumentMatchers.eq(14),
+            org.mockito.ArgumentMatchers.eq(java.util.Set.of("protomaps")),
+            any(),
+            any());
+    assertThat(bbox.getValue().getWest()).isEqualTo(BOX.west());
+    preload.markStatus(Preload.Status.DONE, null);
+    builds.onPreloadFinished(new PreloadFinishedEvent(preload));
+    assertThat(await("ex").status()).isEqualTo(Status.READY);
+
+    // Finished before the area was stored: built right away.
+    Preload fast = new Preload();
+    fast.setId("pre-2");
+    fast.markStatus(Preload.Status.DONE, null);
+    when(preloadService.submit(
+            any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any()))
+        .thenReturn(fast);
+    when(preloadStore.findById("pre-2")).thenReturn(java.util.Optional.of(fast));
+    builds.create(req("fast", "Fast", BOX, Source.VECTOR_TILES, null, "protomaps", null));
+    assertThat(await("fast").status()).isEqualTo(Status.READY);
+
+    // Another PMTiles download running: refused, nothing stored.
+    when(preloadService.submit(
+            any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("A PMTiles download is already in progress"));
+    assertThatThrownBy(
+            () ->
+                builds.create(
+                    req("busy", "Busy", BOX, Source.VECTOR_TILES, null, "protomaps", null)))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(store.find("busy")).isEmpty();
+    // Layers that are not remote PMTiles still build directly.
+    when(vector.downloadsAsExtract(any())).thenReturn(false);
+    assertThat(
+            builds
+                .create(req("direct", "Direct", BOX, Source.VECTOR_TILES, null, "vec", null))
+                .preloadId())
+        .isNull();
+    assertThat(await("direct").status()).isEqualTo(Status.READY);
+  }
+
+  @Test
   void serviceGuards() throws Exception {
     assertThatThrownBy(() -> geocoder.areaDir("../x")).isInstanceOf(IllegalArgumentException.class);
     Files.createDirectories(geocoder.areaDir("z"));

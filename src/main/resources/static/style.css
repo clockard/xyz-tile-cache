@@ -1736,3 +1736,10 @@ body.mode-3d #map-bottom-left {
 #preload-geocode-layer.hidden {
   display: none;
 }
+
+.gc-hint {
+  margin-top: 6px;
+  font-size: 0.74rem;
+  color: #666;
+  line-height: 1.35;
+}

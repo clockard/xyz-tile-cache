@@ -19,6 +19,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -53,11 +54,17 @@ class VectorHarvestTests {
           vector.setName("Vector");
           vector.setUrlTemplate(wireMock.baseUrl() + "/vec/{z}/{x}/{y}.pbf");
           vector.setMaxZoom(14);
+          var remote = new LayerProperties();
+          remote.setId("remote-pm");
+          remote.setName("Remote PMTiles");
+          remote.setSourceType(Layer.SourceType.PMTILES);
+          remote.setUrlTemplate(wireMock.baseUrl() + "/world.pmtiles");
+          remote.setMaxZoom(14);
           var raster = new LayerProperties();
           raster.setId("raster");
           raster.setName("Raster");
           raster.setUrlTemplate(wireMock.baseUrl() + "/raster/{z}/{x}/{y}.png");
-          return List.of(vector, raster);
+          return List.of(vector, raster, remote);
         });
   }
 
@@ -281,6 +288,31 @@ class VectorHarvestTests {
     assertThat(area.get("preloadId")).isNull();
     mvc.perform(get("/nominatim/search").param("q", "Main Street"))
         .andExpect(jsonPath("$[0].name").value("Main Street"));
+  }
+
+  @Test
+  void remotePmtilesAreaGoesThroughOneExtract() throws Exception {
+    // Online over a remote PMTiles layer: a preload (one pmtiles extract) is queued instead of
+    // tile-by-tile fetches. Without the pmtiles CLI here the extract fails, and so does the area.
+    String body =
+        create(
+            Map.of(
+                "id",
+                "remote",
+                "source",
+                "VECTOR_TILES",
+                "vectorLayerId",
+                "remote-pm",
+                "vectorMaxZoom",
+                10,
+                "bbox",
+                BBOX),
+            201);
+    assertThat(body).contains("\"preloadId\"");
+    Map<String, Object> area = awaitBuilt("remote");
+    assertThat((String) area.get("error")).startsWith("Preload did not finish");
+    mvc.perform(get("/preloads").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+        .andExpect(jsonPath("$[?(@.layers[0] == 'remote-pm')]").isNotEmpty());
   }
 
   @Test
