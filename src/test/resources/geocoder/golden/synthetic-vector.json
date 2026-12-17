@@ -97,29 +97,6 @@
   "layer" : "address",
   "geometry" : "Point/1"
 }, {
-  "key" : "X81a9f426aefa2b9c",
-  "class" : "waterway/river",
-  "name" : "Salt River",
-  "names" : {
-    "name" : "Salt River"
-  },
-  "address" : {
-    "waterway" : "Salt River",
-    "city" : "Springfield",
-    "state" : "Bayern",
-    "country" : "Deutschland",
-    "country_code" : "de"
-  },
-  "addressType" : "waterway",
-  "extratags" : { },
-  "lat" : 49.988001,
-  "lon" : 10.029531,
-  "rank" : 22,
-  "importance" : 0.15,
-  "countryCode" : "de",
-  "layer" : "natural",
-  "geometry" : "Lines/2"
-}, {
   "key" : "X920e3965c3b641ca",
   "class" : "place/village",
   "name" : "Shelbyville",
@@ -184,10 +161,10 @@
   "lat" : 49.985504,
   "lon" : 9.989769,
   "rank" : 22,
-  "importance" : 0.15,
+  "importance" : 0.35,
   "countryCode" : "de",
   "layer" : "natural",
-  "geometry" : "Lines/2"
+  "geometry" : "Lines/4"
 }, {
   "key" : "Xb9fee8c7cfacdc82",
   "class" : "natural/peak",
@@ -255,7 +232,7 @@
   "lat" : 50.008497,
   "lon" : 9.975007,
   "rank" : 22,
-  "importance" : 0.15,
+  "importance" : 0.3,
   "countryCode" : "de",
   "layer" : "natural",
   "geometry" : "Polygons/5"

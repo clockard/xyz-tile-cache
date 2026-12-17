@@ -258,7 +258,14 @@ public class GeocoderService {
     if (p.name() == null) return "key:" + p.key();
     Map<String, String> a = p.address();
     String where = "";
-    for (String k : List.of("suburb", "city", "town", "village", "hamlet", "postcode")) {
+    // A river or lake crosses towns: one result per region, not per town along it.
+    boolean water =
+        "waterway".equals(p.cls()) || ("natural".equals(p.cls()) && "water".equals(p.type()));
+    List<String> scope =
+        water
+            ? List.of("county", "state", "country")
+            : List.of("suburb", "city", "town", "village", "hamlet", "postcode");
+    for (String k : scope) {
       if (a.get(k) != null) where += k + "=" + a.get(k) + ";";
     }
     return "dup:" + p.cls() + "|" + p.type() + "|" + p.name() + "|" + where;

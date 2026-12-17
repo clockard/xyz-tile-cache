@@ -49,7 +49,7 @@ class GeocoderBuildServiceTest {
       new FeatureReader() {
         @Override
         public Capabilities capabilities() {
-          return new Capabilities(true);
+          return new Capabilities(true, false);
         }
 
         @Override
