@@ -45,7 +45,13 @@ public final class AddressResolver {
   private final GridIndex<Street> streets = new GridIndex<>(0.005);
   private int areaCount;
 
+  /** Country names by ISO code, from the country areas added. */
+  private final Map<String, String> countryNames = new HashMap<>();
+
   public void addArea(Area area) {
+    if ("country".equals(area.key()) && area.countryCode() != null) {
+      countryNames.putIfAbsent(area.countryCode(), area.name());
+    }
     areas.add(area.geometry().bbox(), area);
     areaCount++;
   }
@@ -96,12 +102,35 @@ public final class AddressResolver {
       if (a.rank() < rank && a.geometry().contains(lat, lon)) containing.add(a);
     }
     containing.sort((a, b) -> Integer.compare(b.rank(), a.rank()));
+    List<Area> countries = new ArrayList<>();
     for (Area a : containing) {
+      if ("country".equals(a.key())) {
+        countries.add(a);
+        continue;
+      }
       if (OsmTags.SETTLEMENT_KEYS.contains(a.key()) && hasAny(parts, OsmTags.SETTLEMENT_KEYS)) {
         continue;
       }
       parts.putIfAbsent(a.key(), a.name());
       if (countryCode == null && a.countryCode() != null) countryCode = a.countryCode();
+    }
+    // The country: the finest area that knows its country (a state's "CH-SG") decides, since a
+    // country outline may be coarser than the border; else the country area around the place.
+    if (!parts.containsKey("country")) {
+      String code = countryCode;
+      Area country =
+          countries.stream()
+              .filter(a -> code == null || code.equals(a.countryCode()))
+              .findFirst()
+              .orElse(null);
+      if (country != null) {
+        parts.put("country", country.name());
+        if (countryCode == null) countryCode = country.countryCode();
+      } else if (countryCode != null && countryNames.containsKey(countryCode)) {
+        parts.put("country", countryNames.get(countryCode));
+      } else if (countryCode == null && !countries.isEmpty()) {
+        parts.put("country", countries.getFirst().name());
+      }
     }
     // A coastal place just outside a simplified country outline: the nearest country close by.
     if (!parts.containsKey("country") && rank > 4) {

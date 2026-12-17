@@ -768,6 +768,12 @@ public class XyzConfiguration {
 
     private final GeocoderUpstream upstream = new GeocoderUpstream();
 
+    private final Overpass overpass = new Overpass();
+
+    public Overpass getOverpass() {
+      return overpass;
+    }
+
     public boolean isEnabled() {
       return enabled;
     }
@@ -909,6 +915,68 @@ public class XyzConfiguration {
 
     public void setAnonymous(boolean anonymous) {
       this.anonymous = anonymous;
+    }
+  }
+
+  /**
+   * Overpass API, a geocoder source: one query per build for the named places, addresses and
+   * boundaries in an area's bbox. Overpass is shared and has a fair-use policy, hence the area cap,
+   * the spacing between queries and a User-Agent that identifies the instance.
+   */
+  public static class Overpass {
+    /** blank = the source is off. */
+    private String url = "https://overpass-api.de/api/interpreter";
+
+    /** Largest area one query may cover; larger regions should use an extract (Geofabrik). */
+    private double maxAreaKm2 = 2_500;
+
+    /** Server-side time limit of a query (Overpass's {@code [timeout:]}). */
+    private int timeoutSeconds = 180;
+
+    /** Spacing between queries from this instance. */
+    private long minIntervalMs = 5_000;
+
+    /** blank = the cache's own User-Agent. */
+    private String userAgent = "";
+
+    public String getUrl() {
+      return url;
+    }
+
+    public void setUrl(String url) {
+      this.url = url;
+    }
+
+    public double getMaxAreaKm2() {
+      return maxAreaKm2;
+    }
+
+    public void setMaxAreaKm2(double maxAreaKm2) {
+      this.maxAreaKm2 = maxAreaKm2;
+    }
+
+    public int getTimeoutSeconds() {
+      return timeoutSeconds;
+    }
+
+    public void setTimeoutSeconds(int timeoutSeconds) {
+      this.timeoutSeconds = timeoutSeconds;
+    }
+
+    public long getMinIntervalMs() {
+      return minIntervalMs;
+    }
+
+    public void setMinIntervalMs(long minIntervalMs) {
+      this.minIntervalMs = minIntervalMs;
+    }
+
+    public String getUserAgent() {
+      return userAgent;
+    }
+
+    public void setUserAgent(String userAgent) {
+      this.userAgent = userAgent;
     }
   }
 }

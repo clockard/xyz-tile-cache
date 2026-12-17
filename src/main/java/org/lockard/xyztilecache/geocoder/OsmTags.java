@@ -342,6 +342,11 @@ public final class OsmTags {
       String v = tags.get(k);
       if (v != null && v.length() == 2) return v.toLowerCase(Locale.ROOT);
     }
+    // A state or province names its country in its subdivision code ("CH-SG", "US-AZ").
+    String sub = tags.get("ISO3166-2");
+    if (sub != null && sub.length() > 3 && sub.charAt(2) == '-') {
+      return sub.substring(0, 2).toLowerCase(Locale.ROOT);
+    }
     return null;
   }
 

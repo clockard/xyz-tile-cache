@@ -2,6 +2,7 @@ package org.lockard.xyztilecache.geocoder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -55,5 +56,29 @@ class CountryAddressTest {
     // Kehl, across the river.
     assertThat(r.resolve(48.5734, 7.8155, 16, "town", "Kehl", Map.of(), null))
         .containsEntry("state", "Baden-Württemberg");
+  }
+
+  static Geometry.Polygons square(double w, double s, double e, double n) {
+    return new Geometry.Polygons(
+        List.of(List.<double[][]>of(new double[][] {{w, s}, {e, s}, {e, n}, {w, n}, {w, s}})));
+  }
+
+  @Test
+  void aStateCodeOverridesACoarseCountryOutline() {
+    AddressResolver r = new AddressResolver();
+    // The coarse outline of country A reaches over the border; the state polygon is exact.
+    r.addArea(new AddressResolver.Area("Aland", "country", 4, square(0, 0, 2, 2), "aa"));
+    r.addArea(new AddressResolver.Area("Beland", "country", 4, square(2, 0, 4, 2), "bb"));
+    r.addArea(new AddressResolver.Area("West Bee", "state", 8, square(1.9, 0, 3, 2), "bb"));
+    assertThat(r.resolve(1.0, 1.95, 30, "amenity", "Cafe", Map.of(), null))
+        .containsEntry("state", "West Bee")
+        .containsEntry("country", "Beland")
+        .containsEntry("country_code", "bb");
+    // Away from the border the outline answers.
+    assertThat(r.resolve(1.0, 1.0, 30, "amenity", "Cafe", Map.of(), null))
+        .containsEntry("country", "Aland")
+        .containsEntry("country_code", "aa");
+    assertThat(OsmTags.countryCode(Map.of("ISO3166-2", "CH-SG"))).isEqualTo("ch");
+    assertThat(OsmTags.countryCode(Map.of("ISO3166-2", "XX"))).isNull();
   }
 }

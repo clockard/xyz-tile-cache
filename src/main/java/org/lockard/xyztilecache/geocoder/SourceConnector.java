@@ -35,6 +35,11 @@ public interface SourceConnector {
   /** Describes {@code area}, which has passed {@link #validate}. */
   Description describe(GeocoderArea area);
 
+  /** Whether the source is configured; a disabled source is not offered. */
+  default boolean enabled() {
+    return true;
+  }
+
   /** Layers a client may choose for the {@code layer} input. */
   default List<String> layers() {
     return List.of();

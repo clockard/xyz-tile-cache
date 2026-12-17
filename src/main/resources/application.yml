@@ -121,6 +121,14 @@ xyz:
     maxVectorTiles: 250000        # most tiles one vector-tile harvest reads
     indexInitDownloads: true      # index a vector layer's world initZoom download as area {layerId}-world
     licence: "Data \u00a9 OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright"
+    overpass:
+      # Overpass API as a geocoder source (OVERPASS areas): one query per build for the named
+      # places, addresses and boundaries in the area. A shared service with a fair-use policy.
+      url: https://overpass-api.de/api/interpreter   # blank = off
+      maxAreaKm2: 2500            # larger regions: use an OSM extract (PBF_URL)
+      timeoutSeconds: 180
+      minIntervalMs: 5000         # spacing between queries from this instance
+      userAgent: ""               # blank = xyz.upstream.userAgent / the cache's default
     upstream:
       # Fallback when no local area answers. Nominatim's usage policy: at most 1 request/s, an
       # identifying User-Agent, and cache the results (kept on disk, served when offline too).

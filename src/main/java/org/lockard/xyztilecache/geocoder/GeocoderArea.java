@@ -40,7 +40,8 @@ public record GeocoderArea(
   public enum Source {
     PBF_URL,
     PBF_UPLOAD,
-    VECTOR_TILES
+    VECTOR_TILES,
+    OVERPASS
   }
 
   public enum Status {

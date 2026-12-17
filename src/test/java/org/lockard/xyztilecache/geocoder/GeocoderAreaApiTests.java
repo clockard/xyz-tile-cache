@@ -137,10 +137,11 @@ class GeocoderAreaApiTests {
     mvc.perform(get("/nominatim/search").param("q", "Moe's Tavern"))
         .andExpect(jsonPath("$[0].name").value("Moe's Tavern"));
 
-    // Rebuild while the source is down: the extract already downloaded is used.
+    // Rebuild while the source is failing (500; a busy 503 would be retried first): the extract
+    // already downloaded is used.
     wireMock.stubFor(
         WireMock.get(urlPathEqualTo("/extracts/springfield.osm.pbf"))
-            .willReturn(aResponse().withStatus(503)));
+            .willReturn(aResponse().withStatus(500)));
     mvc.perform(post("/geocoder/areas/spring-field/build").with(admin()))
         .andExpect(status().isAccepted());
     assertThat(awaitBuilt("spring-field")).containsEntry("status", "READY");
