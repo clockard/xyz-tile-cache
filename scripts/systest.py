@@ -461,6 +461,11 @@ try:
     check(sec, "lookup by OSM id", r.status_code == 200 and [p.get("name") for p in r.json()] == ["Probe Street", "Assertion Cafe"],
           r.text[:120])
     check(sec, "bad format -> 400", get("/nominatim/search", params={"q": "x", "format": "xml"}).status_code == 400)
+    srcs = {x["id"]: x for x in get("/geocoder/sources").json()}
+    check(sec, "GET /geocoder/sources lists the connectors",
+          {"PBF_URL", "PBF_UPLOAD", "VECTOR_TILES"} <= set(srcs) and srcs["PBF_UPLOAD"]["inputs"] == ["file"], str(sorted(srcs)))
+    r = S.post(BASE + "/geocoder/areas/preview", json={"source": "PBF_URL"}, headers=ALICE)
+    check(sec, "preview explains a missing URL", r.status_code == 200 and r.json().get("error") == "pbfUrl is required.", r.text[:100])
 finally:
     # ── Cleanup ──────────────────────────────────────────────────────────────
     S.put(BASE + "/config/offline", json={"offline": False}, headers=ALICE)

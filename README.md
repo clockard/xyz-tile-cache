@@ -937,17 +937,22 @@ curl 'http://localhost:8383/nominatim/reverse?lat=50.0003&lon=10.001'
 
 #### Geocoder areas
 
-The data comes from **geocoder areas**, each a gazetteer (a Lucene index under `{baseTileDirectory}/_geocoder/{id}/`) with its own ACL (`allowedUsers` / `allowedGroups`, as for layers). Searches only see the areas the caller can read. Three sources:
+The data comes from **geocoder areas**, each a gazetteer (a Lucene index under `{baseTileDirectory}/_geocoder/{id}/`) with its own ACL (`allowedUsers` / `allowedGroups`, as for layers). Searches only see the areas the caller can read. Four sources; whichever is used, the data goes through the same pipeline (classification, addresses, countries, indexing), so results look alike:
 
 - **`PBF_URL`** — an OSM extract (e.g. from [Geofabrik](https://download.geofabrik.de/)) downloaded by the server, read with GDAL's `ogr2ogr` (in the image), clipped to the area's `bbox`. Full quality: every named place, street, POI and house number, with address hierarchies from the administrative boundaries. Rebuilding downloads it again; offline, or when the download fails, the extract already on disk is used.
 - **`PBF_UPLOAD`** — the same from an uploaded `.osm.pbf` (or `.osm`) file; without a `bbox` the area covers the whole extract.
+- **`OVERPASS`** — OSM data for just the area, straight from the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API): one query per build for the named places, house numbers and boundaries (state level and below) in the `bbox`, read like an extract. Full quality and current to the minute, without downloading a whole country, for town- or county-sized areas (up to `xyz.geocoder.overpass.maxAreaKm2`, 2,500 km² by default). Overpass is a shared service: queries are spaced out, a busy server (429/503/504) is asked again after its `Retry-After`, and an answer that reports a runtime error (e.g. a timeout) fails the build instead of producing an empty area. Offline, or when the query fails, a rebuild reuses the last answer.
 - **`VECTOR_TILES`** — names harvested from a vector layer's cached tiles (Protomaps or OpenMapTiles schema; other schemas keep any named feature): nothing to download, so it suits areas that were preloaded for offline use. Places, POIs, roads, water and peaks become searchable; addresses are built from the nearest place labels, streets and country outlines (no house numbers unless the tiles carry them, no OSM ids). Over a remote PMTiles layer (e.g. Protomaps) while online, creating the area first downloads its bbox as **one PMTiles extract** (a preload of that layer to the harvest zoom, listed under Downloads; the area shows `preloadId` and waits `PENDING`) and indexes it when the download is done, rather than fetching tiles one by one; only one PMTiles download runs at a time (409 otherwise). Otherwise tiles come through the layer's normal cache, so offline only cached ones are read; `vectorMaxZoom` (default: the layer's max zoom, at most 14) is the zoom read, capped by `xyz.geocoder.maxVectorTiles`.
+
+Which to use: a country or state → `PBF_URL` (Geofabrik) with a `bbox`; a town or county with full detail → `OVERPASS`; an area already preloaded for offline maps → `VECTOR_TILES`; no network on the server → `PBF_UPLOAD`. In packages, any of them travels as a built index.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
+| `GET` | `/geocoder/sources` | none | The configured sources: `id`, `label`, `inputs` (`bbox`, `url`, `file`, `layer`), `rebuildable`, and the `layers` a `layer` input may name. The UI builds its form from this. |
+| `POST` | `/geocoder/areas/preview` | admin | Validates a create body and says what creating it would do (`action`, `description`, `warnings`, or `error`); creates nothing. |
 | `GET` | `/geocoder/areas` | none (filtered) | Areas the caller can read, with live `progress` while building. |
 | `GET` | `/geocoder/areas/{id}` | none (filtered) | One area (404 if unknown *or* not readable). |
-| `POST` | `/geocoder/areas` | admin | Create (body below). `PBF_URL` and `VECTOR_TILES` areas start building unless `"build": false`. |
+| `POST` | `/geocoder/areas` | admin | Create (body below). It starts building (after any download its source starts) unless `"build": false`; `PBF_UPLOAD` areas wait for their file. |
 | `PUT` | `/geocoder/areas/{id}` | admin | Change name, ACL or source settings (fields left out are kept). New data needs a rebuild. |
 | `POST` | `/geocoder/areas/{id}/build` | admin | Rebuild. 409 while one is running. |
 | `POST` | `/geocoder/areas/{id}/upload` | admin | Multipart `file`: an `.osm.pbf` / `.osm` extract; starts a build. |
@@ -992,6 +997,12 @@ xyz:
     maxVectorTiles: 250000
     indexInitDownloads: true      # index a vector layer's world initZoom download as {layerId}-world
     licence: "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright"
+    overpass:
+      url: https://overpass-api.de/api/interpreter   # blank = no OVERPASS source
+      maxAreaKm2: 2500
+      timeoutSeconds: 180
+      minIntervalMs: 5000
+      userAgent: ""
     upstream:
       url: ""                     # blank = no fallback
       userAgent: ""
