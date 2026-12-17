@@ -1,0 +1,333 @@
+[ {
+  "key" : "X2ec79e3c421b4b02",
+  "class" : "amenity/bar",
+  "name" : "Moe's Tavern",
+  "names" : {
+    "name" : "Moe's Tavern"
+  },
+  "address" : {
+    "amenity" : "Moe's Tavern",
+    "road" : "Main Street",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "amenity",
+  "extratags" : { },
+  "lat" : 50.000305,
+  "lon" : 10.000992,
+  "rank" : 30,
+  "importance" : 0.15,
+  "countryCode" : "de",
+  "layer" : "poi",
+  "geometry" : "Point/1"
+}, {
+  "key" : "X2f291ebdb4ced20c",
+  "class" : "shop/supermarket",
+  "name" : "Kwik-E-Mart",
+  "names" : {
+    "name" : "Kwik-E-Mart"
+  },
+  "address" : {
+    "shop" : "Kwik-E-Mart",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "shop",
+  "extratags" : { },
+  "lat" : 49.998995,
+  "lon" : 10.003009,
+  "rank" : 30,
+  "importance" : 0.15,
+  "countryCode" : "de",
+  "layer" : "poi",
+  "geometry" : "Point/1"
+}, {
+  "key" : "X66efee15a9d6bc5b",
+  "class" : "place/city",
+  "name" : "Springfield",
+  "names" : {
+    "name" : "Springfield",
+    "name:de" : "Springfeld"
+  },
+  "address" : {
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "city",
+  "extratags" : {
+    "population" : "120000",
+    "wikidata" : "Q999"
+  },
+  "lat" : 50.000002,
+  "lon" : 10.000005,
+  "rank" : 16,
+  "importance" : 0.825119,
+  "countryCode" : "de",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "X70205532f2bcb458",
+  "class" : "place/house",
+  "name" : null,
+  "names" : { },
+  "address" : {
+    "house_number" : "742",
+    "road" : "Evergreen Terrace",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "place",
+  "extratags" : { },
+  "lat" : 49.992995,
+  "lon" : 10.000391,
+  "rank" : 30,
+  "importance" : 0.05,
+  "countryCode" : "de",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "X81a9f426aefa2b9c",
+  "class" : "waterway/river",
+  "name" : "Salt River",
+  "names" : {
+    "name" : "Salt River"
+  },
+  "address" : {
+    "waterway" : "Salt River",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "waterway",
+  "extratags" : { },
+  "lat" : 49.988001,
+  "lon" : 10.029531,
+  "rank" : 22,
+  "importance" : 0.15,
+  "countryCode" : "de",
+  "layer" : "natural",
+  "geometry" : "Lines/2"
+}, {
+  "key" : "X920e3965c3b641ca",
+  "class" : "place/village",
+  "name" : "Shelbyville",
+  "names" : {
+    "name" : "Shelbyville"
+  },
+  "address" : {
+    "village" : "Shelbyville",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "village",
+  "extratags" : { },
+  "lat" : 50.010001,
+  "lon" : 10.049529,
+  "rank" : 19,
+  "importance" : 0.35,
+  "countryCode" : "de",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "X98deb8e6e1a3fb90",
+  "class" : "amenity/cafe",
+  "name" : "Lard Lad",
+  "names" : {
+    "name" : "Lard Lad"
+  },
+  "address" : {
+    "amenity" : "Lard Lad",
+    "suburb" : "Old Town",
+    "village" : "Shelbyville",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "amenity",
+  "extratags" : { },
+  "lat" : 50.010497,
+  "lon" : 10.050538,
+  "rank" : 30,
+  "importance" : 0.15,
+  "countryCode" : "de",
+  "layer" : "poi",
+  "geometry" : "Point/1"
+}, {
+  "key" : "Xaf2e10a16e05b5d9",
+  "class" : "waterway/river",
+  "name" : "Salt River",
+  "names" : {
+    "name" : "Salt River"
+  },
+  "address" : {
+    "waterway" : "Salt River",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "waterway",
+  "extratags" : { },
+  "lat" : 49.985504,
+  "lon" : 9.989769,
+  "rank" : 22,
+  "importance" : 0.15,
+  "countryCode" : "de",
+  "layer" : "natural",
+  "geometry" : "Lines/2"
+}, {
+  "key" : "Xb9fee8c7cfacdc82",
+  "class" : "natural/peak",
+  "name" : "Mount Splashmore",
+  "names" : {
+    "name" : "Mount Splashmore"
+  },
+  "address" : {
+    "natural" : "Mount Splashmore",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "natural",
+  "extratags" : {
+    "ele" : "812"
+  },
+  "lat" : 50.015006,
+  "lon" : 9.960008,
+  "rank" : 30,
+  "importance" : 0.15,
+  "countryCode" : "de",
+  "layer" : "natural",
+  "geometry" : "Point/1"
+}, {
+  "key" : "Xd02bac220912d135",
+  "class" : "place/suburb",
+  "name" : "Old Town",
+  "names" : {
+    "name" : "Old Town"
+  },
+  "address" : {
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "suburb",
+  "extratags" : { },
+  "lat" : 50.010001,
+  "lon" : 10.020003,
+  "rank" : 20,
+  "importance" : 0.3,
+  "countryCode" : "de",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "Xe206f7a5b55e0659",
+  "class" : "natural/water",
+  "name" : "Springfield Lake",
+  "names" : {
+    "name" : "Springfield Lake"
+  },
+  "address" : {
+    "natural" : "Springfield Lake",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "natural",
+  "extratags" : { },
+  "lat" : 50.008497,
+  "lon" : 9.975007,
+  "rank" : 22,
+  "importance" : 0.15,
+  "countryCode" : "de",
+  "layer" : "natural",
+  "geometry" : "Polygons/5"
+}, {
+  "key" : "Xe5b10902501a8ed0",
+  "class" : "highway/residential",
+  "name" : "Main Street",
+  "names" : {
+    "name" : "Main Street"
+  },
+  "address" : {
+    "road" : "Main Street",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "road",
+  "extratags" : { },
+  "lat" : 50.000002,
+  "lon" : 10.004768,
+  "rank" : 27,
+  "importance" : 0.1,
+  "countryCode" : "de",
+  "layer" : "address",
+  "geometry" : "Lines/4"
+}, {
+  "key" : "Xfc1cdd91e351b52a",
+  "class" : "place/house",
+  "name" : null,
+  "names" : { },
+  "address" : {
+    "house_number" : "5",
+    "road" : "Main Street",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "place",
+  "extratags" : { },
+  "lat" : 50.000195,
+  "lon" : 10.004489,
+  "rank" : 30,
+  "importance" : 0.05,
+  "countryCode" : "de",
+  "layer" : "address",
+  "geometry" : "Point/1"
+}, {
+  "key" : "Xfc3e40191bc3bad9",
+  "class" : "highway/residential",
+  "name" : "Evergreen Terrace",
+  "names" : {
+    "name" : "Evergreen Terrace"
+  },
+  "address" : {
+    "road" : "Evergreen Terrace",
+    "suburb" : "Old Town",
+    "city" : "Springfield",
+    "state" : "Bayern",
+    "country" : "Deutschland",
+    "country_code" : "de"
+  },
+  "addressType" : "road",
+  "extratags" : { },
+  "lat" : 49.992498,
+  "lon" : 10.000005,
+  "rank" : 27,
+  "importance" : 0.1,
+  "countryCode" : "de",
+  "layer" : "address",
+  "geometry" : "Lines/2"
+} ]

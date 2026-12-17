@@ -383,6 +383,15 @@ public final class GeocoderIndex implements Closeable {
     return hits(top, true);
   }
 
+  /** Every place in the index (for tests and diagnostics; unbounded). */
+  List<GeoPlace> all() throws IOException {
+    int n = Math.max(1, reader.numDocs());
+    return hits(searcher.search(new org.apache.lucene.search.MatchAllDocsQuery(), n), false)
+        .stream()
+        .map(Hit::place)
+        .toList();
+  }
+
   /** Places with these keys ({@code N123}, ...). */
   public List<GeoPlace> lookup(Collection<String> keys) throws IOException {
     if (keys.isEmpty()) return List.of();
