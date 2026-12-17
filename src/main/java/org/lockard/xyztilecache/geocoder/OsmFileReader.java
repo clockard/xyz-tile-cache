@@ -65,7 +65,7 @@ public final class OsmFileReader implements FeatureReader {
 
   @Override
   public Capabilities capabilities() {
-    return new Capabilities(true);
+    return new Capabilities(true, false);
   }
 
   @Override

@@ -13,8 +13,10 @@ public interface FeatureReader {
    *
    * @param adminBoundaries the source has administrative boundary polygons (else countries come
    *     from the bundled outlines, and region labels only name places in their own country)
+   * @param splitsFeatures the source cuts one feature into pieces (tiles at their edges), which the
+   *     pipeline joins again; features of sources without this are distinct objects
    */
-  record Capabilities(boolean adminBoundaries) {}
+  record Capabilities(boolean adminBoundaries, boolean splitsFeatures) {}
 
   Capabilities capabilities();
 

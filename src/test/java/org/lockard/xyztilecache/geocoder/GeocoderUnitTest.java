@@ -466,6 +466,37 @@ class GeocoderUnitTest {
     assertThat(GeocoderService.rescore("x", List.of())).isEmpty();
   }
 
+  static SourceFeature river(String key, double x0, double x1) {
+    return new SourceFeature(
+        key,
+        Map.of("name", "Dry Creek", "waterway", "river"),
+        new Geometry.Lines(List.<double[][]>of(new double[][] {{x0, 0}, {x1, 0}})),
+        false);
+  }
+
+  @Test
+  void joinsPiecesOfOneFeatureButNotNamesakes() {
+    // Two touching pieces, and a namesake 1 degree away.
+    List<List<SourceFeature>> c =
+        GazetteerPipeline.clusters(
+            List.of(river("a", 0, 0.1), river("b", 0.1, 0.2), river("far", 1.3, 1.4)));
+    assertThat(c).hasSize(2);
+    assertThat(c.stream().mapToInt(List::size)).containsExactlyInAnyOrder(2, 1);
+    // A piece that bridges two clusters joins all three.
+    assertThat(
+            GazetteerPipeline.clusters(
+                List.of(river("a", 0, 0.1), river("c", 0.3, 0.4), river("bridge", 0.1, 0.3))))
+        .hasSize(1);
+    SourceFeature joined =
+        GazetteerPipeline.join(List.of(river("a", 0, 0.1), river("b", 0.1, 0.2)));
+    assertThat(joined.key()).isEqualTo("a");
+    assertThat(((Geometry.Lines) joined.geometry()).lines()).hasSize(2);
+    assertThat(OsmTags.waterImportance("waterway", "river", false))
+        .isGreaterThan(OsmTags.PLACES.get("hamlet").importance());
+    assertThat(OsmTags.waterImportance("waterway", "canal", false)).isLessThan(0.15);
+    assertThat(OsmTags.waterImportance("natural", "peak", false)).isEqualTo(0.15);
+  }
+
   // ── MVT edge cases ──────────────────────────────────────────────────────
 
   @Test

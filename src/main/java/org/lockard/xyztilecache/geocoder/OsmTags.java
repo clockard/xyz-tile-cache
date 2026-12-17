@@ -232,7 +232,13 @@ public final class OsmTags {
         String value = tags.get(key);
         if (value != null) {
           int rank = area ? 22 : ("waterway".equals(key) ? 22 : 30);
-          return new Kind(key, value, rank, withPopularity(0.15, tags), "natural", key);
+          return new Kind(
+              key,
+              value,
+              rank,
+              withPopularity(waterImportance(key, value, area), tags),
+              "natural",
+              key);
         }
       }
       for (String key : MANMADE_KEYS) {
@@ -247,6 +253,20 @@ public final class OsmTags {
       return new Kind("place", "house", 30, 0.05, "address", "place");
     }
     return null;
+  }
+
+  /**
+   * Rivers and lakes are landmarks: a river outranks a hamlet of the same name, a lake a park;
+   * streams, canals and drains less so.
+   */
+  static double waterImportance(String key, String value, boolean area) {
+    if ("waterway".equals(key)) {
+      return "river".equals(value) ? 0.35 : 0.12;
+    }
+    if ("natural".equals(key) && "water".equals(value) && area) {
+      return 0.3;
+    }
+    return 0.15;
   }
 
   /** Address key for an administrative boundary level. */

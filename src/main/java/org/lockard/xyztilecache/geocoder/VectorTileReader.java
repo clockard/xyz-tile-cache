@@ -47,7 +47,7 @@ public final class VectorTileReader implements FeatureReader {
 
   @Override
   public Capabilities capabilities() {
-    return new Capabilities(false);
+    return new Capabilities(false, true);
   }
 
   @Override

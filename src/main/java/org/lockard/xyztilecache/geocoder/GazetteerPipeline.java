@@ -28,6 +28,9 @@ public class GazetteerPipeline {
   /** Most points kept in a stored geometry (after simplification). */
   static final int MAX_GEOMETRY_POINTS = 2000;
 
+  /** Pieces of a split feature this close (degrees, about 1 km) are joined. */
+  static final double JOIN_DISTANCE_DEG = 0.01;
+
   /** A region's label point stands for the region within this distance (same country only). */
   static final double STATE_REACH_M = 400_000;
 
@@ -46,6 +49,7 @@ public class GazetteerPipeline {
   public BuildResult run(FeatureReader reader, GeocoderIndex.Writer writer, BuildProgress progress)
       throws IOException, InterruptedException {
     boolean boundaries = reader.capabilities().adminBoundaries();
+    boolean splits = reader.capabilities().splitsFeatures();
 
     // Pass 1: what addresses are made of.
     progress.update("collecting places", 0, 0);
@@ -54,11 +58,23 @@ public class GazetteerPipeline {
     Map<String, List<PlaceNode>> placeNodes = new HashMap<>();
     List<AreaCandidate> areas = new ArrayList<>();
     Map<String, SourceFeature> countryLabels = new LinkedHashMap<>();
+    Map<String, List<SourceFeature>> pieces = new LinkedHashMap<>();
     reader.forEach(
         f -> {
           Map<String, String> tags = f.tags();
           String name = tags.get("name");
           String place = tags.get("place");
+          if (splits && name != null && !(f.geometry() instanceof Geometry.Point)) {
+            OsmTags.Kind kind = OsmTags.classify(tags, f.geometry() instanceof Geometry.Polygons);
+            if (kind != null) {
+              String shape = f.geometry() instanceof Geometry.Polygons ? "area" : "line";
+              pieces
+                  .computeIfAbsent(
+                      name + "|" + kind.cls() + "=" + kind.type() + "|" + shape,
+                      k -> new ArrayList<>())
+                  .add(f);
+            }
+          }
           if ("country".equals(place) && name != null && tags.get("wikidata") != null) {
             countryLabels.putIfAbsent(tags.get("wikidata"), f);
           }
@@ -82,6 +98,21 @@ public class GazetteerPipeline {
             resolver.addStreet(new AddressResolver.Street(name, f.geometry()));
           }
         });
+
+    // A feature the source cut into pieces is one place again.
+    Map<String, SourceFeature> joined = new HashMap<>();
+    Set<String> joinedAway = new HashSet<>();
+    for (List<SourceFeature> group : pieces.values()) {
+      if (group.size() < 2) continue;
+      for (List<SourceFeature> cluster : clusters(group)) {
+        if (cluster.size() < 2) continue;
+        SourceFeature merged = join(cluster);
+        joined.put(merged.key(), merged);
+        for (SourceFeature piece : cluster) {
+          if (!piece.key().equals(merged.key())) joinedAway.add(piece.key());
+        }
+      }
+    }
 
     // Countries: from the source's boundaries, else the bundled outlines.
     Map<String, String> countryCodeOf = new HashMap<>();
@@ -150,13 +181,14 @@ public class GazetteerPipeline {
     progress.update("indexing", 0, 0);
     reader.forEach(
         f -> {
-          if (f.contextOnly() || linkedNodes.contains(f.key())) return;
-          SourceFeature feature = f;
+          if (linkedNodes.contains(f.key()) || joinedAway.contains(f.key())) return;
+          SourceFeature feature = joined.getOrDefault(f.key(), f);
+          if (feature.contextOnly()) return;
           String iso = countryCodeOf.get(f.key());
           if (iso != null) {
             Map<String, String> tags = new LinkedHashMap<>(f.tags());
             tags.put("ISO3166-1", iso);
-            feature = new SourceFeature(f.key(), tags, f.geometry(), f.contextOnly());
+            feature = new SourceFeature(f.key(), tags, feature.geometry(), feature.contextOnly());
           }
           GeoPlace place = toPlace(feature, resolver, labels.get(f.key()));
           if (place != null) {
@@ -169,6 +201,58 @@ public class GazetteerPipeline {
         });
     if (progress.cancelled()) throw new InterruptedException("Build cancelled.");
     return tally.result();
+  }
+
+  /** Groups pieces whose extents come within {@link #JOIN_DISTANCE_DEG} of each other. */
+  static List<List<SourceFeature>> clusters(List<SourceFeature> pieces) {
+    List<List<SourceFeature>> clusters = new ArrayList<>();
+    List<double[]> extents = new ArrayList<>();
+    for (SourceFeature piece : pieces) {
+      double[] b = piece.geometry().bbox();
+      double[] grown = {
+        b[0] - JOIN_DISTANCE_DEG,
+        b[1] - JOIN_DISTANCE_DEG,
+        b[2] + JOIN_DISTANCE_DEG,
+        b[3] + JOIN_DISTANCE_DEG
+      };
+      List<SourceFeature> cluster = new ArrayList<>(List.of(piece));
+      double[] extent = grown;
+      // Absorb every cluster this piece touches (a piece can bridge two).
+      for (int i = clusters.size() - 1; i >= 0; i--) {
+        double[] e = extents.get(i);
+        if (e[0] <= extent[2] && e[2] >= extent[0] && e[1] <= extent[3] && e[3] >= extent[1]) {
+          cluster.addAll(0, clusters.remove(i));
+          double[] other = extents.remove(i);
+          extent =
+              new double[] {
+                Math.min(extent[0], other[0]),
+                Math.min(extent[1], other[1]),
+                Math.max(extent[2], other[2]),
+                Math.max(extent[3], other[3])
+              };
+        }
+      }
+      clusters.add(cluster);
+      extents.add(extent);
+    }
+    return clusters;
+  }
+
+  /** One feature from its pieces: the first piece's key and tags, every piece's geometry. */
+  static SourceFeature join(List<SourceFeature> pieces) {
+    SourceFeature first = pieces.getFirst();
+    boolean contextOnly = pieces.stream().allMatch(SourceFeature::contextOnly);
+    Geometry geometry;
+    if (first.geometry() instanceof Geometry.Polygons) {
+      List<List<double[][]>> polygons = new ArrayList<>();
+      for (SourceFeature p : pieces) polygons.addAll(((Geometry.Polygons) p.geometry()).polygons());
+      geometry = new Geometry.Polygons(polygons);
+    } else {
+      List<double[][]> lines = new ArrayList<>();
+      for (SourceFeature p : pieces) lines.addAll(((Geometry.Lines) p.geometry()).lines());
+      geometry = new Geometry.Lines(lines);
+    }
+    return new SourceFeature(first.key(), first.tags(), geometry, contextOnly);
   }
 
   static GeoPlace toPlace(SourceFeature f, AddressResolver resolver, PlaceNode label) {
