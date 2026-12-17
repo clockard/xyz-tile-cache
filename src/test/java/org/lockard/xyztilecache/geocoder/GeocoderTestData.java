@@ -64,11 +64,22 @@ public final class GeocoderTestData {
   /** Builds the Springfield gazetteer into {@code index}, with scratch files in {@code tmp}. */
   public static long buildIndex(Path index, Path tmp) throws Exception {
     Path work = Files.createTempDirectory(tmp, "work");
-    PbfGazetteerBuilder builder =
-        new PbfGazetteerBuilder(stubOgr2ogr(work).toString(), work.resolve("osmconf.ini"));
     try (GeocoderIndex.Writer writer = GeocoderIndex.writer(index)) {
-      return builder.build(osmFile(), BBOX, work, writer, BuildProgress.NONE).count();
+      OsmFileReader reader =
+          OsmFileReader.open(
+              stubOgr2ogr(work).toString(),
+              work.resolve("osmconf.ini"),
+              osmFile(),
+              BBOX,
+              work,
+              BuildProgress.NONE);
+      return pipeline().run(reader, writer, BuildProgress.NONE).count();
     }
+  }
+
+  /** The shared pipeline, with the bundled country outlines. */
+  public static GazetteerPipeline pipeline() {
+    return new GazetteerPipeline(new CountryBoundaries());
   }
 
   /** Stores a READY area and builds its index with the Springfield data. */
@@ -417,16 +428,17 @@ public final class GeocoderTestData {
         org.mockito.Mockito.mock(org.lockard.xyztilecache.service.TileJsonService.class);
     org.mockito.Mockito.when(tileJson.isVector(org.mockito.ArgumentMatchers.any()))
         .thenReturn(true);
-    VectorTileGazetteerBuilder builder =
-        new VectorTileGazetteerBuilder(
+    VectorTilesConnector connector =
+        new VectorTilesConnector(
             layers,
             new org.lockard.xyztilecache.handler.TileSourceHandlerRegistry(
                 List.of(vectorHandler())),
             tileJson,
             new org.lockard.xyztilecache.config.XyzConfiguration(),
-            new CountryBoundaries());
+            null);
     try (GeocoderIndex.Writer writer = GeocoderIndex.writer(index)) {
-      return builder.build(vectorArea(), writer, BuildProgress.NONE).count();
+      FeatureReader reader = connector.open(vectorArea(), tmp, BuildProgress.NONE);
+      return pipeline().run(reader, writer, BuildProgress.NONE).count();
     }
   }
 }

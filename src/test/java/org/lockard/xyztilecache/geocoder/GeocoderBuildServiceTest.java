@@ -40,9 +40,21 @@ class GeocoderBuildServiceTest {
   XyzConfiguration config;
   GeocoderAreaStore store;
   GeocoderService geocoder;
-  VectorTileGazetteerBuilder vector;
-  ObjectProvider<VectorTileGazetteerBuilder> provider;
+  VectorTilesConnector vector;
+  OsmExtractFiles files;
   GeocoderBuildService builds;
+
+  /** A source with nothing in it (and boundaries, so no country outlines are loaded). */
+  static final FeatureReader EMPTY =
+      new FeatureReader() {
+        @Override
+        public Capabilities capabilities() {
+          return new Capabilities(true);
+        }
+
+        @Override
+        public void forEach(FeatureConsumer consumer) {}
+      };
 
   static final GeoBox BOX = new GeoBox(9.8, 49.8, 10.2, 50.2);
 
@@ -59,12 +71,19 @@ class GeocoderBuildServiceTest {
     store = new GeocoderAreaStore(config, JsonMapper.builder().build());
     store.init();
     geocoder = new GeocoderService(config, store, new LayerAccessService(config));
-    vector = mock(VectorTileGazetteerBuilder.class);
-    provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(vector);
-    when(provider.getObject()).thenReturn(vector);
+    vector = mock(VectorTilesConnector.class);
+    when(vector.id()).thenReturn(Source.VECTOR_TILES);
+    when(vector.buildsOnCreate()).thenReturn(true);
+    when(vector.rebuildable()).thenReturn(true);
+    when(vector.readsPreloadedTiles()).thenReturn(true);
+    when(vector.startDownload(any())).thenReturn(java.util.Optional.empty());
+    files = new OsmExtractFiles(config, geocoder, new UpstreamThrottle(config));
+    GeocoderSources sources =
+        new GeocoderSources(
+            List.of(new PbfUrlConnector(files), new PbfUploadConnector(files), vector));
     builds =
-        new GeocoderBuildService(config, store, geocoder, new UpstreamThrottle(config), provider);
+        new GeocoderBuildService(
+            config, store, geocoder, sources, GeocoderTestData.pipeline(), files);
   }
 
   @AfterEach
@@ -103,13 +122,6 @@ class GeocoderBuildServiceTest {
     assertThatThrownBy(
             () -> builds.create(req("a", null, null, Source.PBF_URL, "http:///x", null, null)))
         .hasMessageContaining("http(s)");
-    assertThatThrownBy(
-            () -> builds.create(req("a", null, null, Source.VECTOR_TILES, null, "v", null)))
-        .hasMessageContaining("bbox is required");
-    when(provider.getIfAvailable()).thenReturn(null);
-    assertThatThrownBy(
-            () -> builds.create(req("a", null, BOX, Source.VECTOR_TILES, null, "v", null)))
-        .hasMessageContaining("not available");
     assertThat(store.list()).isEmpty();
   }
 
@@ -174,18 +186,18 @@ class GeocoderBuildServiceTest {
     assertThat(built.source()).isEqualTo(Source.PBF_UPLOAD);
     assertThat(built.status()).isEqualTo(Status.READY);
     assertThat(built.bbox()).isNotNull();
-    assertThat(builds.sourceFile("up"))
+    assertThat(files.sourceFile("up"))
         .hasValueSatisfying(p -> assertThat(p.getFileName().toString()).isEqualTo("source.osm"));
   }
 
   @Test
   void oneBuildAtATimePerArea() throws Exception {
     CountDownLatch release = new CountDownLatch(1);
-    when(vector.build(any(), any(), any()))
+    when(vector.open(any(), any(), any()))
         .thenAnswer(
             inv -> {
               release.await(10, TimeUnit.SECONDS);
-              return new BuildResult(0, null);
+              return EMPTY;
             });
     builds.create(req("v", "V", BOX, Source.VECTOR_TILES, null, "vec", null));
     for (int i = 0;
@@ -203,10 +215,10 @@ class GeocoderBuildServiceTest {
 
   @Test
   void failedRebuildKeepsTheIndex() throws Exception {
-    when(vector.build(any(), any(), any())).thenReturn(new BuildResult(0, null));
+    when(vector.open(any(), any(), any())).thenReturn(EMPTY);
     builds.create(req("r", "R", BOX, Source.VECTOR_TILES, null, "vec", null));
     assertThat(await("r").status()).isEqualTo(Status.READY);
-    when(vector.build(any(), any(), any())).thenThrow(new java.io.IOException("tiles gone"));
+    when(vector.open(any(), any(), any())).thenThrow(new java.io.IOException("tiles gone"));
     builds.build("r");
     GeocoderArea after = await("r");
     assertThat(after.status()).isEqualTo(Status.READY);
@@ -276,7 +288,7 @@ class GeocoderBuildServiceTest {
     failed.markStatus(Preload.Status.FAILED, "boom");
     builds.onPreloadFinished(new PreloadFinishedEvent(failed));
     assertThat(store.find(waiting.id()).orElseThrow().error()).contains("boom");
-    when(vector.build(any(), any(), any())).thenReturn(new BuildResult(0, null));
+    when(vector.open(any(), any(), any())).thenReturn(EMPTY);
     Preload done = new Preload();
     done.setId("p2");
     done.markStatus(Preload.Status.DONE, null);
@@ -361,16 +373,15 @@ class GeocoderBuildServiceTest {
     Path f = dir.resolve("f");
     Files.write(
         f, new byte[] {0, 0, 0, 14, 0x0A, 9, 'O', 'S', 'M', 'H', 'e', 'a', 'd', 'e', 'r', 0x18, 0});
-    assertThat(GeocoderBuildService.sniff(f)).isEqualTo("pbf");
+    assertThat(OsmExtractFiles.sniff(f)).isEqualTo("pbf");
     Files.writeString(f, "﻿  <osm version=\"0.6\">", StandardCharsets.UTF_8);
-    assertThat(GeocoderBuildService.sniff(f)).isEqualTo("xml");
+    assertThat(OsmExtractFiles.sniff(f)).isEqualTo("xml");
     Files.write(f, new byte[] {0x1f, (byte) 0x8b, 8, 0});
-    assertThatThrownBy(() -> GeocoderBuildService.sniff(f)).hasMessageContaining("Compressed");
+    assertThatThrownBy(() -> OsmExtractFiles.sniff(f)).hasMessageContaining("Compressed");
     Files.write(f, "BZh91AY".getBytes(StandardCharsets.US_ASCII));
-    assertThatThrownBy(() -> GeocoderBuildService.sniff(f)).hasMessageContaining("Compressed");
+    assertThatThrownBy(() -> OsmExtractFiles.sniff(f)).hasMessageContaining("Compressed");
     Files.write(f, "hello".getBytes(StandardCharsets.US_ASCII));
-    assertThatThrownBy(() -> GeocoderBuildService.sniff(f))
-        .hasMessageContaining("Not an OSM extract");
+    assertThatThrownBy(() -> OsmExtractFiles.sniff(f)).hasMessageContaining("Not an OSM extract");
   }
 
   @Test
@@ -398,7 +409,7 @@ class GeocoderBuildServiceTest {
   @Test
   void deletingStopsAndRemoves() throws Exception {
     CountDownLatch started = new CountDownLatch(1);
-    when(vector.build(any(), any(), any()))
+    when(vector.open(any(), any(), any()))
         .thenAnswer(
             inv -> {
               started.countDown();
@@ -428,25 +439,26 @@ class GeocoderBuildServiceTest {
             List.of(),
             List.of("team"));
     when(vector.isVector(layer)).thenReturn(true);
-    when(vector.build(any(), any(), any())).thenReturn(new BuildResult(0, null));
+    when(vector.open(any(), any(), any())).thenReturn(EMPTY);
+    WorldDownloadIndexer world0 = new WorldDownloadIndexer(config, store, builds, vector);
     Instant t0 = Instant.now().minusSeconds(3600);
-    builds.onInitDownload(
+    world0.onInitDownload(
         new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(layer, 5, t0));
     GeocoderArea world = await("protomaps-world");
     assertThat(world.status()).isEqualTo(Status.READY);
-    assertThat(world.bbox()).isEqualTo(GeocoderBuildService.WORLD);
+    assertThat(world.bbox()).isEqualTo(WorldDownloadIndexer.WORLD);
     assertThat(world.vectorMaxZoom()).isEqualTo(5);
     assertThat(world.vectorLayerId()).isEqualTo("protomaps");
     assertThat(world.allowedGroups()).containsExactly("team");
     assertThat(world.name()).isEqualTo("Protomaps (world)");
     Instant built = world.builtAt();
     // Same download on the next start: left alone.
-    builds.onInitDownload(
+    world0.onInitDownload(
         new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(layer, 5, t0));
     assertThat(builds.progress("protomaps-world")).isEmpty();
     assertThat(await("protomaps-world").builtAt()).isEqualTo(built);
     // A newer download, now to zoom 6: rebuilt at that zoom.
-    builds.onInitDownload(
+    world0.onInitDownload(
         new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(
             layer, 6, Instant.now().plusSeconds(5)));
     for (int i = 0;
@@ -460,58 +472,38 @@ class GeocoderBuildServiceTest {
     // Raster layers, or indexing turned off: nothing.
     org.lockard.xyztilecache.model.Layer raster =
         org.lockard.xyztilecache.TestLayers.xyz("imagery", "https://example.com/{z}/{x}/{y}.png");
-    builds.onInitDownload(
+    world0.onInitDownload(
         new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(raster, 5, t0));
     assertThat(store.find("imagery-world")).isEmpty();
     config.getGeocoder().setIndexInitDownloads(false);
     org.lockard.xyztilecache.model.Layer other =
         org.lockard.xyztilecache.TestLayers.vectorPmtiles("other", "https://example.com/x.pmtiles");
     when(vector.isVector(other)).thenReturn(true);
-    builds.onInitDownload(
+    world0.onInitDownload(
         new org.lockard.xyztilecache.model.InitDownloadFinishedEvent(other, 5, t0));
     assertThat(store.find("other-world")).isEmpty();
-    assertThat(GeocoderBuildService.worldAreaId("x".repeat(64))).hasSize(64);
+    assertThat(WorldDownloadIndexer.worldAreaId("x".repeat(64))).hasSize(64);
   }
 
   @Test
   @SuppressWarnings("unchecked")
-  void remotePmtilesAreasDownloadOneExtractFirst() throws Exception {
-    org.lockard.xyztilecache.service.PreloadService preloadService =
-        mock(org.lockard.xyztilecache.service.PreloadService.class);
+  void areasWaitForTheDownloadTheirSourceStarts() throws Exception {
     org.lockard.xyztilecache.store.PreloadStore preloadStore =
         mock(org.lockard.xyztilecache.store.PreloadStore.class);
-    ObjectProvider<org.lockard.xyztilecache.service.PreloadService> sp = mock(ObjectProvider.class);
     ObjectProvider<org.lockard.xyztilecache.store.PreloadStore> st = mock(ObjectProvider.class);
-    when(sp.getIfAvailable()).thenReturn(preloadService);
-    when(sp.getObject()).thenReturn(preloadService);
     when(st.getIfAvailable()).thenReturn(preloadStore);
-    builds.setPreloads(sp, st);
-    when(vector.downloadsAsExtract(any())).thenReturn(true);
-    when(vector.harvestZoom(any())).thenReturn(14);
-    when(vector.build(any(), any(), any())).thenReturn(new BuildResult(0, null));
+    builds.setPreloadStore(st);
+    when(vector.open(any(), any(), any())).thenReturn(EMPTY);
     Preload preload = new Preload();
     preload.setId("pre-1");
-    when(preloadService.submit(
-            any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any()))
-        .thenReturn(preload);
+    when(vector.startDownload(any())).thenReturn(java.util.Optional.of("pre-1"));
     when(preloadStore.findById("pre-1")).thenReturn(java.util.Optional.of(preload));
 
     GeocoderArea area =
         builds.create(req("ex", "Extract", BOX, Source.VECTOR_TILES, null, "protomaps", null));
     assertThat(area.status()).isEqualTo(Status.PENDING);
     assertThat(area.preloadId()).isEqualTo("pre-1");
-    assertThat(builds.progress("ex")).isEmpty(); // waits for the download, nothing fetched
-    org.mockito.ArgumentCaptor<BoundingBox> bbox =
-        org.mockito.ArgumentCaptor.forClass(BoundingBox.class);
-    org.mockito.Mockito.verify(preloadService)
-        .submit(
-            org.mockito.ArgumentMatchers.eq("Extract"),
-            bbox.capture(),
-            org.mockito.ArgumentMatchers.eq(14),
-            org.mockito.ArgumentMatchers.eq(java.util.Set.of("protomaps")),
-            any(),
-            any());
-    assertThat(bbox.getValue().getWest()).isEqualTo(BOX.west());
+    assertThat(builds.progress("ex")).isEmpty(); // waits for the download, nothing read
     preload.markStatus(Preload.Status.DONE, null);
     builds.onPreloadFinished(new PreloadFinishedEvent(preload));
     assertThat(await("ex").status()).isEqualTo(Status.READY);
@@ -520,16 +512,13 @@ class GeocoderBuildServiceTest {
     Preload fast = new Preload();
     fast.setId("pre-2");
     fast.markStatus(Preload.Status.DONE, null);
-    when(preloadService.submit(
-            any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any()))
-        .thenReturn(fast);
+    when(vector.startDownload(any())).thenReturn(java.util.Optional.of("pre-2"));
     when(preloadStore.findById("pre-2")).thenReturn(java.util.Optional.of(fast));
     builds.create(req("fast", "Fast", BOX, Source.VECTOR_TILES, null, "protomaps", null));
     assertThat(await("fast").status()).isEqualTo(Status.READY);
 
-    // Another PMTiles download running: refused, nothing stored.
-    when(preloadService.submit(
-            any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any()))
+    // The download cannot start (another one running): refused, nothing stored.
+    when(vector.startDownload(any()))
         .thenThrow(new IllegalStateException("A PMTiles download is already in progress"));
     assertThatThrownBy(
             () ->
@@ -537,14 +526,82 @@ class GeocoderBuildServiceTest {
                     req("busy", "Busy", BOX, Source.VECTOR_TILES, null, "protomaps", null)))
         .isInstanceOf(IllegalStateException.class);
     assertThat(store.find("busy")).isEmpty();
-    // Layers that are not remote PMTiles still build directly.
-    when(vector.downloadsAsExtract(any())).thenReturn(false);
-    assertThat(
-            builds
-                .create(req("direct", "Direct", BOX, Source.VECTOR_TILES, null, "vec", null))
-                .preloadId())
-        .isNull();
-    assertThat(await("direct").status()).isEqualTo(Status.READY);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void remotePmtilesConnectorDownloadsOneExtract() throws Exception {
+    org.lockard.xyztilecache.service.PreloadService preloadService =
+        mock(org.lockard.xyztilecache.service.PreloadService.class);
+    ObjectProvider<org.lockard.xyztilecache.service.PreloadService> sp = mock(ObjectProvider.class);
+    when(sp.getIfAvailable()).thenReturn(preloadService);
+    when(sp.getObject()).thenReturn(preloadService);
+    org.lockard.xyztilecache.store.LayerStore layers =
+        mock(org.lockard.xyztilecache.store.LayerStore.class);
+    when(layers.getLayers())
+        .thenReturn(
+            java.util.Map.of(
+                "protomaps",
+                org.lockard.xyztilecache.TestLayers.vectorPmtiles(
+                    "protomaps", "https://example.com/{date}.pmtiles"),
+                "local",
+                org.lockard.xyztilecache.TestLayers.vectorPmtiles("local", "/data/x.pmtiles")));
+    VectorTilesConnector connector = new VectorTilesConnector(layers, null, null, config, sp);
+    Preload preload = new Preload();
+    preload.setId("pre-9");
+    when(preloadService.submit(
+            any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any()))
+        .thenReturn(preload);
+    GeocoderArea remote =
+        new GeocoderArea(
+            "r",
+            "Remote",
+            BOX,
+            Source.VECTOR_TILES,
+            null,
+            "protomaps",
+            null,
+            null,
+            null,
+            null,
+            null,
+            0,
+            null,
+            null);
+    assertThat(connector.downloadsAsExtract(remote)).isTrue();
+    assertThat(connector.harvestZoom(remote)).isEqualTo(14);
+    assertThat(connector.startDownload(remote)).contains("pre-9");
+    org.mockito.ArgumentCaptor<BoundingBox> bbox =
+        org.mockito.ArgumentCaptor.forClass(BoundingBox.class);
+    org.mockito.Mockito.verify(preloadService)
+        .submit(
+            org.mockito.ArgumentMatchers.eq("Remote"),
+            bbox.capture(),
+            org.mockito.ArgumentMatchers.eq(14),
+            org.mockito.ArgumentMatchers.eq(java.util.Set.of("protomaps")),
+            any(),
+            any());
+    assertThat(bbox.getValue().getWest()).isEqualTo(BOX.west());
+    // A local archive, or offline: no download.
+    GeocoderArea local =
+        new GeocoderArea(
+            "l",
+            "Local",
+            BOX,
+            Source.VECTOR_TILES,
+            null,
+            "local",
+            null,
+            null,
+            null,
+            null,
+            null,
+            0,
+            null,
+            null);
+    assertThat(connector.startDownload(local)).isEmpty();
+    config.setOffline(true);
+    assertThat(connector.downloadsAsExtract(remote)).isFalse();
   }
 
   @Test
