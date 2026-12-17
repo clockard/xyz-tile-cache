@@ -114,9 +114,11 @@ public class GazetteerPipeline {
       }
     }
 
-    // Countries: from the source's boundaries, else the bundled outlines.
+    // Countries: from the source's boundaries, else (tiles, or sources whose data leaves country
+    // boundaries out) the bundled outlines.
     Map<String, String> countryCodeOf = new HashMap<>();
-    if (!boundaries) {
+    boolean hasCountries = areas.stream().anyMatch(a -> "country".equals(a.kind().addressType()));
+    if (!hasCountries) {
       for (CountryBoundaries.Country c : countries.countries()) {
         SourceFeature label = c.wikidata() == null ? null : countryLabels.get(c.wikidata());
         if (label != null && c.iso() != null) {
@@ -148,7 +150,7 @@ public class GazetteerPipeline {
               name,
               a.kind().addressType(),
               a.kind().rank(),
-              (Geometry.Polygons) simplify(a.polygons(), a.kind().rank()),
+              (Geometry.Polygons) forContainment(a.polygons()),
               OsmTags.countryCode(a.feature().tags())));
     }
 
@@ -312,6 +314,23 @@ public class GazetteerPipeline {
       return new double[] {b[1] - pad, b[3] + pad, b[0] - pad, b[2] + pad};
     }
     return new double[] {b[1], b[3], b[0], b[2]};
+  }
+
+  /** Most points kept in an area used to tell which places it contains. */
+  static final int MAX_CONTAINMENT_POINTS = 20_000;
+
+  /**
+   * An area for containment tests: barely simplified (about 5 m), since places near a border must
+   * land on the right side; only very large outlines are thinned further.
+   */
+  static Geometry forContainment(Geometry g) {
+    double tolerance = 0.00005;
+    Geometry out = g.simplify(tolerance);
+    while (out.pointCount() > MAX_CONTAINMENT_POINTS && tolerance < 1) {
+      tolerance *= 3;
+      out = g.simplify(tolerance);
+    }
+    return out;
   }
 
   /** Coarser geometry for larger features, capped at {@link #MAX_GEOMETRY_POINTS}. */

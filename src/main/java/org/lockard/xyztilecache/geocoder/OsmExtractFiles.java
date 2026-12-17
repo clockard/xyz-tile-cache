@@ -86,6 +86,32 @@ public class OsmExtractFiles {
    */
   public Path fetch(String id, HttpRequest request, String what, BuildProgress progress)
       throws IOException, InterruptedException {
+    return fetch(id, request, what, progress, file -> {});
+  }
+
+  /** Checks a fetched file before it replaces the area's extract. */
+  @FunctionalInterface
+  public interface Verifier {
+    /**
+     * @throws IOException if the file is not a usable extract (an error page, say)
+     */
+    void verify(Path file) throws IOException;
+  }
+
+  /** Statuses a busy server answers with; the fetch waits and tries again. */
+  private static final java.util.Set<Integer> BUSY = java.util.Set.of(429, 503, 504);
+
+  static final int ATTEMPTS = 3;
+  static final long MAX_RETRY_WAIT_SECONDS = 60;
+
+  /**
+   * As {@link #fetch(String, HttpRequest, String, BuildProgress)}, checking the file with {@code
+   * verifier} first, and trying again (up to {@link #ATTEMPTS} times, honouring Retry-After) while
+   * the server answers busy.
+   */
+  public Path fetch(
+      String id, HttpRequest request, String what, BuildProgress progress, Verifier verifier)
+      throws IOException, InterruptedException {
     Optional<Path> existing = sourceFile(id);
     if (configuration.isOffline()) {
       return existing.orElseThrow(
@@ -95,17 +121,38 @@ public class OsmExtractFiles {
     Files.createDirectories(dir);
     Path tmp = dir.resolve("download.tmp");
     try {
-      HttpResponse<InputStream> response =
-          http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-      try (InputStream in = response.body()) {
-        if (response.statusCode() != 200) {
-          throw new IOException(
-              "Download of " + what + " answered HTTP " + response.statusCode() + ".");
+      for (int attempt = 1; ; attempt++) {
+        HttpResponse<InputStream> response =
+            http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (InputStream in = response.body()) {
+          if (BUSY.contains(response.statusCode()) && attempt < ATTEMPTS) {
+            long wait =
+                Math.min(
+                    MAX_RETRY_WAIT_SECONDS,
+                    response
+                        .headers()
+                        .firstValue("Retry-After")
+                        .map(OsmExtractFiles::seconds)
+                        .orElse(10L * attempt));
+            progress.update("server busy, retrying in " + wait + " s", attempt, ATTEMPTS);
+            LOGGER.info(
+                "{} answered HTTP {}; retrying in {} s.", what, response.statusCode(), wait);
+            for (long t = 0; t < wait * 10; t++) {
+              if (progress.cancelled()) throw new InterruptedException("Build cancelled.");
+              Thread.sleep(100);
+            }
+            continue;
+          }
+          if (response.statusCode() != 200) {
+            throw new IOException(
+                "Download of " + what + " answered HTTP " + response.statusCode() + ".");
+          }
+          long total = response.headers().firstValueAsLong("Content-Length").orElse(0);
+          copy(in, tmp, total, progress, "downloading");
         }
-        long total = response.headers().firstValueAsLong("Content-Length").orElse(0);
-        copy(in, tmp, total, progress, "downloading");
+        verifier.verify(tmp);
+        return install(id, tmp);
       }
-      return install(id, tmp);
     } catch (IOException e) {
       Files.deleteIfExists(tmp);
       if (progress.cancelled()) throw new InterruptedException("Build cancelled.");
@@ -117,6 +164,14 @@ public class OsmExtractFiles {
         return existing.get();
       }
       throw e;
+    }
+  }
+
+  private static long seconds(String retryAfter) {
+    try {
+      return Math.max(1, Long.parseLong(retryAfter.trim()));
+    } catch (NumberFormatException e) {
+      return 10;
     }
   }
 

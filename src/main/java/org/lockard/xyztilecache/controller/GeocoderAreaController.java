@@ -66,6 +66,7 @@ class GeocoderAreaController {
   @GetMapping("/sources")
   List<Map<String, Object>> sources() {
     return sources.all().stream()
+        .filter(c -> c.enabled())
         .sorted(java.util.Comparator.comparing(c -> c.id().ordinal()))
         .map(
             c -> {
