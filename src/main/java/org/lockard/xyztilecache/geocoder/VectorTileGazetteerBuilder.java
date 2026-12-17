@@ -102,6 +102,28 @@ public class VectorTileGazetteerBuilder {
     }
   }
 
+  /**
+   * Whether the area's tiles should come as one PMTiles extract (a preload) rather than tile by
+   * tile: the layer is a remote PMTiles archive and the cache is online.
+   */
+  public boolean downloadsAsExtract(GeocoderArea area) {
+    Layer layer =
+        area.vectorLayerId() == null ? null : layerStore.getLayers().get(area.vectorLayerId());
+    if (layer == null
+        || layer.sourceType() != Layer.SourceType.PMTILES
+        || configuration.isOffline()) {
+      return false;
+    }
+    String url = layer.urlTemplate();
+    return url != null && (url.startsWith("http://") || url.startsWith("https://"));
+  }
+
+  /** The zoom the area's tiles are read at. */
+  public int harvestZoom(GeocoderArea area) {
+    Layer layer = layerStore.getLayers().get(area.vectorLayerId());
+    return layer == null ? DEFAULT_ZOOM : harvestZoom(area, layer);
+  }
+
   /** Whether {@code layer} holds vector tiles to harvest. */
   public boolean isVector(Layer layer) {
     return tileJson.isVector(layer);

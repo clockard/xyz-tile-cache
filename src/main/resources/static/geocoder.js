@@ -16,7 +16,7 @@ const geocoder = {
 };
 
 let gcField, gcInput, gcResults;
-let gcSection, gcList, gcSource, gcLayer, gcUrl, gcFile, gcName, gcAddBtn;
+let gcSection, gcList, gcSource, gcLayer, gcUrl, gcFile, gcName, gcAddBtn, gcHint;
 let gcPreloadRow, gcPreloadCheck, gcPreloadLayer;
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -31,6 +31,7 @@ document.addEventListener('DOMContentLoaded', () => {
   gcFile = document.getElementById('gc-file');
   gcName = document.getElementById('gc-name');
   gcAddBtn = document.getElementById('gc-add-btn');
+  gcHint = document.getElementById('gc-hint');
   gcPreloadRow = document.getElementById('preload-geocode-row');
   gcPreloadCheck = document.getElementById('preload-geocode');
   gcPreloadLayer = document.getElementById('preload-geocode-layer');
@@ -45,6 +46,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   gcSource.addEventListener('change', updateAddForm);
+  gcLayer.addEventListener('change', updateAddForm);
   gcAddBtn.addEventListener('click', addArea);
   gcList.addEventListener('click', onAreaAction);
 
@@ -291,11 +293,37 @@ function fillLayerChoices() {
     .join('');
 }
 
+/** Mirrors VectorTileGazetteerBuilder.downloadsAsExtract: a remote PMTiles layer, online. */
+function downloadsAsExtract(layerId) {
+  const layer = layerMap[layerId];
+  const url = (layer && layer.urlTemplate) || '';
+  const offline = typeof offlineToggleBtn !== 'undefined' && offlineToggleBtn && offlineToggleBtn.classList.contains('active');
+  return !!layer && isPmtilesLayer(layer) && /^https?:\/\//.test(url) && !offline;
+}
+
 function updateAddForm() {
   const source = gcSource.value;
   gcLayer.classList.toggle('hidden', source !== 'VECTOR_TILES');
   gcUrl.classList.toggle('hidden', source !== 'PBF_URL');
   gcFile.classList.toggle('hidden', source !== 'PBF_UPLOAD');
+  const layerName = gcLayer.value ? (layerMap[gcLayer.value] || {}).name || gcLayer.value : '';
+  let hint;
+  let label = '+ Add Area';
+  if (source === 'VECTOR_TILES' && downloadsAsExtract(gcLayer.value)) {
+    hint = `Downloads the ${layerName} data for the current map view (to zoom 14) as one PMTiles ` +
+      'extract, shown under Downloads like a preload, then indexes its place names. A large view ' +
+      'is a large download: zoom in to the area you want first.';
+    label = '+ Download & Index';
+  } else if (source === 'VECTOR_TILES') {
+    hint = `Indexes the place names in the ${layerName || 'layer'}'s tiles for the current map view ` +
+      '(zoom 14), read from what is cached; online, missing tiles are fetched one by one.';
+  } else if (source === 'PBF_URL') {
+    hint = 'The server downloads the extract and indexes the part inside the current map view.';
+  } else {
+    hint = 'Indexes the whole uploaded extract.';
+  }
+  gcHint.textContent = hint;
+  gcAddBtn.textContent = label;
 }
 
 async function loadAreas() {
@@ -326,7 +354,9 @@ function renderAreas(areas) {
     .map((a) => {
       const source = a.source === 'VECTOR_TILES' ? `names from ${a.vectorLayerId}` :
         a.source === 'PBF_URL' ? 'OSM extract (URL)' : 'OSM extract (upload)';
-      const progress = a.progress
+      const progress = a.preloadId && a.status === 'PENDING'
+        ? '<span class="gc-progress">downloading extract (see Downloads)</span>'
+        : a.progress
         ? `<span class="gc-progress">${escapeHtml(a.progress.phase)}${a.progress.total ? ` ${Math.round((100 * a.progress.done) / a.progress.total)}%` : ''}</span>`
         : '';
       const count = a.builtAt ? `${Number(a.featureCount).toLocaleString()} places` : '';
@@ -416,7 +446,12 @@ async function addArea() {
       const up = await authFetch(apiPath(`/geocoder/areas/${encodeURIComponent(area.id)}/upload`), { method: 'POST', body: form });
       if (!up.ok) showToast(await errorText(up), 'error');
     }
-    showToast('Geocoder area added; building', 'success');
+    if (area.preloadId) {
+      showToast('Downloading the extract; indexing starts when it finishes', 'success');
+      if (typeof openDownloadsPanel === 'function') openDownloadsPanel();
+    } else {
+      showToast('Geocoder area added; building', 'success');
+    }
     gcName.value = '';
     gcUrl.value = '';
     gcFile.value = '';

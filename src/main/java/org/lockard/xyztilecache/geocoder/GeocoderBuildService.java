@@ -35,6 +35,8 @@ import org.lockard.xyztilecache.model.InitDownloadFinishedEvent;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
+import org.lockard.xyztilecache.service.PreloadService;
+import org.lockard.xyztilecache.store.PreloadStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -61,6 +63,17 @@ public class GeocoderBuildService {
   private final GeocoderService geocoder;
   private final UpstreamThrottle throttle;
   private final ObjectProvider<VectorTileGazetteerBuilder> vectorBuilder;
+  private ObjectProvider<PreloadService> preloads;
+  private ObjectProvider<PreloadStore> preloadStore;
+
+  /** The preload machinery that downloads PMTiles extracts (optional for unit tests). */
+  @org.springframework.beans.factory.annotation.Autowired
+  void setPreloads(
+      ObjectProvider<PreloadService> preloads, ObjectProvider<PreloadStore> preloadStore) {
+    this.preloads = preloads;
+    this.preloadStore = preloadStore;
+  }
+
   private final HttpClient http;
   private final ExecutorService executor =
       Executors.newSingleThreadExecutor(
@@ -221,9 +234,13 @@ public class GeocoderBuildService {
                 0,
                 null,
                 null));
+    boolean buildNow = area.source() != Source.PBF_UPLOAD && !Boolean.FALSE.equals(r.build());
+    if (buildNow && area.source() == Source.VECTOR_TILES && downloadsAsExtract(area)) {
+      return createWithExtract(area);
+    }
     store.add(area);
     LOGGER.info("Created geocoder area '{}' ({}).", id, area.source());
-    if (area.source() != Source.PBF_UPLOAD && !Boolean.FALSE.equals(r.build())) {
+    if (buildNow) {
       return build(id);
     }
     return area;
@@ -339,6 +356,63 @@ public class GeocoderBuildService {
 
   private static NoSuchElementException notFound(String id) {
     return new NoSuchElementException("Geocoder area '" + id + "' not found.");
+  }
+
+  private boolean downloadsAsExtract(GeocoderArea area) {
+    VectorTileGazetteerBuilder vector = vectorBuilder.getIfAvailable();
+    return vector != null
+        && preloads != null
+        && preloads.getIfAvailable() != null
+        && vector.downloadsAsExtract(area);
+  }
+
+  /**
+   * A VECTOR_TILES area over a remote PMTiles layer: rather than fetching its tiles one by one,
+   * download the area as one PMTiles extract (a preload, listed under Downloads) and build once
+   * that has finished ({@link #onPreloadFinished}).
+   *
+   * @throws IllegalStateException if another PMTiles download is running
+   */
+  private GeocoderArea createWithExtract(GeocoderArea area) throws IOException {
+    GeoBox b = area.bbox();
+    BoundingBox bbox = new BoundingBox();
+    bbox.setWest(b.west());
+    bbox.setSouth(b.south());
+    bbox.setEast(b.east());
+    bbox.setNorth(b.north());
+    int zoom = vectorBuilder.getObject().harvestZoom(area);
+    Preload preload =
+        preloads
+            .getObject()
+            .submit(
+                area.name(),
+                bbox,
+                zoom,
+                java.util.Set.of(area.vectorLayerId()),
+                area.allowedUsers(),
+                area.allowedGroups());
+    if (preload == null) {
+      throw new IllegalArgumentException(
+          "Layer '" + area.vectorLayerId() + "' cannot be downloaded.");
+    }
+    GeocoderArea waiting = area.withPreload(preload.getId());
+    store.add(waiting);
+    LOGGER.info(
+        "Geocoder area '{}': downloading a PMTiles extract of '{}' to zoom {} (preload {}).",
+        area.id(),
+        area.vectorLayerId(),
+        zoom,
+        preload.getId());
+    // A very fast download may have finished before the area was stored.
+    PreloadStore preloadsOnDisk = preloadStore == null ? null : preloadStore.getIfAvailable();
+    if (preloadsOnDisk != null) {
+      preloadsOnDisk
+          .findById(preload.getId())
+          .filter(
+              p -> p.getStatus() == Preload.Status.DONE || p.getStatus() == Preload.Status.FAILED)
+          .ifPresent(p -> onPreloadFinished(new PreloadFinishedEvent(p)));
+    }
+    return store.find(area.id()).orElse(waiting);
   }
 
   // ── Preloads ────────────────────────────────────────────────────────────
