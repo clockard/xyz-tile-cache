@@ -542,30 +542,29 @@ class GeocoderUnitTest {
 
   @Test
   void parsesGdalOutputVariants() {
-    assertThat(PbfGazetteerBuilder.hstore("\"a\"=>\"1\",\"b\\\"q\"=>\"x\\\\y\""))
+    assertThat(OsmFileReader.hstore("\"a\"=>\"1\",\"b\\\"q\"=>\"x\\\\y\""))
         .containsEntry("a", "1")
         .containsEntry("b\"q", "x\\y");
-    assertThat(PbfGazetteerBuilder.hstore("\"a\"=>")).isEmpty();
-    assertThat(PbfGazetteerBuilder.hstore("\"a\"")).isEmpty();
-    assertThat(PbfGazetteerBuilder.tags(JSON.readTree("\"{\\\"name\\\":\\\"X\\\"}\"")))
+    assertThat(OsmFileReader.hstore("\"a\"=>")).isEmpty();
+    assertThat(OsmFileReader.hstore("\"a\"")).isEmpty();
+    assertThat(OsmFileReader.tags(JSON.readTree("\"{\\\"name\\\":\\\"X\\\"}\"")))
         .containsEntry("name", "X");
-    assertThat(PbfGazetteerBuilder.tags(JSON.readTree("\"\\\"name\\\"=>\\\"Y\\\"\"")))
+    assertThat(OsmFileReader.tags(JSON.readTree("\"\\\"name\\\"=>\\\"Y\\\"\"")))
         .containsEntry("name", "Y");
-    assertThat(PbfGazetteerBuilder.tags(null)).isEmpty();
-    assertThat(PbfGazetteerBuilder.parse(JSON.readTree("{\"type\":\"Feature\"}"), "points"))
-        .isNull();
+    assertThat(OsmFileReader.tags(null)).isEmpty();
+    assertThat(OsmFileReader.parse(JSON.readTree("{\"type\":\"Feature\"}"), "points")).isNull();
     assertThat(
-            PbfGazetteerBuilder.parse(
+            OsmFileReader.parse(
                 JSON.readTree("{\"properties\":{\"osm_id\":\"1\"},\"geometry\":null}"), "points"))
         .isNull();
     assertThat(
-            PbfGazetteerBuilder.parse(
+            OsmFileReader.parse(
                 JSON.readTree(
                     "{\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,0]}}"),
                 "points"))
         .isNull();
-    PbfGazetteerBuilder.Feature way =
-        PbfGazetteerBuilder.parse(
+    SourceFeature way =
+        OsmFileReader.parse(
             JSON.readTree(
                 "{\"properties\":{\"osm_way_id\":\"7\",\"osm_id\":null},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,0]}}"),
             "multipolygons.geojsonl");
@@ -578,10 +577,10 @@ class GeocoderUnitTest {
     }
     ring[5000] = ring[0];
     Geometry big = new Geometry.Polygons(List.of(List.<double[][]>of(ring)));
-    assertThat(PbfGazetteerBuilder.simplify(big, 30).pointCount())
-        .isLessThanOrEqualTo(PbfGazetteerBuilder.MAX_GEOMETRY_POINTS);
+    assertThat(GazetteerPipeline.simplify(big, 30).pointCount())
+        .isLessThanOrEqualTo(GazetteerPipeline.MAX_GEOMETRY_POINTS);
     OsmTags.Kind city = new OsmTags.Kind("place", "city", 16, 0.6, "address", "city");
-    double[] bbox = PbfGazetteerBuilder.nominatimBbox(new Geometry.Point(0, 0), city);
+    double[] bbox = GazetteerPipeline.nominatimBbox(new Geometry.Point(0, 0), city);
     assertThat(bbox[1] - bbox[0]).isGreaterThan(0.1);
   }
 }

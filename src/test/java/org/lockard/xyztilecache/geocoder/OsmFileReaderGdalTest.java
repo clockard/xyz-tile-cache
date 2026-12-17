@@ -14,7 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
  * Skipped unless GDAL is installed (it is in the Docker image, not on CI runners); {@code
  * -Dxyz.test.ogr2ogr=...} points it at another executable.
  */
-class PbfGazetteerBuilderGdalTest {
+class OsmFileReaderGdalTest {
 
   @TempDir Path dir;
 
@@ -40,18 +40,17 @@ class PbfGazetteerBuilderGdalTest {
       Files.copy(in, osmconf);
     }
     Path work = Files.createDirectories(dir.resolve("work"));
-    PbfGazetteerBuilder builder = new PbfGazetteerBuilder(ogr2ogr(), osmconf);
     long count;
     try (GeocoderIndex.Writer writer = GeocoderIndex.writer(dir.resolve("index"))) {
-      count =
-          builder
-              .build(
-                  GeocoderTestData.osmFile(),
-                  GeocoderTestData.BBOX,
-                  work,
-                  writer,
-                  BuildProgress.NONE)
-              .count();
+      OsmFileReader reader =
+          OsmFileReader.open(
+              ogr2ogr(),
+              osmconf,
+              GeocoderTestData.osmFile(),
+              GeocoderTestData.BBOX,
+              work,
+              BuildProgress.NONE);
+      count = GeocoderTestData.pipeline().run(reader, writer, BuildProgress.NONE).count();
     }
     // 3 boundaries + school + 4 streets + 7 points - the city node folded into its boundary.
     assertThat(count).isEqualTo(14);
