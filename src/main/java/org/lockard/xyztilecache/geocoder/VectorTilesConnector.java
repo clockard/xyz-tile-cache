@@ -34,6 +34,14 @@ public class VectorTilesConnector implements SourceConnector {
   private final TileJsonService tileJson;
   private final XyzConfiguration configuration;
   private final ObjectProvider<PreloadService> preloads;
+  private ObjectProvider<org.lockard.xyztilecache.service.PmtilesDownloader> downloader;
+
+  /** To warn when another PMTiles download is running (optional for unit tests). */
+  @org.springframework.beans.factory.annotation.Autowired
+  void setDownloader(
+      ObjectProvider<org.lockard.xyztilecache.service.PmtilesDownloader> downloader) {
+    this.downloader = downloader;
+  }
 
   public VectorTilesConnector(
       LayerStore layerStore,
@@ -106,6 +114,52 @@ public class VectorTilesConnector implements SourceConnector {
           "The area covers %d tiles at zoom %d, more than xyz.geocoder.maxVectorTiles (%d): use a smaller bbox or a lower vectorMaxZoom."
               .formatted(tiles, zoom, max));
     }
+  }
+
+  @Override
+  public Description describe(GeocoderArea area) {
+    Layer layer = layerStore.getLayers().get(area.vectorLayerId());
+    String name = layer.name() == null ? layer.effectiveId() : layer.name();
+    int zoom = harvestZoom(area, layer);
+    long tiles = XyzUtil.calculateTileRange(VectorTileReader.box(area.bbox()), zoom).count();
+    List<String> warnings = new java.util.ArrayList<>();
+    if (downloadsAsExtract(area)) {
+      var running = downloader == null ? null : downloader.getIfAvailable();
+      if (running != null && running.isDownloadInProgress()) {
+        warnings.add("Another PMTiles download is running; try again when it has finished.");
+      }
+      if (tiles > 10_000) {
+        warnings.add(
+            "A large area: %,d tiles at zoom %d. Zoom in to the place you want first."
+                .formatted(tiles, zoom));
+      }
+      return new Description(
+          "Download & Index",
+          "Downloads the %s data for this area (to zoom %d) as one PMTiles extract, shown under Downloads like a preload, then indexes its place names."
+              .formatted(name, zoom),
+          warnings);
+    }
+    if (configuration.isOffline()) {
+      warnings.add("Offline: only cached tiles are read; missing ones are skipped.");
+    } else if (layer.sourceType() != Layer.SourceType.PMTILES) {
+      warnings.add("Tiles not cached yet are fetched from the source one by one.");
+    }
+    return new Description(
+        "Index",
+        "Indexes the place names in %s's tiles for this area: %,d tiles at zoom %d."
+            .formatted(name, tiles, zoom),
+        warnings);
+  }
+
+  /** Vector layers that may be read in bulk. */
+  @Override
+  public List<String> layers() {
+    return layerStore.getLayers().values().stream()
+        .filter(tileJson::isVector)
+        .filter(l -> configuration.isOffline() || l.effectivePolicy().isPreloadAllowed())
+        .map(Layer::effectiveId)
+        .sorted()
+        .toList();
   }
 
   /** Whether {@code layer} holds vector tiles to read. */

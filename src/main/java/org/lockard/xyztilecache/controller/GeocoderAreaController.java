@@ -10,6 +10,7 @@ import org.lockard.xyztilecache.geocoder.GeocoderArea;
 import org.lockard.xyztilecache.geocoder.GeocoderAreaStore;
 import org.lockard.xyztilecache.geocoder.GeocoderBuildService;
 import org.lockard.xyztilecache.geocoder.GeocoderService;
+import org.lockard.xyztilecache.geocoder.GeocoderSources;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -34,7 +35,7 @@ import tools.jackson.databind.ObjectMapper;
  * an extract for, and delete them.
  */
 @RestController
-@RequestMapping("/geocoder/areas")
+@RequestMapping("/geocoder")
 @ConditionalOnProperty(
     prefix = "xyz.geocoder",
     name = "enabled",
@@ -46,57 +47,84 @@ class GeocoderAreaController {
   private final GeocoderService geocoder;
   private final GeocoderBuildService builds;
   private final ObjectMapper objectMapper;
+  private final GeocoderSources sources;
 
   GeocoderAreaController(
       GeocoderAreaStore store,
       GeocoderService geocoder,
       GeocoderBuildService builds,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      GeocoderSources sources) {
+    this.sources = sources;
     this.store = store;
     this.geocoder = geocoder;
     this.builds = builds;
     this.objectMapper = objectMapper;
   }
 
-  @GetMapping
+  /** The sources an area can be built from, with what each needs; drives the UI's form. */
+  @GetMapping("/sources")
+  List<Map<String, Object>> sources() {
+    return sources.all().stream()
+        .sorted(java.util.Comparator.comparing(c -> c.id().ordinal()))
+        .map(
+            c -> {
+              Map<String, Object> m = new LinkedHashMap<>();
+              m.put("id", c.id());
+              m.put("label", c.label());
+              m.put("inputs", c.inputs());
+              m.put("rebuildable", c.rebuildable());
+              m.put("layers", c.layers());
+              return m;
+            })
+        .toList();
+  }
+
+  /** What creating this area would do (or why it cannot be created); creates nothing. */
+  @PostMapping(value = "/areas/preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+  GeocoderBuildService.Preview preview(@RequestBody GeocoderBuildService.AreaRequest request) {
+    return builds.preview(request);
+  }
+
+  @GetMapping("/areas")
   List<Map<String, Object>> list() {
     Authentication auth = auth();
     return store.list().stream().filter(a -> geocoder.canRead(a, auth)).map(this::view).toList();
   }
 
   /** Unknown and unreadable areas are both 404, so private ones do not reveal themselves. */
-  @GetMapping("/{id}")
+  @GetMapping("/areas/{id}")
   Map<String, Object> get(@PathVariable("id") String id) {
     return view(readable(id));
   }
 
-  @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+  @PostMapping(value = "/areas", consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<Map<String, Object>> create(@RequestBody GeocoderBuildService.AreaRequest request)
       throws IOException {
     GeocoderArea area = builds.create(request);
     return ResponseEntity.status(HttpStatus.CREATED).body(view(area));
   }
 
-  @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+  @PutMapping(value = "/areas/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
   Map<String, Object> update(
       @PathVariable("id") String id, @RequestBody GeocoderBuildService.AreaRequest request)
       throws IOException {
     return view(builds.update(id, request));
   }
 
-  @DeleteMapping("/{id}")
+  @DeleteMapping("/areas/{id}")
   ResponseEntity<Void> delete(@PathVariable("id") String id) throws IOException {
     builds.delete(id);
     return ResponseEntity.noContent().build();
   }
 
-  @PostMapping("/{id}/build")
+  @PostMapping("/areas/{id}/build")
   ResponseEntity<Map<String, Object>> build(@PathVariable("id") String id) throws IOException {
     return ResponseEntity.accepted().body(view(builds.build(id)));
   }
 
   /** An OSM extract ({@code .osm.pbf} or {@code .osm}) as multipart field {@code file}. */
-  @PostMapping(value = "/{id}/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @PostMapping(value = "/areas/{id}/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   ResponseEntity<Map<String, Object>> upload(
       @PathVariable("id") String id, @RequestParam("file") MultipartFile file) throws IOException {
     if (file.isEmpty()) {

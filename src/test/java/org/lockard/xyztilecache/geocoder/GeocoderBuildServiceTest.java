@@ -80,7 +80,7 @@ class GeocoderBuildServiceTest {
     files = new OsmExtractFiles(config, geocoder, new UpstreamThrottle(config));
     GeocoderSources sources =
         new GeocoderSources(
-            List.of(new PbfUrlConnector(files), new PbfUploadConnector(files), vector));
+            List.of(new PbfUrlConnector(files, config), new PbfUploadConnector(files), vector));
     builds =
         new GeocoderBuildService(
             config, store, geocoder, sources, GeocoderTestData.pipeline(), files);

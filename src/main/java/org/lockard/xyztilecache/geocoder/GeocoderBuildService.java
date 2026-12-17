@@ -228,6 +228,24 @@ public class GeocoderBuildService {
     return build(id);
   }
 
+  /** What creating the area {@code r} describes would do, or why it cannot be created. */
+  public record Preview(
+      Source source, String action, String description, List<String> warnings, String error) {}
+
+  /** Validates {@code r} as {@link #create} would and describes it, without creating anything. */
+  public Preview preview(AreaRequest r) {
+    String id = r.id() == null || r.id().isBlank() ? "preview" : r.id().trim();
+    GeocoderArea area = toArea(id, r);
+    try {
+      SourceConnector connector = sources.get(area.source());
+      validate(area);
+      SourceConnector.Description d = connector.describe(area);
+      return new Preview(area.source(), d.action(), d.text(), d.warnings(), null);
+    } catch (IllegalArgumentException e) {
+      return new Preview(area.source(), null, null, List.of(), e.getMessage());
+    }
+  }
+
   /** Changes name, ACL or source settings. Takes effect for queries now, for data on next build. */
   public GeocoderArea update(String id, AreaRequest r) throws IOException {
     GeocoderArea current = store.find(id).orElseThrow(() -> notFound(id));

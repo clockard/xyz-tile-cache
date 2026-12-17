@@ -1743,3 +1743,7 @@ body.mode-3d #map-bottom-left {
   color: #666;
   line-height: 1.35;
 }
+
+.gc-hint.gc-hint-error {
+  color: #a31515;
+}
