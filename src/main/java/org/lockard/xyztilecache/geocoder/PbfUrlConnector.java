@@ -12,9 +12,29 @@ import org.springframework.stereotype.Component;
 public class PbfUrlConnector implements SourceConnector {
 
   private final OsmExtractFiles files;
+  private final org.lockard.xyztilecache.config.XyzConfiguration configuration;
 
-  public PbfUrlConnector(OsmExtractFiles files) {
+  public PbfUrlConnector(
+      OsmExtractFiles files, org.lockard.xyztilecache.config.XyzConfiguration configuration) {
     this.files = files;
+    this.configuration = configuration;
+  }
+
+  @Override
+  public Description describe(GeocoderArea area) {
+    String clip =
+        area.bbox() == null
+            ? "indexes all of it"
+            : "indexes the part inside the area (the current map view)";
+    List<String> warnings = new java.util.ArrayList<>();
+    warnings.add("The whole file is downloaded and kept, however small the area.");
+    if (configuration.isOffline()) {
+      warnings.add("Offline: only an extract already on disk can be used.");
+    }
+    return new Description(
+        "Download & Index",
+        "Downloads " + area.pbfUrl() + " on the server and " + clip + ".",
+        warnings);
   }
 
   @Override

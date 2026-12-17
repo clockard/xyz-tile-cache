@@ -23,6 +23,23 @@ public interface SourceConnector {
    */
   List<String> inputs();
 
+  /**
+   * What creating (or building) {@code area} will do, in words for the person about to do it.
+   *
+   * @param action the button's verb, e.g. "Download & Index"
+   * @param text what happens, e.g. which file is downloaded and what is indexed
+   * @param warnings what may go wrong or cost a lot (a large download, offline)
+   */
+  record Description(String action, String text, List<String> warnings) {}
+
+  /** Describes {@code area}, which has passed {@link #validate}. */
+  Description describe(GeocoderArea area);
+
+  /** Layers a client may choose for the {@code layer} input. */
+  default List<String> layers() {
+    return List.of();
+  }
+
   /** Whether creating an area starts its build (an upload area waits for its file). */
   default boolean buildsOnCreate() {
     return true;

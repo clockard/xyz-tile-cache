@@ -223,6 +223,55 @@ class GeocoderAreaApiTests {
   }
 
   @Test
+  void sourcesAndPreview() throws Exception {
+    mvc.perform(get("/geocoder/sources"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[?(@.id == 'PBF_URL')].inputs[0]").value("url"))
+        .andExpect(jsonPath("$[?(@.id == 'PBF_UPLOAD')].rebuildable").value(false))
+        .andExpect(
+            jsonPath("$[?(@.id == 'VECTOR_TILES')].label").value("Names in cached vector tiles"));
+    String body =
+        createJson(
+            Map.of(
+                "source",
+                "PBF_URL",
+                "pbfUrl",
+                "https://example.com/x.osm.pbf",
+                "bbox",
+                Map.of("west", 9.8, "south", 49.8, "east", 10.2, "north", 50.2)));
+    mvc.perform(
+            post("/geocoder/areas/preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.action").value("Download & Index"))
+        .andExpect(
+            jsonPath("$.description")
+                .value(org.hamcrest.Matchers.containsString("https://example.com/x.osm.pbf")))
+        .andExpect(
+            jsonPath("$.warnings[0]").value(org.hamcrest.Matchers.containsString("whole file")))
+        .andExpect(jsonPath("$.error").doesNotExist());
+    mvc.perform(
+            post("/geocoder/areas/preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createJson(Map.of("source", "PBF_URL"))))
+        .andExpect(jsonPath("$.error").value("pbfUrl is required."));
+    mvc.perform(
+            post("/geocoder/areas/preview")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createJson(Map.of("source", "PBF_UPLOAD"))))
+        .andExpect(jsonPath("$.action").value("Upload & Index"));
+    mvc.perform(
+            post("/geocoder/areas/preview").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isUnauthorized());
+    // Nothing was created.
+    mvc.perform(get("/geocoder/areas/preview").with(admin())).andExpect(status().isNotFound());
+  }
+
+  @Test
   void rejectsInvalidAreas() throws Exception {
     for (Map<String, Object> body :
         java.util.List.<Map<String, Object>>of(

@@ -46,11 +46,14 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   gcSource.addEventListener('change', updateAddForm);
-  gcLayer.addEventListener('change', updateAddForm);
+  gcLayer.addEventListener('change', schedulePreview);
+  gcUrl.addEventListener('input', schedulePreview);
   gcAddBtn.addEventListener('click', addArea);
   gcList.addEventListener('click', onAreaAction);
 
   initMapParts();
+  map.on('moveend', schedulePreview);
+  loadSources();
   refreshGeocoderAvailability();
 });
 
@@ -249,8 +252,10 @@ async function whatsHere(lon, lat) {
 
 // ── Preload modal: make the area searchable ─────────────────────────────────
 
+/** Layers the server will read tiles from (the source whose input is a layer). */
 function isGeocodableLayer(layer) {
-  return !!layer && (isPmtilesLayer(layer) || (isRawDataLayer(layer) && !isDemLayer(layer)));
+  const tiles = Object.values(geocoder.sources || {}).find((src) => src.inputs.includes('layer'));
+  return !!layer && !!tiles && tiles.layers.includes(layer.id);
 }
 
 /** Called by app.js when the preload layer selection changes. */
@@ -277,53 +282,93 @@ function geocoderPreloadOption(selectedKeys) {
 // ── Layer manager: geocoder areas ───────────────────────────────────────────
 
 /** Called by app.js when the layer manager opens. */
-function geocoderOnLayerManagerOpen() {
+async function geocoderOnLayerManagerOpen() {
   if (!gcSection) return;
   gcSection.classList.toggle('hidden', !isAdmin());
   if (!isAdmin()) return;
-  fillLayerChoices();
+  await loadSources();
   updateAddForm();
   loadAreas();
 }
 
-function fillLayerChoices() {
-  const ids = Object.keys(layerMap).filter((k) => isGeocodableLayer(layerMap[k]));
-  gcLayer.innerHTML = ids
-    .map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(layerMap[k].name || k)}</option>`)
+/** The server's sources (GET /geocoder/sources): the form is built from them, not hard-coded. */
+async function loadSources() {
+  try {
+    const resp = await authFetch(apiPath('/geocoder/sources'));
+    if (!resp.ok) throw new Error(resp.status);
+    geocoder.sources = Object.fromEntries((await resp.json()).map((src) => [src.id, src]));
+  } catch (e) {
+    geocoder.sources = {};
+  }
+  const previous = gcSource.value;
+  gcSource.innerHTML = Object.values(geocoder.sources)
+    .map((src) => `<option value="${escapeHtml(src.id)}">${escapeHtml(src.label)}</option>`)
     .join('');
+  if (geocoder.sources[previous]) gcSource.value = previous;
 }
 
-/** Mirrors VectorTileGazetteerBuilder.downloadsAsExtract: a remote PMTiles layer, online. */
-function downloadsAsExtract(layerId) {
-  const layer = layerMap[layerId];
-  const url = (layer && layer.urlTemplate) || '';
-  const offline = typeof offlineToggleBtn !== 'undefined' && offlineToggleBtn && offlineToggleBtn.classList.contains('active');
-  return !!layer && isPmtilesLayer(layer) && /^https?:\/\//.test(url) && !offline;
+function currentSource() {
+  return (geocoder.sources || {})[gcSource.value] || { inputs: [], layers: [] };
+}
+
+function viewBbox() {
+  const extent = ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326');
+  return {
+    west: Math.max(-180, extent[0]), south: Math.max(-85, extent[1]),
+    east: Math.min(180, extent[2]), north: Math.min(85, extent[3]),
+  };
+}
+
+/** The create request the form describes (without the file, which is uploaded afterwards). */
+function areaRequest() {
+  const src = currentSource();
+  const body = { name: gcName.value.trim() || null, source: gcSource.value };
+  if (src.inputs.includes('bbox')) body.bbox = viewBbox();
+  if (src.inputs.includes('layer')) body.vectorLayerId = gcLayer.value || null;
+  if (src.inputs.includes('url')) body.pbfUrl = gcUrl.value.trim() || null;
+  return body;
 }
 
 function updateAddForm() {
-  const source = gcSource.value;
-  gcLayer.classList.toggle('hidden', source !== 'VECTOR_TILES');
-  gcUrl.classList.toggle('hidden', source !== 'PBF_URL');
-  gcFile.classList.toggle('hidden', source !== 'PBF_UPLOAD');
-  const layerName = gcLayer.value ? (layerMap[gcLayer.value] || {}).name || gcLayer.value : '';
-  let hint;
-  let label = '+ Add Area';
-  if (source === 'VECTOR_TILES' && downloadsAsExtract(gcLayer.value)) {
-    hint = `Downloads the ${layerName} data for the current map view (to zoom 14) as one PMTiles ` +
-      'extract, shown under Downloads like a preload, then indexes its place names. A large view ' +
-      'is a large download: zoom in to the area you want first.';
-    label = '+ Download & Index';
-  } else if (source === 'VECTOR_TILES') {
-    hint = `Indexes the place names in the ${layerName || 'layer'}'s tiles for the current map view ` +
-      '(zoom 14), read from what is cached; online, missing tiles are fetched one by one.';
-  } else if (source === 'PBF_URL') {
-    hint = 'The server downloads the extract and indexes the part inside the current map view.';
-  } else {
-    hint = 'Indexes the whole uploaded extract.';
+  const src = currentSource();
+  gcLayer.classList.toggle('hidden', !src.inputs.includes('layer'));
+  gcUrl.classList.toggle('hidden', !src.inputs.includes('url'));
+  gcFile.classList.toggle('hidden', !src.inputs.includes('file'));
+  if (src.inputs.includes('layer')) {
+    const previous = gcLayer.value;
+    gcLayer.innerHTML = (src.layers || [])
+      .map((k) => `<option value="${escapeHtml(k)}">${escapeHtml((layerMap[k] || {}).name || k)}</option>`)
+      .join('');
+    if ((src.layers || []).includes(previous)) gcLayer.value = previous;
   }
-  gcHint.textContent = hint;
-  gcAddBtn.textContent = label;
+  schedulePreview();
+}
+
+/** Asks the server what adding the area would do; its words become the hint and the button. */
+function schedulePreview() {
+  clearTimeout(geocoder.previewTimer);
+  geocoder.previewTimer = setTimeout(preview, 300);
+}
+
+async function preview() {
+  if (!gcSection || gcSection.classList.contains('hidden') || !gcSource.value) return;
+  const seq = (geocoder.previewSeq = (geocoder.previewSeq || 0) + 1);
+  try {
+    const resp = await authFetch(apiPath('/geocoder/areas/preview'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(areaRequest()),
+    });
+    if (seq !== geocoder.previewSeq || !resp.ok) return;
+    const p = await resp.json();
+    gcHint.classList.toggle('gc-hint-error', !!p.error);
+    gcHint.textContent = p.error
+      ? p.error
+      : [p.description, ...(p.warnings || [])].filter(Boolean).join(' ');
+    gcAddBtn.textContent = '+ ' + (p.action || 'Add Area');
+  } catch (e) {
+    // Leave the last hint; creating the area reports any problem.
+  }
 }
 
 async function loadAreas() {
@@ -352,8 +397,8 @@ function renderAreas(areas) {
   }
   gcList.innerHTML = areas
     .map((a) => {
-      const source = a.source === 'VECTOR_TILES' ? `names from ${a.vectorLayerId}` :
-        a.source === 'PBF_URL' ? 'OSM extract (URL)' : 'OSM extract (upload)';
+      const src = (geocoder.sources || {})[a.source] || { label: a.source, rebuildable: true };
+      const source = src.label + (a.vectorLayerId ? ` (${a.vectorLayerId})` : '');
       const progress = a.preloadId && a.status === 'PENDING'
         ? '<span class="gc-progress">downloading extract (see Downloads)</span>'
         : a.progress
@@ -368,7 +413,7 @@ function renderAreas(areas) {
         (a.error ? `<span class="lm-row-meta gc-area-error">${escapeHtml(a.error)}</span>` : '') +
         '</div><div class="lm-row-actions">' +
         (a.bbox ? '<button type="button" data-action="zoom">Zoom</button>' : '') +
-        (a.source !== 'PBF_UPLOAD' ? '<button type="button" data-action="build">Rebuild</button>' : '') +
+        (src.rebuildable ? '<button type="button" data-action="build">Rebuild</button>' : '') +
         '<button type="button" class="btn-danger" data-action="delete">Delete</button>' +
         '</div></div>';
     })
@@ -403,28 +448,8 @@ async function onAreaAction(e) {
 }
 
 async function addArea() {
-  const source = gcSource.value;
-  const extent = ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326');
-  const bbox = {
-    west: Math.max(-180, extent[0]), south: Math.max(-85, extent[1]),
-    east: Math.min(180, extent[2]), north: Math.min(85, extent[3]),
-  };
-  const body = { name: gcName.value.trim() || null, source };
-  if (source === 'VECTOR_TILES') {
-    if (!gcLayer.value) {
-      showToast('No vector layer to read names from', 'warning');
-      return;
-    }
-    body.vectorLayerId = gcLayer.value;
-    body.bbox = bbox;
-  } else if (source === 'PBF_URL') {
-    if (!gcUrl.value.trim()) {
-      showToast('Enter the URL of an .osm.pbf extract', 'warning');
-      return;
-    }
-    body.pbfUrl = gcUrl.value.trim();
-    body.bbox = bbox;
-  } else if (!gcFile.files.length) {
+  const src = currentSource();
+  if (src.inputs.includes('file') && !gcFile.files.length) {
     showToast('Choose an .osm.pbf file', 'warning');
     return;
   }
@@ -433,21 +458,21 @@ async function addArea() {
     const resp = await authFetch(apiPath('/geocoder/areas'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(areaRequest()),
     });
     if (!resp.ok) {
       showToast(await errorText(resp), 'error');
       return;
     }
     const area = await resp.json();
-    if (source === 'PBF_UPLOAD') {
+    if (src.inputs.includes('file')) {
       const form = new FormData();
       form.append('file', gcFile.files[0]);
       const up = await authFetch(apiPath(`/geocoder/areas/${encodeURIComponent(area.id)}/upload`), { method: 'POST', body: form });
       if (!up.ok) showToast(await errorText(up), 'error');
     }
     if (area.preloadId) {
-      showToast('Downloading the extract; indexing starts when it finishes', 'success');
+      showToast('Downloading the data; indexing starts when it finishes', 'success');
       if (typeof openDownloadsPanel === 'function') openDownloadsPanel();
     } else {
       showToast('Geocoder area added; building', 'success');

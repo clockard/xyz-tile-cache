@@ -31,6 +31,16 @@ public class PbfUploadConnector implements SourceConnector {
   }
 
   @Override
+  public Description describe(GeocoderArea area) {
+    return new Description(
+        "Upload & Index",
+        area.bbox() == null
+            ? "Uploads the .osm.pbf (or .osm) file and indexes all of it."
+            : "Uploads the .osm.pbf (or .osm) file and indexes the part inside the area.",
+        List.of());
+  }
+
+  @Override
   public boolean buildsOnCreate() {
     return false;
   }

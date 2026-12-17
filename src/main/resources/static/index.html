@@ -380,11 +380,7 @@
           <div class="panel-section-label">Geocoder areas <span class="field-hint">(place search, /nominatim/*)</span></div>
           <div id="lm-geocoder-list"></div>
           <div class="gc-add">
-            <select id="gc-source" aria-label="Geocoder source">
-              <option value="VECTOR_TILES">Names in cached vector tiles</option>
-              <option value="PBF_URL">OSM extract from a URL</option>
-              <option value="PBF_UPLOAD">Upload an OSM extract</option>
-            </select>
+            <select id="gc-source" aria-label="Geocoder source"></select>
             <select id="gc-layer" aria-label="Vector layer"></select>
             <input type="url" id="gc-url" class="hidden" placeholder="https://download.geofabrik.de/…/area-latest.osm.pbf" aria-label="Extract URL">
             <input type="file" id="gc-file" class="hidden" accept=".pbf,.osm" aria-label="Extract file">

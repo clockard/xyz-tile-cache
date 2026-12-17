@@ -316,6 +316,47 @@ class VectorHarvestTests {
   }
 
   @Test
+  void sourcesListVectorLayersAndPreviewSaysWhatHappens() throws Exception {
+    mvc.perform(get("/geocoder/sources"))
+        .andExpect(
+            jsonPath("$[?(@.id == 'VECTOR_TILES')].layers[*]")
+                .value(org.hamcrest.Matchers.containsInAnyOrder("remote-pm", "vec")));
+    for (String[] c :
+        new String[][] {
+          {"vec", "Index", "tiles at zoom 12"},
+          {"remote-pm", "Download & Index", "one PMTiles extract"}
+        }) {
+      mvc.perform(
+              org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                      "/geocoder/areas/preview")
+                  .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      JSON.writeValueAsString(
+                          Map.of(
+                              "source",
+                              "VECTOR_TILES",
+                              "vectorLayerId",
+                              c[0],
+                              "vectorMaxZoom",
+                              12,
+                              "bbox",
+                              BBOX))))
+          .andExpect(jsonPath("$.action").value(c[1]))
+          .andExpect(jsonPath("$.description").value(org.hamcrest.Matchers.containsString(c[2])));
+    }
+    mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                    "/geocoder/areas/preview")
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    JSON.writeValueAsString(
+                        Map.of("source", "VECTOR_TILES", "vectorLayerId", "raster", "bbox", BBOX))))
+        .andExpect(jsonPath("$.error").value("Layer 'raster' is not a vector layer."));
+  }
+
+  @Test
   void areaWithoutCachedTilesFails() throws Exception {
     create(
         Map.of(
