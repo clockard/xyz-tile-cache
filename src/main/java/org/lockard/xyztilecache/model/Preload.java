@@ -9,13 +9,6 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class Preload {
 
-  public enum Status {
-    PENDING,
-    RUNNING,
-    DONE,
-    FAILED
-  }
-
   private String id;
   private String name;
   private BoundingBox boundingBox;
@@ -24,7 +17,7 @@ public class Preload {
   private Instant createdAt;
   private List<String> allowedUsers = new ArrayList<>();
   private List<String> allowedGroups = new ArrayList<>();
-  private Status status = Status.PENDING;
+  private JobStatus status = JobStatus.PENDING;
   private String errorMessage;
   private Instant startedAt;
   private Instant finishedAt;
@@ -101,12 +94,12 @@ public class Preload {
     return allowedUsers.isEmpty() && allowedGroups.isEmpty();
   }
 
-  public Status getStatus() {
+  public JobStatus getStatus() {
     return status;
   }
 
-  public void setStatus(Status status) {
-    this.status = status == null ? Status.PENDING : status;
+  public void setStatus(JobStatus status) {
+    this.status = status == null ? JobStatus.PENDING : status;
   }
 
   public String getErrorMessage() {
@@ -162,12 +155,12 @@ public class Preload {
    * deserialization of a persisted preload does not rewrite the timestamps it just read.
    */
   @JsonIgnore
-  public void markStatus(Status newStatus, String error) {
+  public void markStatus(JobStatus newStatus, String error) {
     Instant now = Instant.now();
-    if (newStatus == Status.RUNNING && startedAt == null) {
+    if (newStatus == JobStatus.RUNNING && startedAt == null) {
       startedAt = now;
     }
-    if (newStatus == Status.DONE || newStatus == Status.FAILED) {
+    if (newStatus == JobStatus.DONE || newStatus == JobStatus.FAILED) {
       if (startedAt == null) {
         startedAt = now;
       }

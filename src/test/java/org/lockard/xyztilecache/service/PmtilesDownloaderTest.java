@@ -15,6 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.tools.PmtilesCli;
@@ -433,7 +434,7 @@ class PmtilesDownloaderTest {
         };
 
     downloader.startDownload(p, l).get();
-    assertThat(p.getStatus()).isEqualTo(Preload.Status.FAILED);
+    assertThat(p.getStatus()).isEqualTo(JobStatus.FAILED);
     assertThat(p.getErrorMessage()).contains("out of range");
     assertThat(downloader.isDownloadInProgress()).isFalse();
   }
@@ -470,7 +471,7 @@ class PmtilesDownloaderTest {
     assertThat(downloader.cancelDownload(p.getId())).isTrue();
 
     future.get(30, java.util.concurrent.TimeUnit.SECONDS);
-    assertThat(p.getStatus()).isEqualTo(Preload.Status.FAILED);
+    assertThat(p.getStatus()).isEqualTo(JobStatus.FAILED);
     assertThat(p.getErrorMessage()).contains("cancelled");
     assertThat(downloader.isDownloadInProgress()).isFalse();
     verify(manager, never()).initLayer(any());

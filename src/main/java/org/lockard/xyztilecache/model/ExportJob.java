@@ -6,7 +6,7 @@ import java.time.Instant;
 public class ExportJob {
 
   private final String id;
-  private volatile ExportStatus status;
+  private volatile JobStatus status;
   private final String filename;
   private final Path tempFile;
   private final String ownerName;
@@ -22,7 +22,7 @@ public class ExportJob {
     this.filename = filename;
     this.tempFile = tempFile;
     this.ownerName = ownerName;
-    this.status = ExportStatus.PENDING;
+    this.status = JobStatus.PENDING;
     this.createdAt = createdAt;
   }
 
@@ -30,11 +30,11 @@ public class ExportJob {
     return id;
   }
 
-  public ExportStatus getStatus() {
+  public JobStatus getStatus() {
     return status;
   }
 
-  public void setStatus(ExportStatus status) {
+  public void setStatus(JobStatus status) {
     this.status = status;
   }
 

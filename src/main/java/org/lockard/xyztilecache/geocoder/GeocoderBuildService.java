@@ -22,6 +22,7 @@ import org.lockard.xyztilecache.geocoder.GeocoderArea.Source;
 import org.lockard.xyztilecache.geocoder.GeocoderArea.Status;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.GeocodeOptions;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.lockard.xyztilecache.store.PreloadStore;
@@ -312,8 +313,7 @@ public class GeocoderBuildService {
     if (preloadsOnDisk != null) {
       preloadsOnDisk
           .findById(preloadId)
-          .filter(
-              p -> p.getStatus() == Preload.Status.DONE || p.getStatus() == Preload.Status.FAILED)
+          .filter(p -> p.getStatus() == JobStatus.DONE || p.getStatus() == JobStatus.FAILED)
           .ifPresent(p -> onPreloadFinished(new PreloadFinishedEvent(p)));
     }
     return store.find(area.id()).orElse(waiting);
@@ -415,7 +415,7 @@ public class GeocoderBuildService {
     for (GeocoderArea a : store.list()) {
       if (!preload.getId().equals(a.preloadId()) || a.status() != Status.PENDING) continue;
       try {
-        if (preload.getStatus() == Preload.Status.DONE) {
+        if (preload.getStatus() == JobStatus.DONE) {
           build(a.id());
         } else {
           String why = preload.getErrorMessage() == null ? "failed" : preload.getErrorMessage();

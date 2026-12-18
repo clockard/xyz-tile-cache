@@ -17,8 +17,8 @@ import org.lockard.xyztilecache.geocoder.GeocoderPackage;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
 import org.lockard.xyztilecache.model.ExportRequest;
-import org.lockard.xyztilecache.model.ExportStatus;
 import org.lockard.xyztilecache.model.ImportSummary;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -155,7 +155,7 @@ class ImportExportController {
       writeError(response, HttpStatus.FORBIDDEN, "Access denied");
       return;
     }
-    if (job.getStatus() != ExportStatus.DONE) {
+    if (job.getStatus() != JobStatus.DONE) {
       writeError(response, HttpStatus.CONFLICT, "Export not ready: " + job.getStatus());
       return;
     }

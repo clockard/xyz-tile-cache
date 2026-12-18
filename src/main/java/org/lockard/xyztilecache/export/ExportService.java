@@ -25,7 +25,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
-import org.lockard.xyztilecache.model.ExportStatus;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -127,7 +127,7 @@ public class ExportService {
     List<Layer> resolvedLayers = List.copyOf(layers);
     executor.submit(
         () -> {
-          job.setStatus(ExportStatus.RUNNING);
+          job.setStatus(JobStatus.RUNNING);
           try {
             if (format == TileArchiveExporter.Format.ZIP) {
               try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(tempFile))) {
@@ -139,11 +139,11 @@ public class ExportService {
             } else {
               writeArchiveZip(resolvedLayers, bbox, minZoom, maxZoom, format, tempFile);
             }
-            job.setStatus(ExportStatus.DONE);
+            job.setStatus(JobStatus.DONE);
           } catch (Exception e) {
             LOGGER.error("Export job {} failed", jobId, e);
             job.setError(e.getMessage());
-            job.setStatus(ExportStatus.FAILED);
+            job.setStatus(JobStatus.FAILED);
             try {
               Files.deleteIfExists(tempFile);
             } catch (IOException ex) {
@@ -248,7 +248,7 @@ public class ExportService {
     return retention == null ? null : job.getCreatedAt().plus(retention);
   }
 
-  private Duration retentionFor(ExportStatus status) {
+  private Duration retentionFor(JobStatus status) {
     return switch (status) {
       case DONE -> Duration.ofMinutes(configuration.getExportRetentionMinutes());
       case FAILED -> FAILED_RETENTION;

@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -46,7 +47,7 @@ public class CachePurgeService {
   public record PurgeJob(
       String id,
       String layerId,
-      String status,
+      JobStatus status,
       BoundingBox boundingBox,
       Integer minZoom,
       Integer maxZoom,
@@ -116,7 +117,7 @@ public class CachePurgeService {
   }
 
   private void run(Job job) {
-    job.status = "RUNNING";
+    job.status = JobStatus.RUNNING;
     Path layerDir = Paths.get(configuration.getBaseTileDirectory()).resolve(job.layerId);
     int min = job.minZoom == null ? 0 : job.minZoom;
     int max = job.maxZoom == null ? Integer.MAX_VALUE : job.maxZoom;
@@ -143,11 +144,11 @@ public class CachePurgeService {
             TileFiles.pruneEmptyDirs(f.path().getParent(), layerDir);
             return true;
           });
-      job.status = "DONE";
+      job.status = JobStatus.DONE;
     } catch (IOException | RuntimeException e) {
       LOGGER.error("Purge {} of layer {} failed.", job.id, job.layerId, e);
       job.error = e.getMessage();
-      job.status = "FAILED";
+      job.status = JobStatus.FAILED;
     } finally {
       job.finishedAt = Instant.now();
       if (job.tiles.get() > 0) {
@@ -185,7 +186,7 @@ public class CachePurgeService {
     final Instant createdAt = Instant.now();
     final AtomicLong tiles = new AtomicLong();
     final AtomicLong bytes = new AtomicLong();
-    volatile String status = "PENDING";
+    volatile JobStatus status = JobStatus.PENDING;
     volatile String error;
     volatile Instant finishedAt;
 
