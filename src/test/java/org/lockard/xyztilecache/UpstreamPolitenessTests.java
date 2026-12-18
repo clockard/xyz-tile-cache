@@ -49,6 +49,7 @@ class UpstreamPolitenessTests {
 
   @Autowired MockMvc mvc;
   @Autowired LayerStore layerStore;
+  @Autowired org.lockard.xyztilecache.cache.LayerRuntimeRegistry runtime;
 
   @DynamicPropertySource
   static void testProperties(DynamicPropertyRegistry registry) {
@@ -77,7 +78,7 @@ class UpstreamPolitenessTests {
   @BeforeEach
   void reset() {
     for (String id : List.of("nopreload", "slow", "throttled", "ua")) {
-      layerStore.getRuntimeState(id).sourceSucceeded();
+      runtime.state(id).sourceSucceeded();
     }
     wireMock.resetAll();
   }
@@ -132,7 +133,7 @@ class UpstreamPolitenessTests {
         requests.get(1).getLoggedDate().getTime() - requests.get(0).getLoggedDate().getTime();
     assertThat(gap).isGreaterThanOrEqualTo(180);
     // Waiting for a slot is not a source failure.
-    assertThat(layerStore.getRuntimeState("slow").requestStrategy())
+    assertThat(runtime.state("slow").requestStrategy())
         .isEqualTo(org.lockard.xyztilecache.model.Layer.RequestStrategy.PROCEED);
   }
 
@@ -145,7 +146,7 @@ class UpstreamPolitenessTests {
     mvc.perform(get("/tilesZXY/throttled/1/1/0.png")).andExpect(status().isServiceUnavailable());
     // The second request never reached the source: the layer is blocked for 30 s.
     wireMock.verify(1, getRequestedFor(urlPathMatching("/throttled/.*")));
-    assertThat(layerStore.getRuntimeState("throttled").getUpstreamThrottled()).isEqualTo(1);
+    assertThat(runtime.state("throttled").getUpstreamThrottled()).isEqualTo(1);
     mvc.perform(get("/stats"))
         .andExpect(jsonPath("$.layers[?(@.name=='throttled')].upstreamThrottled").value(1));
   }

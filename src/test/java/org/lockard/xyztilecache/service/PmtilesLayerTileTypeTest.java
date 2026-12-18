@@ -61,7 +61,8 @@ class PmtilesLayerTileTypeTest {
                     JsonMapper.builder()
                         .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                         .build()),
-                null));
+                null),
+            new org.lockard.xyztilecache.cache.TileLayerResolver(layerStore, null));
   }
 
   private static byte[] fixture(String name) throws Exception {

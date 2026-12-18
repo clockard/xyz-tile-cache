@@ -82,6 +82,7 @@ class EndToEndTest {
   @Autowired TestRestTemplate http;
   @Autowired ObjectMapper objectMapper;
   @Autowired LayerStore layerStore;
+  @Autowired org.lockard.xyztilecache.cache.LayerRuntimeRegistry runtime;
 
   private WireMock wireMock;
 
@@ -89,7 +90,7 @@ class EndToEndTest {
   void setupWireMock() {
     wireMock = new WireMock(wireMockContainer.getHost(), wireMockContainer.getMappedPort(8080));
     // Tests share a Spring context; reset any leftover circuit-breaker state per test.
-    layerStore.getRuntimeState("osm").sourceSucceeded();
+    runtime.state("osm").sourceSucceeded();
   }
 
   // ── GET /layers ───────────────────────────────────────────────────────────

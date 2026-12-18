@@ -43,9 +43,4 @@ public class TileLayerResolver {
         .flatMap(m -> m.sourceByDir(dir))
         .map(source -> source.toTileLayer(parent));
   }
-
-  /** The configured layer that owns a tile-layer id: the STYLE layer for a sub-source. */
-  public String ownerId(String tileLayerId) {
-    return StyleSource.ownerId(tileLayerId);
-  }
 }

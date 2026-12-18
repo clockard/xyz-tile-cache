@@ -41,6 +41,8 @@ class XyzTileCacheApplicationCircuitBreakerTests {
 
   @Autowired LayerStore layerStore;
 
+  @Autowired org.lockard.xyztilecache.cache.LayerRuntimeRegistry runtime;
+
   @DynamicPropertySource
   static void testProperties(DynamicPropertyRegistry registry) {
     registry.add("xyz.baseTileDirectory", () -> tileDir.getAbsolutePath());
@@ -57,7 +59,7 @@ class XyzTileCacheApplicationCircuitBreakerTests {
   @BeforeEach
   void clearCircuitBreaker() {
     // Tests share a Spring context; reset the per-layer block so each test sees a clean state.
-    layerStore.getRuntimeState("cb").sourceSucceeded();
+    runtime.state("cb").sourceSucceeded();
   }
 
   @Test

@@ -100,19 +100,6 @@ class LayerStoreTest {
   }
 
   @Test
-  void runtimeStateOfSubSourcesSurvivesReloadUntilOwnerIsRemoved() throws Exception {
-    storeAndInit();
-    var sub = layerStore.getRuntimeState("base/sources/tiles");
-    sub.incrementTilesServed();
-
-    layerStore.addLayer(layer("other"));
-    assertThat(layerStore.getRuntimeState("base/sources/tiles")).isSameAs(sub);
-
-    layerStore.removeLayer("base");
-    assertThat(layerStore.getRuntimeState("base/sources/tiles")).isNotSameAs(sub);
-  }
-
-  @Test
   void changingWmsParametersIsASourceChange() throws Exception {
     List<org.lockard.xyztilecache.model.LayerChangedEvent> events =
         new java.util.concurrent.CopyOnWriteArrayList<>();

@@ -2,6 +2,7 @@ package org.lockard.xyztilecache.controller;
 
 import java.io.IOException;
 import java.util.Optional;
+import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.StyledTileService;
 import org.lockard.xyztilecache.handler.TileSourceHandlerRegistry;
@@ -27,6 +28,7 @@ class TileController {
   private static final int MAX_SUPPORTED_ZOOM = 30;
 
   private final LayerStore layerStore;
+  private final LayerRuntimeRegistry runtime;
   private final LayerAccessService layerAccessService;
   private final TileSourceHandlerRegistry handlerRegistry;
   private final XyzConfiguration configuration;
@@ -34,12 +36,14 @@ class TileController {
 
   TileController(
       LayerStore layerStore,
+      LayerRuntimeRegistry runtime,
       LayerAccessService layerAccessService,
       TileSourceHandlerRegistry handlerRegistry,
       XyzConfiguration configuration,
       StyledTileService styledTiles) {
     this.styledTiles = styledTiles;
     this.layerStore = layerStore;
+    this.runtime = runtime;
     this.layerAccessService = layerAccessService;
     this.handlerRegistry = handlerRegistry;
     this.configuration = configuration;
@@ -124,7 +128,7 @@ class TileController {
       return ResponseEntity.noContent().build();
     }
 
-    layerStore.getRuntimeState(layer.effectiveId()).incrementTilesServed();
+    runtime.state(layer.effectiveId()).incrementTilesServed();
     TileResult tile = result.get();
     HttpHeaders headers = new HttpHeaders();
     headers.add("Content-Type", tile.contentType());
