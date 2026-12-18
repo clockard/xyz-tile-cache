@@ -104,6 +104,7 @@ public final class GeocoderTestData {
                 null,
                 0,
                 null,
+                null,
                 null)
             .built(count, java.time.Instant.parse("2026-12-01T00:00:00Z"));
     store.put(area);
@@ -411,6 +412,7 @@ public final class GeocoderTestData {
         null,
         null,
         0,
+        null,
         null,
         null);
   }

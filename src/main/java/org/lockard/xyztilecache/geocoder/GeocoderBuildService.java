@@ -25,6 +25,7 @@ import org.lockard.xyztilecache.model.GeocodeOptions;
 import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
+import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
@@ -32,6 +33,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
@@ -51,6 +53,7 @@ public class GeocoderBuildService {
   private final GeocoderSources sources;
   private final GazetteerPipeline pipeline;
   private final OsmExtractFiles files;
+  private final InstanceRegistry instances;
   private ObjectProvider<PreloadStore> preloadStore;
 
   /** Where preloads are recorded, to catch one that finished before its area was stored. */
@@ -106,7 +109,9 @@ public class GeocoderBuildService {
       GeocoderService geocoder,
       GeocoderSources sources,
       GazetteerPipeline pipeline,
-      OsmExtractFiles files) {
+      OsmExtractFiles files,
+      InstanceRegistry instances) {
+    this.instances = instances;
     this.configuration = configuration;
     this.store = store;
     this.geocoder = geocoder;
@@ -122,30 +127,68 @@ public class GeocoderBuildService {
   }
 
   /**
-   * Builds that were running or waiting on a preload when the instance stopped will never finish:
-   * mark them failed, and clear their scratch files.
+   * Builds that were queued, running or waiting on a preload when their instance stopped will never
+   * finish: mark them failed, and clear their scratch files. The build of an instance that is still
+   * running is left alone, with its files. At startup the scratch files of every area that nothing
+   * is working on are cleared as well.
    */
   @EventListener(ApplicationReadyEvent.class)
   public void recoverInterrupted() {
+    store.refresh();
     for (GeocoderArea a : store.list()) {
-      boolean interrupted =
-          a.status() == Status.BUILDING || (a.status() == Status.PENDING && a.preloadId() != null);
-      if (interrupted && !jobs.containsKey(a.id())) {
-        try {
-          store.update(
-              a.id(),
-              x ->
-                  x.withStatus(
-                          geocoder.currentIndexDir(a.id()).isPresent()
-                              ? Status.READY
-                              : Status.FAILED,
+      if (failIfInterrupted(a) || !a.inProgress()) {
+        cleanScratch(a.id());
+      }
+    }
+  }
+
+  /**
+   * Every sync tick: the builds of instances that died since are failed, and a build of this
+   * instance whose area another instance deleted is stopped.
+   */
+  @Scheduled(fixedDelayString = "${xyz.layerSyncSeconds:10}000")
+  void syncJobs() {
+    store.refresh();
+    for (GeocoderArea a : store.list()) {
+      if (failIfInterrupted(a)) {
+        cleanScratch(a.id());
+      }
+    }
+    jobs.forEach(
+        (id, job) -> {
+          if (store.find(id).isEmpty() && !job.cancelled) {
+            LOGGER.info("Geocoder area '{}' was deleted on another instance.", id);
+            job.cancel();
+          }
+        });
+  }
+
+  private boolean interrupted(GeocoderArea a) {
+    return a.inProgress() && !instances.isAlive(a.instanceId()) && !jobs.containsKey(a.id());
+  }
+
+  /** Marks the area's build failed if its instance is gone; true if it was (or the area is). */
+  private boolean failIfInterrupted(GeocoderArea listed) {
+    if (!interrupted(listed)) {
+      return false;
+    }
+    String id = listed.id();
+    try {
+      // Decided again on the stored record: the copy in memory may be a tick old.
+      store.update(
+          id,
+          stored ->
+              !interrupted(stored)
+                  ? stored
+                  : stored
+                      .withStatus(
+                          geocoder.currentIndexDir(id).isPresent() ? Status.READY : Status.FAILED,
                           "Build interrupted by a restart; build again.")
                       .withPreload(null));
-        } catch (IOException | NoSuchElementException e) {
-          LOGGER.warn("Could not mark geocoder area {} failed: {}", a.id(), e.getMessage());
-        }
-      }
-      cleanScratch(a.id());
+      return store.find(id).map(a -> !a.inProgress()).orElse(true);
+    } catch (IOException | NoSuchElementException e) {
+      LOGGER.warn("Could not mark geocoder area {} failed: {}", id, e.getMessage());
+      return false;
     }
   }
 
@@ -306,7 +349,7 @@ public class GeocoderBuildService {
    * finished before the area was stored.
    */
   private GeocoderArea awaitPreload(GeocoderArea area, String preloadId) throws IOException {
-    GeocoderArea waiting = area.withPreload(preloadId);
+    GeocoderArea waiting = area.withPreload(preloadId).withInstance(instances.id());
     store.add(waiting);
     LOGGER.info("Geocoder area '{}' waits for preload {}.", area.id(), preloadId);
     PreloadStore preloadsOnDisk = preloadStore == null ? null : preloadStore.getIfAvailable();
@@ -440,12 +483,24 @@ public class GeocoderBuildService {
   public GeocoderArea build(String id) throws IOException {
     GeocoderArea area = store.find(id).orElseThrow(() -> notFound(id));
     sources.get(area.source()).checkBuildable(area);
+    if (area.inProgress()
+        && !instances.id().equals(area.instanceId())
+        && instances.isAlive(area.instanceId())) {
+      throw new IllegalStateException(
+          "Geocoder area '" + id + "' is already building on another instance.");
+    }
     Job job = new Job();
     if (jobs.putIfAbsent(id, job) != null) {
       throw new IllegalStateException("Geocoder area '" + id + "' is already building.");
     }
     try {
-      area = store.update(id, a -> a.withStatus(Status.PENDING, null).withPreload(null));
+      area =
+          store.update(
+              id,
+              a ->
+                  a.withStatus(Status.PENDING, null)
+                      .withPreload(null)
+                      .withInstance(instances.id()));
       executor.submit(() -> run(id, job));
     } catch (RuntimeException | IOException e) {
       jobs.remove(id, job);

@@ -20,6 +20,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.geocoder.GeocoderBuildService;
+import org.lockard.xyztilecache.service.PreloadService;
+import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -28,8 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * What one instance does to another on a shared directory: hazards H1, H2 and H9 to H12 of the
- * 2026-12 review. Each test states the behaviour wanted; the ones marked {@link KnownHazard} do not
- * hold yet.
+ * 2026-12 review, and what the instances share about each other's background jobs. Each test states
+ * the behaviour wanted; one marked {@link KnownHazard} does not hold yet.
  */
 class MultiInstanceHazardTests extends TwoInstanceTestBase {
 
@@ -148,29 +151,9 @@ class MultiInstanceHazardTests extends TwoInstanceTestBase {
   }
 
   @Test
-  @KnownHazard("H9, fixed in 2.2")
   void aStartingInstanceLeavesTheOthersRunningPreloadAlone() throws Exception {
     Instance a = start();
-    // Slow tiles: the preload is still running when the second instance is up.
-    UPSTREAM.stubFor(
-        WireMock.get(urlPathMatching("/slow/.*")).willReturn(ok("tile").withFixedDelay(2_000)));
-    addXyzLayer(a, "slow", "/slow/{z}/{x}/{y}.png");
-    String id =
-        field(
-            a.mvc
-                .perform(
-                    post("/preloads")
-                        .with(admin())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(
-                            """
-                            {"name": "slow-preload", "maxZoom": 6, "layers": ["slow"],
-                             "boundingBox": {"north": 85, "south": -85, "east": 180, "west": -180}}
-                            """))
-                .andExpect(status().isAccepted())
-                .andReturn()
-                .getResponse(),
-            "id");
+    String id = startSlowPreload(a);
 
     Instance b = start();
 
@@ -181,75 +164,157 @@ class MultiInstanceHazardTests extends TwoInstanceTestBase {
   }
 
   @Test
-  @KnownHazard("H10, fixed in 2.2")
   void aStartingInstanceLeavesTheOthersFinishedExportDownloadable() throws Exception {
     Instance a = start();
-    stubTiles("streets", "v1");
-    addXyzLayer(a, "streets", "/streets/{z}/{x}/{y}.png");
-    assertThat(tile(a, "streets").getStatus()).isEqualTo(200);
-    await().atMost(SOON).until(() -> Files.exists(baseDir.resolve("streets/1/0/0.png")));
-    String id =
-        field(
-            a.mvc
-                .perform(
-                    post("/export")
-                        .with(admin())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"layers\":[\"streets\"]}"))
-                .andExpect(status().isAccepted())
-                .andReturn()
-                .getResponse(),
-            "id");
-    await()
-        .atMost(SOON)
-        .until(
-            () ->
-                "DONE"
-                    .equals(
-                        field(
-                            a.mvc
-                                .perform(get("/exports/" + id).with(admin()))
-                                .andReturn()
-                                .getResponse(),
-                            "status")));
+    String id = finishedExport(a);
 
     start();
+    letInstancesSync();
 
     a.mvc.perform(get("/exports/" + id + "/download").with(admin())).andExpect(status().isOk());
   }
 
+  /** 2.4: behind a load balancer the status and the download may be asked of any instance. */
   @Test
-  @KnownHazard("H11, fixed in 2.2")
+  void anExportIsReportedAndDownloadableOnTheOtherInstance() throws Exception {
+    Instance a = start();
+    Instance b = start();
+    String id = finishedExport(a);
+
+    assertThat(exportStatus(b, id)).isEqualTo("DONE");
+    byte[] zip =
+        b.mvc
+            .perform(get("/exports/" + id + "/download").with(admin()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsByteArray();
+    assertThat(zip).isNotEmpty();
+
+    // Downloaded once, on whichever instance: gone on both.
+    a.mvc.perform(get("/exports/" + id).with(admin())).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void anExportEndsWithTheInstanceThatRanIt() throws Exception {
+    Instance a = start();
+    Instance b = start();
+    String id = finishedExport(a);
+    assertThat(exportStatus(b, id)).isEqualTo("DONE");
+    Path staged = baseDir.resolve(".exports").resolve(a.bean(InstanceRegistry.class).id());
+    assertThat(staged).isNotEmptyDirectory();
+
+    stop(a);
+
+    b.mvc.perform(get("/exports/" + id).with(admin())).andExpect(status().isNotFound());
+    assertThat(staged).doesNotExist();
+  }
+
+  @Test
+  void aPreloadOfAnInstanceThatStoppedIsFailedByTheOther() throws Exception {
+    Instance a = start();
+    Instance b = start();
+    String id = startSlowPreload(a);
+    await().atMost(SOON).until(() -> "RUNNING".equals(preloadStatus(b, id)));
+
+    stop(a);
+
+    await().atMost(SOON).until(() -> "FAILED".equals(preloadStatus(b, id)));
+  }
+
+  /** 2.3: the record is removed on one instance, the work runs on the other. */
+  @Test
+  void aPreloadDeletedOnTheOtherInstanceStops() throws Exception {
+    Instance a = start();
+    Instance b = start();
+    String id = startSlowPreload(a);
+    await().atMost(SOON).until(() -> "RUNNING".equals(preloadStatus(b, id)));
+
+    b.mvc.perform(delete("/preloads/" + id).with(admin())).andExpect(status().isNoContent());
+
+    // Not running on A any more: there is nothing left there to cancel.
+    await().atMost(SOON.plusSeconds(5)).until(() -> !a.bean(PreloadService.class).cancel(id));
+    a.mvc.perform(get("/preloads/" + id).with(admin())).andExpect(status().isNotFound());
+  }
+
+  /** 2.4: tile counts are kept by the instance running the job and shared every tick. */
+  @Test
+  void aRunningPreloadsProgressIsReportedByTheOtherInstance() throws Exception {
+    Instance a = start();
+    Instance b = start();
+    String id = startSlowPreload(a);
+    await().atMost(SOON).until(() -> "RUNNING".equals(preloadStatus(b, id)));
+
+    await()
+        .atMost(SOON.plusSeconds(5))
+        .untilAsserted(
+            () -> {
+              Map<?, ?> info =
+                  JSON.readValue(
+                      b.mvc
+                          .perform(get("/preloads/" + id).with(admin()))
+                          .andReturn()
+                          .getResponse()
+                          .getContentAsString(),
+                      Map.class);
+              assertThat(info.get("status")).isEqualTo("RUNNING");
+              assertThat(info.get("progress")).isInstanceOf(Map.class);
+              Map<?, ?> progress = (Map<?, ?>) info.get("progress");
+              assertThat(((Number) progress.get("totalTiles")).longValue()).isPositive();
+              assertThat(((Number) progress.get("completedTiles")).longValue()).isPositive();
+            });
+  }
+
+  @Test
   void aStartingInstanceLeavesTheOthersGeocoderBuildAlone() throws Exception {
     Instance a = start();
-    // The extract never arrives while the test runs: the build stays in its download.
-    UPSTREAM.stubFor(
-        WireMock.get(urlPathMatching("/extracts/.*"))
-            .willReturn(aResponse().withStatus(200).withBody("osm").withFixedDelay(120_000)));
-    a.mvc
-        .perform(
-            post("/geocoder/areas")
-                .with(admin())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    JSON.writeValueAsString(
-                        Map.of(
-                            "id",
-                            "town",
-                            "source",
-                            "PBF_URL",
-                            "pbfUrl",
-                            UPSTREAM.baseUrl() + "/extracts/town.osm.pbf",
-                            "bbox",
-                            Map.of("west", 9.8, "south", 49.8, "east", 10.2, "north", 50.2)))))
-        .andExpect(status().isCreated());
-    await().atMost(SOON).until(() -> "BUILDING".equals(areaStatus(a, "town")));
+    startHangingGeocoderBuild(a, "town");
+    Path work = workDirOf("town");
 
     Instance b = start();
 
     assertThat(areaStatus(b, "town")).isEqualTo("BUILDING");
     letInstancesSync();
     assertThat(areaStatus(a, "town")).isEqualTo("BUILDING");
+    assertThat(work).as("the running build's scratch directory").exists();
+    b.mvc
+        .perform(post("/geocoder/areas/town/build").with(admin()))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void aGeocoderBuildOfAnInstanceThatStoppedIsFailedByTheOther() throws Exception {
+    Instance a = start();
+    Instance b = start();
+    startHangingGeocoderBuild(a, "town");
+    await().atMost(SOON).until(() -> "BUILDING".equals(areaStatus(b, "town")));
+
+    stop(a);
+
+    await().atMost(SOON).until(() -> "FAILED".equals(areaStatus(b, "town")));
+  }
+
+  /** 2.3, for builds. */
+  @Test
+  void aGeocoderAreaDeletedOnTheOtherInstanceStopsItsBuild() throws Exception {
+    Instance a = start();
+    Instance b = start();
+    // The extract trickles in, so the build is reading it (where it can be stopped) all along.
+    UPSTREAM.stubFor(
+        WireMock.get(urlPathMatching("/trickle/.*"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withBody("x".repeat(1200))
+                    .withChunkedDribbleDelay(1200, 120_000)));
+    startGeocoderBuild(a, "town", "/trickle/town.osm.pbf");
+    await().atMost(SOON).until(() -> "BUILDING".equals(areaStatus(b, "town")));
+
+    b.mvc.perform(delete("/geocoder/areas/town").with(admin())).andExpect(status().isNoContent());
+
+    await()
+        .atMost(SOON.plusSeconds(5))
+        .until(() -> !a.bean(GeocoderBuildService.class).isBuilding("town"));
   }
 
   @Test
@@ -270,6 +335,104 @@ class MultiInstanceHazardTests extends TwoInstanceTestBase {
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
+
+  /** A preload on {@code on} whose tiles take seconds each: it runs for the whole test. */
+  private static String startSlowPreload(Instance on) throws Exception {
+    UPSTREAM.stubFor(
+        WireMock.get(urlPathMatching("/slow/.*")).willReturn(ok("tile").withFixedDelay(500)));
+    addXyzLayer(on, "slow", "/slow/{z}/{x}/{y}.png");
+    return field(
+        on.mvc
+            .perform(
+                post("/preloads")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {"name": "slow-preload", "maxZoom": 6, "layers": ["slow"],
+                         "boundingBox": {"north": 85, "south": -85, "east": 180, "west": -180}}
+                        """))
+            .andExpect(status().isAccepted())
+            .andReturn()
+            .getResponse(),
+        "id");
+  }
+
+  /** An export of one cached tile, run on {@code on} until it is DONE. */
+  private String finishedExport(Instance on) throws Exception {
+    stubTiles("streets", "v1");
+    addXyzLayer(on, "streets", "/streets/{z}/{x}/{y}.png");
+    assertThat(tile(on, "streets").getStatus()).isEqualTo(200);
+    await().atMost(SOON).until(() -> Files.exists(baseDir.resolve("streets/1/0/0.png")));
+    String id =
+        field(
+            on.mvc
+                .perform(
+                    post("/export")
+                        .with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"layers\":[\"streets\"]}"))
+                .andExpect(status().isAccepted())
+                .andReturn()
+                .getResponse(),
+            "id");
+    await().atMost(SOON).until(() -> "DONE".equals(exportStatus(on, id)));
+    return id;
+  }
+
+  private static String exportStatus(Instance on, String id) throws Exception {
+    return field(
+        on.mvc.perform(get("/exports/" + id).with(admin())).andReturn().getResponse(), "status");
+  }
+
+  /** A geocoder area on {@code on} whose extract never arrives: its build stays in the download. */
+  private static void startHangingGeocoderBuild(Instance on, String id) throws Exception {
+    UPSTREAM.stubFor(
+        WireMock.get(urlPathMatching("/extracts/.*"))
+            .willReturn(aResponse().withStatus(200).withBody("osm").withFixedDelay(120_000)));
+    startGeocoderBuild(on, id, "/extracts/" + id + ".osm.pbf");
+  }
+
+  private static void startGeocoderBuild(Instance on, String id, String extractPath)
+      throws Exception {
+    on.mvc
+        .perform(
+            post("/geocoder/areas")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    JSON.writeValueAsString(
+                        Map.of(
+                            "id",
+                            id,
+                            "source",
+                            "PBF_URL",
+                            "pbfUrl",
+                            UPSTREAM.baseUrl() + extractPath,
+                            "bbox",
+                            Map.of("west", 9.8, "south", 49.8, "east", 10.2, "north", 50.2)))))
+        .andExpect(status().isCreated());
+    await().atMost(SOON).until(() -> "BUILDING".equals(areaStatus(on, id)));
+  }
+
+  /** The scratch directory of the build running for the area. */
+  private Path workDirOf(String area) throws Exception {
+    Path dir = baseDir.resolve("_geocoder").resolve(area);
+    await()
+        .atMost(SOON)
+        .until(
+            () -> {
+              try (var children = Files.list(dir)) {
+                return children.anyMatch(p -> p.getFileName().toString().startsWith("work-"));
+              }
+            });
+    try (var children = Files.list(dir)) {
+      return children
+          .filter(p -> p.getFileName().toString().startsWith("work-"))
+          .findFirst()
+          .orElseThrow();
+    }
+  }
 
   private static void stubTiles(String path, String body) {
     UPSTREAM.stubFor(WireMock.get(urlPathMatching("/" + path + "/.*")).willReturn(ok(body)));

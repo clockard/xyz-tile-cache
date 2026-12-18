@@ -25,6 +25,11 @@ public class Preload {
   private long completedTiles;
   private long failedTiles;
 
+  /**
+   * The instance running the job ({@code InstanceRegistry.id()}); null in records of old versions.
+   */
+  private String instanceId;
+
   public String getId() {
     return id;
   }
@@ -148,6 +153,14 @@ public class Preload {
 
   public void setFailedTiles(long failedTiles) {
     this.failedTiles = failedTiles;
+  }
+
+  public String getInstanceId() {
+    return instanceId;
+  }
+
+  public void setInstanceId(String instanceId) {
+    this.instanceId = instanceId;
   }
 
   /**

@@ -87,7 +87,7 @@ class ImportExportController {
       writeError(response, HttpStatus.CONFLICT, "Export not ready: " + job.getStatus());
       return;
     }
-    Path tempFile = job.getTempFile();
+    Path tempFile = exportService.fileOf(job);
     long size;
     try {
       size = Files.size(tempFile);

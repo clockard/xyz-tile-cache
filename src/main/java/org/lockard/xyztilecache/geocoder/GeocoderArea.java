@@ -15,6 +15,9 @@ import java.util.List;
  * @param vectorMaxZoom {@code VECTOR_TILES}: the zoom read for all layers (default: the layer's max
  *     zoom, at most 14)
  * @param preloadId set while the area waits for the preload that fills its tiles
+ * @param instanceId the instance that runs the area's build or the preload it waits for ({@code
+ *     InstanceRegistry.id()}), set while it is queued, waiting or building; a build whose instance
+ *     is gone was interrupted
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record GeocoderArea(
@@ -31,7 +34,8 @@ public record GeocoderArea(
     @JsonProperty("error") String error,
     @JsonProperty("featureCount") long featureCount,
     @JsonProperty("builtAt") Instant builtAt,
-    @JsonProperty("preloadId") String preloadId) {
+    @JsonProperty("preloadId") String preloadId,
+    @JsonProperty("instanceId") String instanceId) {
 
   /** Area ids are path segments: the layer-id charset. */
   public static final java.util.regex.Pattern SAFE_ID =
@@ -82,24 +86,39 @@ public record GeocoderArea(
         null,
         0,
         null,
+        null,
         null);
   }
 
   /** This area's build state with {@code other}'s settings (name, bbox, source, ACL). */
   public GeocoderArea withSettingsOf(GeocoderArea other) {
-    return other.withState(status, error, featureCount, builtAt, preloadId);
+    return other.withState(status, error, featureCount, builtAt, preloadId, instanceId);
   }
 
+  /** A finished state (READY, FAILED) has no instance working on it any more. */
   public GeocoderArea withStatus(Status newStatus, String newError) {
-    return withState(newStatus, newError, featureCount, builtAt, preloadId);
+    boolean finished = newStatus == Status.READY || newStatus == Status.FAILED;
+    return withState(
+        newStatus, newError, featureCount, builtAt, preloadId, finished ? null : instanceId);
   }
 
   public GeocoderArea built(long count, Instant at) {
-    return withState(Status.READY, null, count, at, null);
+    return withState(Status.READY, null, count, at, null, null);
   }
 
   public GeocoderArea withPreload(String newPreloadId) {
-    return withState(status, error, featureCount, builtAt, newPreloadId);
+    return withState(status, error, featureCount, builtAt, newPreloadId, instanceId);
+  }
+
+  /** The area as worked on by the instance {@code newInstanceId}. */
+  public GeocoderArea withInstance(String newInstanceId) {
+    return withState(status, error, featureCount, builtAt, preloadId, newInstanceId);
+  }
+
+  /** Whether an instance is recorded as queuing, awaiting a preload for, or building the area. */
+  public boolean inProgress() {
+    return status == Status.BUILDING
+        || (status == Status.PENDING && (preloadId != null || instanceId != null));
   }
 
   public GeocoderArea withBbox(GeoBox newBbox) {
@@ -128,7 +147,12 @@ public record GeocoderArea(
   }
 
   private GeocoderArea withState(
-      Status newStatus, String newError, long count, Instant at, String newPreloadId) {
+      Status newStatus,
+      String newError,
+      long count,
+      Instant at,
+      String newPreloadId,
+      String newInstanceId) {
     return new GeocoderArea(
         id,
         name,
@@ -143,7 +167,8 @@ public record GeocoderArea(
         newError,
         count,
         at,
-        newPreloadId);
+        newPreloadId,
+        newInstanceId);
   }
 
   /** Lon/lat bounding box. */

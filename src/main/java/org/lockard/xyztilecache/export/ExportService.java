@@ -13,15 +13,13 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.lockard.xyztilecache.config.XyzConfiguration;
@@ -32,6 +30,7 @@ import org.lockard.xyztilecache.model.ExportRequest;
 import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.service.LayerAccessService;
+import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
@@ -44,6 +43,12 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * Export jobs. A job runs on the instance that accepted it and is recorded in {@code exports.json}
+ * ({@link ExportStore}), its file staged in that instance's directory under {@code {base}/.exports}
+ * on the shared volume: every instance can report the job and serve the finished file. A job does
+ * not outlive its instance: when the instance stops, or is found dead, its jobs and files go.
+ */
 @Service
 public class ExportService {
 
@@ -60,8 +65,9 @@ public class ExportService {
   private final LayerStore layerStore;
   private final LayerAccessService access;
   private final List<PackageSection> sections;
+  private final ExportStore store;
+  private final InstanceRegistry instances;
 
-  private final ConcurrentHashMap<String, ExportJob> jobs = new ConcurrentHashMap<>();
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
   @Autowired
@@ -71,9 +77,19 @@ public class ExportService {
       XyzConfiguration configuration,
       LayerStore layerStore,
       LayerAccessService access,
-      List<PackageSection> sections) {
+      List<PackageSection> sections,
+      ExportStore store,
+      InstanceRegistry instances) {
     this(
-        zipWriter, archiveExporter, configuration, layerStore, access, sections, Clock.systemUTC());
+        zipWriter,
+        archiveExporter,
+        configuration,
+        layerStore,
+        access,
+        sections,
+        store,
+        instances,
+        Clock.systemUTC());
   }
 
   ExportService(
@@ -83,7 +99,11 @@ public class ExportService {
       LayerStore layerStore,
       LayerAccessService access,
       List<PackageSection> sections,
+      ExportStore store,
+      InstanceRegistry instances,
       Clock clock) {
+    this.store = store;
+    this.instances = instances;
     this.layerStore = layerStore;
     this.access = access;
     this.sections = List.copyOf(sections);
@@ -192,13 +212,23 @@ public class ExportService {
     String stem = bareFile ? layers.getFirst().effectiveId() : "tile-export";
     String filename = stem + "-" + FILENAME_TS.format(createdAt) + "." + extension;
     Path tempFile = Files.createTempFile(stagingDir(), "tile-export-", "." + extension);
-    ExportJob job = new ExportJob(jobId, filename, tempFile, ownerName, createdAt);
-    jobs.put(jobId, job);
+    ExportJob job =
+        new ExportJob(
+            jobId,
+            JobStatus.PENDING,
+            filename,
+            instances.id() + "/" + tempFile.getFileName(),
+            ownerName,
+            null,
+            createdAt,
+            instances.id());
+    store.add(job);
 
     List<Layer> resolvedLayers = List.copyOf(layers);
     executor.submit(
         () -> {
           job.setStatus(JobStatus.RUNNING);
+          persist(job);
           try {
             if (format == TileArchiveExporter.Format.ZIP) {
               try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(tempFile))) {
@@ -211,6 +241,7 @@ public class ExportService {
               writeArchiveZip(resolvedLayers, bbox, minZoom, maxZoom, format, tempFile);
             }
             job.setStatus(JobStatus.DONE);
+            persist(job);
           } catch (Exception e) {
             LOGGER.error("Export job {} failed", jobId, e);
             job.setError(e.getMessage());
@@ -220,20 +251,31 @@ public class ExportService {
             } catch (IOException ex) {
               LOGGER.warn("Failed to delete temp file for failed export job {}", jobId);
             }
+            persist(job);
           }
         });
 
     return statusFor(job);
   }
 
+  private void persist(ExportJob job) {
+    try {
+      store.update(job);
+    } catch (IOException e) {
+      LOGGER.warn("Failed to record export job {} as {}: {}", job.getId(), job.getStatus(), e);
+    } catch (NoSuchElementException e) {
+      LOGGER.debug("Export job {} is no longer recorded", job.getId());
+    }
+  }
+
   /**
-   * Where export files are written while they wait for download: {@code {base}/.exports}. Not the
-   * system temp dir, which is often a small tmpfs, and exports can be several GB. Refuses (507)
-   * when free space is already below {@code xyz.minFreeDiskBytes}.
+   * Where this instance writes export files while they wait for download: {@code
+   * {base}/.exports/{instanceId}}. Not the system temp dir, which is often a small tmpfs, and
+   * exports can be several GB. Refuses (507) when free space is already below {@code
+   * xyz.minFreeDiskBytes}.
    */
   Path stagingDir() throws IOException {
-    Path dir = Path.of(configuration.getBaseTileDirectory(), STAGING_DIR);
-    Files.createDirectories(dir);
+    Path dir = stagingDir(configuration, instances);
     if (FileOps.lowOnSpace(dir, configuration.getMinFreeDiskBytes())) {
       throw new ResponseStatusException(
           HttpStatus.INSUFFICIENT_STORAGE, "Not enough free disk space for an export.");
@@ -241,13 +283,52 @@ public class ExportService {
     return dir;
   }
 
+  /** The directory for everything an export of this instance writes before it is downloaded. */
+  static Path stagingDir(XyzConfiguration configuration, InstanceRegistry instances)
+      throws IOException {
+    return Files.createDirectories(
+        Path.of(configuration.getBaseTileDirectory(), STAGING_DIR, instances.id()));
+  }
+
+  /** Where the job's export is staged, whichever instance wrote it. */
+  public Path fileOf(ExportJob job) {
+    Path root = Path.of(configuration.getBaseTileDirectory(), STAGING_DIR).normalize();
+    Path file = root.resolve(job.getFile()).normalize();
+    if (!file.startsWith(root)) {
+      throw new IllegalStateException("Export " + job.getId() + " has no usable file.");
+    }
+    return file;
+  }
+
   /**
-   * Export jobs live only in memory, so files staged by an earlier run can never be downloaded:
-   * remove them.
+   * An export does not outlive the instance that ran it: the jobs of instances that are gone are
+   * dropped, and what they staged is removed (as is anything else in {@code .exports} that no
+   * running instance owns). The jobs and files of running instances are left alone. Runs at startup
+   * and on every sync tick.
    */
   @PostConstruct
-  void clearStaleStaging() {
-    FileOps.deleteTreeQuietly(Path.of(configuration.getBaseTileDirectory(), STAGING_DIR));
+  @Scheduled(fixedDelayString = "${xyz.layerSyncSeconds:10}000")
+  void removeExportsOfDeadInstances() {
+    try {
+      for (ExportJob job : store.removeIf(job -> !instances.isAlive(job.getInstanceId()))) {
+        LOGGER.info("Dropped export job {}: the instance that ran it stopped", job.getId());
+      }
+    } catch (IOException e) {
+      LOGGER.warn("Could not drop the export jobs of stopped instances: {}", e.getMessage());
+    }
+    Path root = Path.of(configuration.getBaseTileDirectory(), STAGING_DIR);
+    if (!Files.isDirectory(root)) {
+      return;
+    }
+    try (Stream<Path> entries = Files.list(root)) {
+      for (Path entry : entries.toList()) {
+        if (!instances.isAlive(entry.getFileName().toString())) {
+          FileOps.deleteTreeQuietly(entry);
+        }
+      }
+    } catch (IOException e) {
+      LOGGER.warn("Could not clear stale export files: {}", e.getMessage());
+    }
   }
 
   /** One archive per layer, each written to a temp file and stored in the zip. */
@@ -277,27 +358,29 @@ public class ExportService {
   }
 
   public List<ExportJobStatus> listForOwner(String ownerName) {
-    return jobs.values().stream()
+    return store.list().stream()
         .filter(j -> j.getOwnerName().equals(ownerName))
         .map(this::statusFor)
         .toList();
   }
 
   public Optional<ExportJob> getJob(String id) {
-    return Optional.ofNullable(jobs.get(id));
+    return store.find(id);
   }
 
   public ExportJobStatus statusFor(ExportJob job) {
     return new ExportJobStatus(job, expiresAt(job));
   }
 
-  /** Removes the job from the map and returns the temp file for streaming. */
+  /** Forgets the job once its file has been downloaded; returns the file, or null if none. */
   public Path claimDownload(String id) {
-    ExportJob job = jobs.remove(id);
-    if (job == null) {
+    try {
+      List<ExportJob> removed = store.removeIf(job -> id.equals(job.getId()));
+      return removed.isEmpty() ? null : fileOf(removed.getFirst());
+    } catch (IOException e) {
+      LOGGER.warn("Could not remove downloaded export job {}: {}", id, e.getMessage());
       return null;
     }
-    return job.getTempFile();
   }
 
   /**
@@ -307,36 +390,44 @@ public class ExportService {
   @Scheduled(fixedDelayString = "${xyz.exportSweepSeconds:300}000")
   public void sweepExpired() {
     Instant now = clock.instant();
-    Iterator<Map.Entry<String, ExportJob>> it = jobs.entrySet().iterator();
-    while (it.hasNext()) {
-      ExportJob job = it.next().getValue();
-      Duration retention = retentionFor(job.getStatus());
-      if (retention == null) {
-        continue;
-      }
-      if (Duration.between(job.getCreatedAt(), now).compareTo(retention) >= 0) {
-        it.remove();
-        try {
-          Files.deleteIfExists(job.getTempFile());
-        } catch (IOException e) {
-          LOGGER.warn("Failed to delete expired export temp file {}", job.getTempFile(), e);
-        }
-        LOGGER.info("Swept expired export job {} ({})", job.getId(), job.getStatus());
-      }
+    List<ExportJob> expired;
+    try {
+      expired =
+          store.removeIf(
+              job -> {
+                Duration retention = retentionFor(job.getStatus());
+                return retention != null
+                    && Duration.between(job.getCreatedAt(), now).compareTo(retention) >= 0;
+              });
+    } catch (IOException e) {
+      LOGGER.warn("Could not sweep expired export jobs: {}", e.getMessage());
+      return;
+    }
+    for (ExportJob job : expired) {
+      deleteFile(job);
+      LOGGER.info("Swept expired export job {} ({})", job.getId(), job.getStatus());
     }
   }
 
+  /** This instance's jobs end with it. */
   @PreDestroy
   public void shutdown() {
     executor.shutdownNow();
-    for (ExportJob job : jobs.values()) {
-      try {
-        Files.deleteIfExists(job.getTempFile());
-      } catch (IOException e) {
-        LOGGER.warn("Failed to delete export temp file on shutdown {}", job.getTempFile(), e);
-      }
+    try {
+      store.removeIf(job -> instances.id().equals(job.getInstanceId())).forEach(this::deleteFile);
+    } catch (IOException e) {
+      LOGGER.warn("Could not remove this instance's export jobs on shutdown: {}", e.getMessage());
     }
-    jobs.clear();
+    FileOps.deleteTreeQuietly(
+        Path.of(configuration.getBaseTileDirectory(), STAGING_DIR, instances.id()));
+  }
+
+  private void deleteFile(ExportJob job) {
+    try {
+      Files.deleteIfExists(fileOf(job));
+    } catch (IOException | RuntimeException e) {
+      LOGGER.warn("Failed to delete the file of export job {}: {}", job.getId(), e.getMessage());
+    }
   }
 
   private Instant expiresAt(ExportJob job) {

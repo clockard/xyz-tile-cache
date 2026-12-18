@@ -34,6 +34,7 @@ import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
+import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.style.StyleFiles;
@@ -44,6 +45,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -60,6 +62,7 @@ public class PreloadService {
   private final MeterRegistry meterRegistry;
   private final XyzConfiguration configuration;
   private final StyleFiles styleFiles;
+  private final InstanceRegistry instances;
 
   private final ExecutorService xyzExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -69,16 +72,17 @@ public class PreloadService {
   /**
    * Live tile counters for in-flight raster preloads, keyed by preload id. Counters stay in memory
    * while a job runs — persisting every tile would rewrite {@code preloads.json} thousands of times
-   * — and are copied onto the {@link Preload} when it reaches a terminal status.
+   * — and are copied onto the {@link Preload} every sync tick ({@link #syncJobs}) and when it
+   * reaches a terminal status.
    */
   private final ConcurrentHashMap<String, ProgressCounter> progressById = new ConcurrentHashMap<>();
 
   /**
-   * Cancel flags for jobs that are still running, keyed by preload id. Present from submit until
-   * every half of the job has reported, so {@link #cancel(String)} can tell a live job from one
-   * that already finished.
+   * The jobs this instance is running, keyed by preload id. Present from submit until every half of
+   * the job has reported, so {@link #cancel(String)} can tell a live job from one that already
+   * finished.
    */
-  private final ConcurrentHashMap<String, AtomicBoolean> cancelFlags = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, JobTracker> running = new ConcurrentHashMap<>();
 
   public PreloadService(
       LayerStore layerStore,
@@ -87,8 +91,10 @@ public class PreloadService {
       PmtilesDownloader pmtilesDownloader,
       MeterRegistry meterRegistry,
       XyzConfiguration configuration,
-      StyleFiles styleFiles) {
+      StyleFiles styleFiles,
+      InstanceRegistry instances) {
     this.styleFiles = styleFiles;
+    this.instances = instances;
     this.layerStore = layerStore;
     this.tileCache = tileCache;
     this.preloadStore = preloadStore;
@@ -193,6 +199,7 @@ public class PreloadService {
     preload.setMaxZoom(maxZoom);
     preload.setLayers(List.copyOf(validLayers));
     preload.setCreatedAt(Instant.now());
+    preload.setInstanceId(instances.id());
     preload.setAllowedUsers(
         allowedUsers == null ? new ArrayList<>() : new ArrayList<>(allowedUsers));
     preload.setAllowedGroups(
@@ -203,8 +210,8 @@ public class PreloadService {
     // A mixed job has two independent halves; it is only finished when both of them are.
     JobTracker tracker =
         new JobTracker(preload, (rasterLayers.isEmpty() ? 0 : 1) + (pmtilesLayer == null ? 0 : 1));
-    AtomicBoolean cancelled = new AtomicBoolean();
-    cancelFlags.put(preload.getId(), cancelled);
+    AtomicBoolean cancelled = tracker.cancelled;
+    running.put(preload.getId(), tracker);
 
     if (!rasterLayers.isEmpty()) {
       // Register the counter before submitting so a status poll between submit and the first tile
@@ -230,12 +237,12 @@ public class PreloadService {
       return false;
     }
     // Both halves must be told: they run independently and either may still be working.
-    AtomicBoolean flag = cancelFlags.get(preloadId);
-    if (flag != null) {
-      flag.set(true);
+    JobTracker job = running.get(preloadId);
+    if (job != null) {
+      job.cancelled.set(true);
     }
     boolean vectorCancelled = pmtilesDownloader.cancelDownload(preloadId);
-    boolean cancelled = flag != null || vectorCancelled;
+    boolean cancelled = job != null || vectorCancelled;
     if (cancelled) {
       LOGGER.info("Cancelling preload '{}'", preloadId);
     }
@@ -279,9 +286,9 @@ public class PreloadService {
   }
 
   /**
-   * Tile progress for a preload: live counters while it runs, otherwise the snapshot persisted when
-   * it finished. Null when there is nothing to count — a vector-only preload, or one created before
-   * counters existed.
+   * Tile progress for a preload: live counters while it runs here, otherwise the counts last
+   * persisted (by the instance running it every sync tick, and when it finished). Null when there
+   * is nothing to count — a vector-only preload, or one created before counters existed.
    */
   public PreloadProgress progressFor(Preload preload) {
     ProgressCounter counter = progressById.get(preload.getId());
@@ -296,15 +303,63 @@ public class PreloadService {
   }
 
   /**
-   * Nothing resumes a preload across a restart, so any job still marked PENDING/RUNNING in {@code
-   * preloads.json} is dead and would otherwise poll as RUNNING forever.
+   * Nothing resumes a preload when the instance running it stops, so a job still marked
+   * PENDING/RUNNING in {@code preloads.json} whose instance is gone is dead and would otherwise
+   * poll as RUNNING forever. The job of an instance that is still running is left alone. Runs at
+   * startup and on every sync tick, so the jobs of an instance that died for good are closed too.
    */
   @EventListener(ApplicationReadyEvent.class)
   public void failInterruptedPreloads() {
-    for (Preload preload : preloadStore.listPreloads()) {
-      if (preload.getStatus() == JobStatus.PENDING || preload.getStatus() == JobStatus.RUNNING) {
-        LOGGER.info("Marking preload '{}' FAILED: interrupted by a restart", preload.getId());
-        updateStatus(preload, JobStatus.FAILED, "Interrupted by a server restart.");
+    for (Preload listed : preloadStore.listPreloads()) {
+      if (!isInterrupted(listed)) {
+        continue;
+      }
+      try {
+        // Decided again on the stored record: the copy in memory may be a tick old, and the job
+        // may have finished since.
+        preloadStore.change(
+            listed.getId(),
+            stored -> {
+              if (isInterrupted(stored)) {
+                LOGGER.info(
+                    "Marking preload '{}' FAILED: the instance running it stopped", stored.getId());
+                stored.markStatus(JobStatus.FAILED, "Interrupted by a server restart.");
+              }
+            });
+      } catch (IOException e) {
+        LOGGER.warn("Failed to mark preload '{}' FAILED: {}", listed.getId(), e.getMessage());
+      } catch (java.util.NoSuchElementException e) {
+        LOGGER.debug("Preload '{}' no longer present", listed.getId());
+      }
+    }
+  }
+
+  private boolean isInterrupted(Preload preload) {
+    return (preload.getStatus() == JobStatus.PENDING || preload.getStatus() == JobStatus.RUNNING)
+        && !instances.isAlive(preload.getInstanceId());
+  }
+
+  /**
+   * What the other instances need from this one, and this one from them, every sync tick: jobs of
+   * dead instances are failed, a job of this instance whose record another instance deleted is
+   * cancelled, and the tile counts of the running jobs are written to {@code preloads.json} so
+   * every instance can report progress.
+   */
+  @Scheduled(fixedDelayString = "${xyz.layerSyncSeconds:10}000")
+  void syncJobs() {
+    preloadStore.refresh();
+    failInterruptedPreloads();
+    for (JobTracker job : List.copyOf(running.values())) {
+      String id = job.preload.getId();
+      if (preloadStore.findById(id).isEmpty()) {
+        LOGGER.info("Preload '{}' was deleted on another instance", id);
+        cancel(id);
+        continue;
+      }
+      ProgressCounter counter = progressById.get(id);
+      if (counter != null && counter.changedSinceLastRead()) {
+        copyProgress(job.preload, counter);
+        persist(job.preload);
       }
     }
   }
@@ -526,6 +581,7 @@ public class PreloadService {
     private final Preload preload;
     private final AtomicInteger remaining;
     private final AtomicReference<String> firstError = new AtomicReference<>();
+    private final AtomicBoolean cancelled = new AtomicBoolean();
 
     JobTracker(Preload preload, int parts) {
       this.preload = preload;
@@ -542,7 +598,7 @@ public class PreloadService {
         persist(preload);
         return;
       }
-      cancelFlags.remove(preload.getId());
+      running.remove(preload.getId());
       String failure = firstError.get();
       updateStatus(preload, failure == null ? JobStatus.DONE : JobStatus.FAILED, failure);
       if (eventPublisher != null) {
@@ -556,6 +612,15 @@ public class PreloadService {
     private final AtomicLong total = new AtomicLong();
     private final AtomicLong completed = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
+    private volatile PreloadProgress lastRead;
+
+    /** Whether the counts differ from those at the previous call. */
+    boolean changedSinceLastRead() {
+      PreloadProgress now = snapshot();
+      boolean changed = !now.equals(lastRead);
+      lastRead = now;
+      return changed;
+    }
 
     void setTotal(long value) {
       total.set(value);
