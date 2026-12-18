@@ -135,7 +135,10 @@ try:
     r = S.post(BASE + "/layers", json=osm, headers=ALICE)
     check(sec, "POST /layers as alice -> 201", r.status_code == 201, r.text[:100])
     created_layers.append("systest-osm")
-    check(sec, "duplicate id -> 409", S.post(BASE + "/layers", json=osm, headers=ALICE).status_code == 409)
+    r = S.post(BASE + "/layers", json=osm, headers=ALICE)
+    check(sec, "duplicate id -> 409 with {\"error\": ...}", r.status_code == 409
+          and r.headers.get("Content-Type", "").startswith("application/json")
+          and bool(r.json().get("error")), r.text[:100])
     check(sec, "invalid id -> 400", S.post(BASE + "/layers", json={**osm, "id": "../x"}, headers=ALICE).status_code == 400)
     check(sec, "invalid sourceResolution -> 400", S.post(BASE + "/layers", json={**osm, "id": "systest-badres",
           "sourceInfo": {"encoding": "terrarium", "sourceResolution": {"min": 30, "max": 3}}}, headers=ALICE).status_code == 400)
