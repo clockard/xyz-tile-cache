@@ -44,7 +44,7 @@ class DemTileServiceTest {
   void decodesAndCachesTiles() throws IOException {
     byte[] png = DemTestTiles.flat(8, DemEncoding.TERRARIUM, 42.5);
     when(handler.getTile(dem, 1, 0, 1))
-        .thenReturn(Optional.of(new TileResult(png, 0, "image/png")));
+        .thenReturn(Optional.of(new TileResult(png, false, "image/png")));
     assertThat(service.grid(dem, 1, 0, 1))
         .get()
         .satisfies(g -> assertThat((double) g.at(3, 3)).isCloseTo(42.5, offset(0.01)));
@@ -67,7 +67,8 @@ class DemTileServiceTest {
     when(handler.getTile(dem, 2, 2, 2))
         .thenThrow(new TileNotFoundException(new RuntimeException()));
     assertThat(service.grid(dem, 2, 2, 2)).isEmpty();
-    when(handler.getTile(dem, 2, 3, 3)).thenReturn(Optional.of(new TileResult(new byte[0], 0, "")));
+    when(handler.getTile(dem, 2, 3, 3))
+        .thenReturn(Optional.of(new TileResult(new byte[0], false, "")));
     assertThat(service.grid(dem, 2, 3, 3)).isEmpty();
     // Outside the tile grid: no source call.
     assertThat(service.grid(dem, 1, 2, 0)).isEmpty();
@@ -116,7 +117,7 @@ class DemTileServiceTest {
     assertThatThrownBy(() -> service.grid(dem, 0, 0, 0))
         .isInstanceOf(UpstreamUnavailableException.class);
     when(handler.getTile(dem, 1, 1, 1))
-        .thenReturn(Optional.of(new TileResult(new byte[] {9, 9, 9}, 0, "image/png")));
+        .thenReturn(Optional.of(new TileResult(new byte[] {9, 9, 9}, false, "image/png")));
     assertThatThrownBy(() -> service.grid(dem, 1, 1, 1)).isInstanceOf(IOException.class);
   }
 

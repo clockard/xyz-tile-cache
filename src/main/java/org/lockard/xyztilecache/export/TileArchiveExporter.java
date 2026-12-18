@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 import org.lockard.xyztilecache.XyzUtil;
@@ -18,7 +19,9 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.XyzLayer;
+import org.lockard.xyztilecache.pmtiles.PmtilesHeader;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtiles.PmtilesWriter;
@@ -113,7 +116,7 @@ public class TileArchiveExporter {
       for (Path archive : archives) {
         try (PmtilesReader reader = new PmtilesReader(archive)) {
           PmtilesTileType type = reader.tileType();
-          boolean gzipped = reader.getHeader().tileCompression() == 2;
+          boolean gzipped = reader.getHeader().tileCompression() == PmtilesHeader.COMPRESSION_GZIP;
           sink.metadataFrom(reader);
           reader.forEachTile(filter, (z, x, y, data) -> sink.add(z, x, y, data, type, gzipped));
         }
@@ -123,7 +126,7 @@ public class TileArchiveExporter {
           f -> {
             if (!filter.accept(f.z(), f.x(), f.y())) return true;
             byte[] data = Files.readAllBytes(f.path());
-            sink.add(f.z(), f.x(), f.y(), data, sniff(layer, data), isGzip(data));
+            sink.add(f.z(), f.x(), f.y(), data, sniff(layer, data), TileFormat.isGzip(data));
             return true;
           });
       sink.finish(layer, bbox);
@@ -146,27 +149,20 @@ public class TileArchiveExporter {
 
   /** What a cached tile is, from its bytes (the file extension can be a png fallback). */
   static PmtilesTileType sniff(Layer layer, byte[] data) {
-    if (isGzip(data) || layer.isVectorTiles()) return PmtilesTileType.MVT;
-    if (data.length >= 3
-        && (data[0] & 0xff) == 0xff
-        && (data[1] & 0xff) == 0xd8
-        && (data[2] & 0xff) == 0xff) {
-      return PmtilesTileType.JPEG;
-    }
-    if (data.length >= 12 && data[0] == 'R' && data[1] == 'I' && data[8] == 'W' && data[9] == 'E') {
-      return PmtilesTileType.WEBP;
-    }
-    if (data.length >= 4 && (data[0] & 0xff) == 0x89 && data[1] == 'P' && data[2] == 'N') {
-      return PmtilesTileType.PNG;
+    if (TileFormat.isGzip(data) || layer.isVectorTiles()) return PmtilesTileType.MVT;
+    Optional<TileFormat> image = TileFormat.sniffImage(data);
+    if (image.isPresent()) {
+      return switch (image.get()) {
+        case JPEG -> PmtilesTileType.JPEG;
+        case WEBP -> PmtilesTileType.WEBP;
+        case PNG -> PmtilesTileType.PNG;
+        default -> PmtilesTileType.UNKNOWN;
+      };
     }
     if (layer instanceof XyzLayer xyz && "pbf".equals(xyz.tileFileExtension())) {
       return PmtilesTileType.MVT;
     }
     return PmtilesTileType.UNKNOWN;
-  }
-
-  static boolean isGzip(byte[] data) {
-    return data.length >= 2 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b;
   }
 
   private static byte[] gzip(byte[] raw) throws IOException {

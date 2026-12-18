@@ -3,7 +3,7 @@ package org.lockard.xyztilecache.service;
 import java.util.Collection;
 import java.util.Locale;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.springframework.stereotype.Service;
 
 /**
@@ -25,17 +25,13 @@ public class WmtsCapabilitiesBuilder {
   /** Max zoom level emitted in the TileMatrixSet. */
   private static final int MATRIX_MAX_ZOOM = 22;
 
-  private final PmtilesManager pmtilesManager;
+  private final TileJsonService tileJson;
 
-  public WmtsCapabilitiesBuilder(PmtilesManager pmtilesManager) {
-    this.pmtilesManager = pmtilesManager;
+  public WmtsCapabilitiesBuilder(TileJsonService tileJson) {
+    this.tileJson = tileJson;
   }
 
-  public String build(Collection<Layer> layers, String baseUrl) {
-    return build(layers, baseUrl, "");
-  }
-
-  /** As {@link #build(Collection, String)}, appending {@code tileQuery} to every tile URL. */
+  /** Capabilities for {@code layers}, appending {@code tileQuery} to every tile URL. */
   public String build(Collection<Layer> layers, String baseUrl, String tileQuery) {
     String query = tileQuery == null ? "" : tileQuery;
     StringBuilder sb = new StringBuilder(4096);
@@ -83,7 +79,7 @@ public class WmtsCapabilitiesBuilder {
     String id = layer.effectiveId();
     String title = layer.name() != null ? layer.name() : id;
     String mime = mimeFor(layer);
-    String ext = tileExtensionFor(layer);
+    String ext = tileJson.extension(layer);
     int maxZoom = Math.min(layer.maxZoom(), MATRIX_MAX_ZOOM);
 
     sb.append("    <Layer>\n")
@@ -179,32 +175,11 @@ public class WmtsCapabilitiesBuilder {
     sb.append("    </TileMatrixSet>\n");
   }
 
-  /** Extension advertised for a layer; a PMTiles layer's comes from its archive's header. */
-  private String tileExtensionFor(Layer layer) {
-    if (layer.sourceType() == Layer.SourceType.PMTILES) {
-      return pmtilesType(layer).extension();
-    }
-    return layer.tileFileExtension();
-  }
-
-  private PmtilesTileType pmtilesType(Layer layer) {
-    return pmtilesManager.tileType(layer.effectiveId()).orElse(PmtilesTileType.MVT);
-  }
-
+  /** Content type advertised for a layer (the registered vector-tile type for MVT). */
   private String mimeFor(Layer layer) {
-    if (layer.sourceType() == Layer.SourceType.PMTILES) {
-      PmtilesTileType type = pmtilesType(layer);
-      // The registered vector-tile type is the right thing to advertise in capabilities, even
-      // though tiles are served as application/x-protobuf for client compatibility.
-      return type.isVector() ? "application/vnd.mapbox-vector-tile" : type.contentType();
-    }
-    return switch (layer.tileFileExtension()) {
-      case "jpg" -> "image/jpeg";
-      case "webp" -> "image/webp";
-      case "gif" -> "image/gif";
-      case "pbf" -> "application/vnd.mapbox-vector-tile";
-      default -> "image/png";
-    };
+    return TileFormat.fromExtension(tileJson.extension(layer))
+        .map(TileFormat::capabilitiesType)
+        .orElse("application/octet-stream");
   }
 
   private static String xmlText(String s) {

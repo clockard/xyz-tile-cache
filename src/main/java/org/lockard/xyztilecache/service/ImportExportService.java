@@ -31,6 +31,7 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleSource;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.tools.ExternalTool;
@@ -56,13 +57,11 @@ public class ImportExportService {
   private static final Logger LOGGER = LoggerFactory.getLogger(ImportExportService.class);
   private static final Pattern SAFE_LAYER_ID = LayerStore.SAFE_LAYER_ID;
   private static final Pattern TILE_TAIL =
-      Pattern.compile("\\d+/\\d+/\\d+\\.(png|jpg|jpeg|webp|gif)");
+      Pattern.compile("\\d+/\\d+/\\d+\\.(" + TileFormat.FILE_EXTENSION_PATTERN + ")");
   private static final Pattern SAFE_PMTILES_NAME =
       Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.pmtiles");
-  private static final Pattern CACHED_TILE_TAIL = Pattern.compile("\\d+/\\d+/\\d+\\.pbf");
   private static final Pattern CACHED_ANY_TILE = Pattern.compile("\\d+/\\d+/\\d+\\.[a-z]+");
-  private static final Set<String> XYZ_TILE_EXTS =
-      Set.of("png", "jpg", "jpeg", "webp", "gif", "pbf");
+  private static final Set<String> XYZ_TILE_EXTS = TileFormat.FILE_EXTENSIONS;
 
   private final XyzConfiguration configuration;
   private final PmtilesManager pmtilesManager;
@@ -644,7 +643,7 @@ public class ImportExportService {
           long bytes = copyEntry(zis, flavorTarget, baseDir, budget);
           accumulate(written, layerId, 0, bytes - Math.max(previous, 0));
           flavorLayersTouched.add(layerId);
-        } else if (TILE_TAIL.matcher(tail).matches() || CACHED_TILE_TAIL.matcher(tail).matches()) {
+        } else if (TILE_TAIL.matcher(tail).matches()) {
           Files.createDirectories(target.getParent());
           long previous = TileInventoryStore.sizeOrMissing(target);
           long bytes = copyEntry(zis, target, baseDir, budget);
@@ -696,7 +695,8 @@ public class ImportExportService {
   }
 
   private static final Pattern STYLE_SOURCE_TILE =
-      Pattern.compile("sources/([^/]+)/\\d+/\\d+/\\d+\\.(png|jpg|jpeg|webp|gif|pbf)");
+      Pattern.compile(
+          "sources/([^/]+)/\\d+/\\d+/\\d+\\.(" + TileFormat.FILE_EXTENSION_PATTERN + ")");
 
   /**
    * Where a file of a STYLE layer's package goes, or null when {@code tail} is not one: the style

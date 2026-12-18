@@ -60,7 +60,7 @@ class PmtilesTileCacheTest {
 
     Optional<TileResult> result = c.get(0, 0, 0);
     assertThat(result).isPresent();
-    assertThat(result.get().tileCompression()).isEqualTo(PmtilesHeader.COMPRESSION_NONE);
+    assertThat(result.get().gzipped()).isFalse();
     assertThat(result.get().data()).isEqualTo(data);
   }
 
@@ -74,7 +74,7 @@ class PmtilesTileCacheTest {
 
     Optional<TileResult> result = c.get(1, 1, 1);
     assertThat(result).isPresent();
-    assertThat(result.get().tileCompression()).isEqualTo(PmtilesHeader.COMPRESSION_GZIP);
+    assertThat(result.get().gzipped()).isTrue();
   }
 
   @Test
@@ -87,7 +87,7 @@ class PmtilesTileCacheTest {
 
     Optional<TileResult> result = c.get(2, 2, 2);
     assertThat(result).isPresent();
-    assertThat(result.get().tileCompression()).isEqualTo(PmtilesHeader.COMPRESSION_NONE);
+    assertThat(result.get().gzipped()).isFalse();
   }
 
   // ── store() ────────────────────────────────────────────────────────────────
@@ -95,12 +95,7 @@ class PmtilesTileCacheTest {
   @Test
   void store_diskSpaceBelowMinimum_doesNotWrite() {
     PmtilesTileCache c = cache(tempDir, Long.MAX_VALUE);
-    c.store(
-        5,
-        5,
-        5,
-        new TileResult(
-            new byte[] {1, 2, 3}, PmtilesHeader.COMPRESSION_NONE, "application/x-protobuf"));
+    c.store(5, 5, 5, new TileResult(new byte[] {1, 2, 3}, false, "application/x-protobuf"));
     assertThat(c.cachePath(5, 5, 5)).doesNotExist();
   }
 
@@ -108,8 +103,7 @@ class PmtilesTileCacheTest {
   void store_writesFileToDisk() {
     PmtilesTileCache c = cache(tempDir, 0);
     byte[] data = {0x0a, 0x0b};
-    c.store(
-        3, 3, 3, new TileResult(data, PmtilesHeader.COMPRESSION_NONE, "application/x-protobuf"));
+    c.store(3, 3, 3, new TileResult(data, false, "application/x-protobuf"));
     assertThat(c.cachePath(3, 3, 3)).exists();
   }
 
@@ -118,8 +112,7 @@ class PmtilesTileCacheTest {
     PmtilesTileCache c = cache(tempDir, 0);
     byte[] data = {0x0a, 0x0b};
 
-    c.store(
-        3, 3, 3, new TileResult(data, PmtilesHeader.COMPRESSION_NONE, "application/x-protobuf"));
+    c.store(3, 3, 3, new TileResult(data, false, "application/x-protobuf"));
 
     assertThat(inventory.tiles("vec")).isEqualTo(1);
     assertThat(inventory.bytes("vec")).isEqualTo(2);
@@ -129,18 +122,8 @@ class PmtilesTileCacheTest {
   void store_overwritingCachedTileReportsSizeDeltaOnly() {
     PmtilesTileCache c = cache(tempDir, 0);
 
-    c.store(
-        3,
-        3,
-        3,
-        new TileResult(
-            new byte[] {1, 2}, PmtilesHeader.COMPRESSION_NONE, "application/x-protobuf"));
-    c.store(
-        3,
-        3,
-        3,
-        new TileResult(
-            new byte[] {1, 2, 3, 4}, PmtilesHeader.COMPRESSION_NONE, "application/x-protobuf"));
+    c.store(3, 3, 3, new TileResult(new byte[] {1, 2}, false, "application/x-protobuf"));
+    c.store(3, 3, 3, new TileResult(new byte[] {1, 2, 3, 4}, false, "application/x-protobuf"));
 
     assertThat(inventory.tiles("vec")).isEqualTo(1);
     assertThat(inventory.bytes("vec")).isEqualTo(4);
@@ -150,12 +133,7 @@ class PmtilesTileCacheTest {
   void store_diskSpaceBelowMinimum_reportsNothing() {
     PmtilesTileCache c = cache(tempDir, Long.MAX_VALUE);
 
-    c.store(
-        3,
-        3,
-        3,
-        new TileResult(
-            new byte[] {1, 2}, PmtilesHeader.COMPRESSION_NONE, "application/x-protobuf"));
+    c.store(3, 3, 3, new TileResult(new byte[] {1, 2}, false, "application/x-protobuf"));
 
     assertThat(inventory.tiles("vec")).isZero();
     assertThat(inventory.bytes("vec")).isZero();

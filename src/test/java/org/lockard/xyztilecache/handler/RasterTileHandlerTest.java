@@ -37,7 +37,7 @@ class RasterTileHandlerTest {
     byte[] gz = {0x1f, (byte) 0x8b, 8, 0, 0};
     TileResult r = RasterTileHandler.toResult(layerWithUrl("http://x/{z}/{x}/{y}.pbf"), gz);
     assertThat(r.contentType()).isEqualTo("application/x-protobuf");
-    assertThat(r.tileCompression()).isEqualTo(2);
+    assertThat(r.gzipped()).isTrue();
   }
 
   @Test
@@ -45,7 +45,7 @@ class RasterTileHandlerTest {
     byte[] mvt = {0x1a, (byte) 0xec, 0x35, 0x78};
     TileResult r = RasterTileHandler.toResult(layerWithUrl("http://x/{z}/{x}/{y}.pbf"), mvt);
     assertThat(r.contentType()).isEqualTo("application/x-protobuf");
-    assertThat(r.tileCompression()).isZero();
+    assertThat(r.gzipped()).isFalse();
   }
 
   @Test
@@ -53,7 +53,7 @@ class RasterTileHandlerTest {
     byte[] webp = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'};
     TileResult r = RasterTileHandler.toResult(layerWithUrl("http://x/{z}/{x}/{y}.webp"), webp);
     assertThat(r.contentType()).isEqualTo("image/webp");
-    assertThat(r.tileCompression()).isZero();
+    assertThat(r.gzipped()).isFalse();
   }
 
   // ── detectContentType ─────────────────────────────────────────────────────

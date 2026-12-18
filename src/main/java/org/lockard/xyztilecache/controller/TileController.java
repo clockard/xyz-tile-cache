@@ -23,7 +23,6 @@ import org.springframework.web.bind.annotation.RestController;
 class TileController {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(TileController.class);
-  private static final int COMPRESSION_GZIP = 2;
   private static final long IMMUTABLE_MAX_AGE_SECONDS = 31_536_000L;
   private static final int MAX_SUPPORTED_ZOOM = 30;
 
@@ -130,7 +129,7 @@ class TileController {
     HttpHeaders headers = new HttpHeaders();
     headers.add("Content-Type", tile.contentType());
     headers.add(HttpHeaders.CACHE_CONTROL, cacheControlFor(layer, rendered));
-    if (tile.tileCompression() == COMPRESSION_GZIP) {
+    if (tile.gzipped()) {
       headers.add("Content-Encoding", "gzip");
     }
     return new ResponseEntity<>(tile.data(), headers, HttpStatus.OK);

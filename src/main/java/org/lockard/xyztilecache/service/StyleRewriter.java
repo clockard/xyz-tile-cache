@@ -11,8 +11,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleSource;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileSourceInfo;
-import org.lockard.xyztilecache.model.XyzLayer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -171,7 +171,7 @@ public final class StyleRewriter {
     String ext =
         info != null && info.format() != null
             ? info.format()
-            : XyzLayer.extensionOf(source.urlTemplate());
+            : TileFormat.extensionOfUrl(source.urlTemplate());
     src.putArray("tiles")
         .add(
             withQuery(

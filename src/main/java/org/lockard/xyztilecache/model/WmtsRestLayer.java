@@ -71,7 +71,7 @@ public record WmtsRestLayer(
   public String tileFileExtension() {
     // WMTS REST templates don't carry the format, but the path conventionally has no extension at
     // all; tiles are usually PNG. Fall back to PNG unless URL ends in .jpg/.webp/.gif.
-    return XyzLayer.UrlExtensions.fromUrl(urlTemplate);
+    return TileFormat.extensionOfUrl(urlTemplate);
   }
 
   @Override

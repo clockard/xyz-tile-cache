@@ -17,6 +17,7 @@ import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.handler.TileSourceHandler;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,7 +125,7 @@ public final class VectorTileReader implements FeatureReader {
     Optional<TileResult> tile = UpstreamThrottle.bulk(() -> handler.getTile(layer, z, x, y));
     if (tile.isEmpty() || tile.get().data() == null || tile.get().data().length == 0) return null;
     byte[] data = tile.get().data();
-    if (data.length >= 2 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b) {
+    if (TileFormat.isGzip(data)) {
       try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(data))) {
         data = in.readAllBytes();
       }

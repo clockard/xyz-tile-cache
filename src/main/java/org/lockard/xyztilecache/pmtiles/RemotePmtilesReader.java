@@ -119,7 +119,7 @@ public class RemotePmtilesReader {
       return Optional.of(
           new TileResult(
               data,
-              header.tileCompression(),
+              header.tileCompression() == PmtilesHeader.COMPRESSION_GZIP,
               PmtilesTileType.fromHeaderValue(header.tileType()).contentType()));
     }
 

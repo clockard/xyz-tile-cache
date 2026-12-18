@@ -82,7 +82,11 @@ public class PmtilesReader implements Closeable {
 
     if (id >= entry.tileId() && id < entry.tileId() + entry.runLength()) {
       byte[] data = readRawBytes(header.tileDataOffset() + entry.offset(), entry.length());
-      return Optional.of(new TileResult(data, header.tileCompression(), tileType().contentType()));
+      return Optional.of(
+          new TileResult(
+              data,
+              header.tileCompression() == PmtilesHeader.COMPRESSION_GZIP,
+              tileType().contentType()));
     }
 
     return Optional.empty();
