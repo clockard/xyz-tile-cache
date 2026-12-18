@@ -147,10 +147,6 @@ public class StyleFiles {
     return inside(base, base.resolve(layerId));
   }
 
-  public Path styleDocument(String layerId) {
-    return layerDir(layerId).resolve(STYLE_JSON);
-  }
-
   /**
    * The directory a style's document, fonts and sprites are under: the layer's own for the default
    * style ({@code null} or {@code "default"}), {@code styles/{name}} for a variant.
@@ -158,14 +154,6 @@ public class StyleFiles {
   public Path styleRoot(String layerId, String style) {
     Path dir = layerDir(layerId);
     return style == null || style.equals(StyleManifest.DEFAULT_STYLE) ? dir : variantIn(dir, style);
-  }
-
-  public Path font(String layerId, String fontstack, String range) {
-    return fontIn(layerDir(layerId), fontstack, range);
-  }
-
-  public Path sprite(String layerId, String spriteId, String ratioSuffix, String ext) {
-    return spriteIn(layerDir(layerId), spriteId, ratioSuffix, ext);
   }
 
   public Path data(String layerId, String fileName) {

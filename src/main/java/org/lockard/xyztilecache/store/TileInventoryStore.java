@@ -85,11 +85,6 @@ public class TileInventoryStore extends JsonFileStore<TileInventoryEntry> {
     }
   }
 
-  /** Records a batch of writes as one update — used by imports, which write many tiles at once. */
-  public void recordBulk(String layerId, long tiles, long bytes) {
-    recordWrite(layerId, tiles, bytes);
-  }
-
   /**
    * Replaces a layer's totals outright. For producers that materialise a whole tile set in one step
    * (a tiled GeoTIFF) and know the resulting counts directly.

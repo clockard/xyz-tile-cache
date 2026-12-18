@@ -55,7 +55,7 @@ class DemTileServiceTest {
     service.grid(dem, 1, 0, 1);
     verify(handler, times(1)).getTile(dem, 1, 0, 1);
 
-    service.onLayerChanged(new LayerChangedEvent("dem"));
+    service.onLayerChanged(new LayerChangedEvent("dem", LayerChangedEvent.Kind.UPDATED_SOURCE));
     service.grid(dem, 1, 0, 1);
     verify(handler, times(2)).getTile(dem, 1, 0, 1);
   }
