@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.pmtiles;
+package org.lockard.xyztilecache.pmtilessource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
+import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

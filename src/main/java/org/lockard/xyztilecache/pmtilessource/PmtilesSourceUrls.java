@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.pmtilessource;
 
 import java.io.IOException;
 import java.net.URI;
@@ -12,6 +12,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import org.lockard.xyztilecache.service.HttpFetcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;

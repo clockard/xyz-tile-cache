@@ -9,6 +9,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
+import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 
 class TileJsonDemEncodingTest {
 

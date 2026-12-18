@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.pmtilessource;
 
 import java.io.IOException;
 import java.io.InputStream;

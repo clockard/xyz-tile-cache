@@ -33,12 +33,12 @@ public class VectorTilesConnector implements SourceConnector {
   private final TileJsonService tileJson;
   private final XyzConfiguration configuration;
   private final ObjectProvider<PreloadService> preloads;
-  private ObjectProvider<org.lockard.xyztilecache.service.PmtilesDownloader> downloader;
+  private ObjectProvider<org.lockard.xyztilecache.pmtilessource.PmtilesDownloader> downloader;
 
   /** To warn when another PMTiles download is running (optional for unit tests). */
   @org.springframework.beans.factory.annotation.Autowired
   void setDownloader(
-      ObjectProvider<org.lockard.xyztilecache.service.PmtilesDownloader> downloader) {
+      ObjectProvider<org.lockard.xyztilecache.pmtilessource.PmtilesDownloader> downloader) {
     this.downloader = downloader;
   }
 

@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.pmtiles.TestRangeResponseTransformer;
-import org.lockard.xyztilecache.service.PmtilesManager;
+import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.style.StyleFiles;
 import org.springframework.beans.factory.annotation.Autowired;
