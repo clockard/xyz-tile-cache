@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.config.LayerConfig;
@@ -157,26 +156,37 @@ public class LayerStore extends JsonFileStore<Layer> {
         .forEach(l -> this.layers.put(l.effectiveId(), l));
   }
 
+  /**
+   * Another instance changed {@code layers.json}: tells this one everything that differs, as remote
+   * events, so that what it holds in memory follows (the files are the other instance's work).
+   */
   @Override
   protected void onReloaded(List<Layer> previousSnapshot) {
     Map<String, Layer> before = new HashMap<>();
     previousSnapshot.forEach(l -> before.put(l.effectiveId(), l));
     before.forEach(
-        (name, old) -> {
-          Layer updated = this.layers.get(name);
+        (id, old) -> {
+          Layer updated = this.layers.get(id);
           if (updated == null) {
-            eventPublisher.publishEvent(LayerChangedEvent.removed(old).remotely());
-          } else if (!sameSource(old, updated)) {
-            eventPublisher.publishEvent(LayerChangedEvent.updated(old, updated).remotely());
+            publishRemote(LayerChangedEvent.removed(old));
+          } else if (!updated.equals(old)) {
+            publishRemote(LayerChangedEvent.updated(old, updated));
+          }
+        });
+    this.layers.forEach(
+        (id, layer) -> {
+          if (!before.containsKey(id)) {
+            publishRemote(LayerChangedEvent.added(layer));
           }
         });
   }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
-
-  private static boolean sameSource(Layer a, Layer b) {
-    return Objects.equals(a.sourceKey(), b.sourceKey());
+  private void publishRemote(LayerChangedEvent event) {
+    logger.info("Layer '{}' changed on another instance ({}).", event.layerId(), event.kind());
+    eventPublisher.publishEvent(event.remotely());
   }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
 
   private static void validateLayer(Layer layer) {
     if (layer.effectiveId() == null || layer.effectiveId().isBlank()) {

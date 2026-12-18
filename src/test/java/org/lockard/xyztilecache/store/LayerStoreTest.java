@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.LayerProps;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import tools.jackson.databind.DeserializationFeature;
@@ -230,6 +231,64 @@ class LayerStoreTest {
 
     layerStore.syncLayers();
     assertThat(layerStore.getLayers()).containsKey("new-layer");
+  }
+
+  @Test
+  void syncLayers_reportsEveryDifferenceAsARemoteEvent() throws Exception {
+    List<org.lockard.xyztilecache.model.LayerChangedEvent> events =
+        new java.util.concurrent.CopyOnWriteArrayList<>();
+    layerStore =
+        new LayerStore(
+            configuration,
+            objectMapper,
+            e -> events.add((org.lockard.xyztilecache.model.LayerChangedEvent) e));
+    layerStore.init();
+    layerStore.addLayer(TestLayers.xyz("renamed", "http://a.example/{z}/{x}/{y}.png"));
+    layerStore.addLayer(TestLayers.xyz("resourced", "http://a.example/{z}/{x}/{y}.png"));
+    layerStore.addLayer(TestLayers.xyz("untouched", "http://a.example/{z}/{x}/{y}.png"));
+    events.clear();
+
+    // Another instance: "base" removed, one layer renamed, one given another URL, one added.
+    objectMapper
+        .writerWithDefaultPrettyPrinter()
+        .writeValue(
+            tempDir.resolve("layers.json").toFile(),
+            List.of(
+                TestLayers.xyzLayer(
+                    "renamed",
+                    "Another name",
+                    "http://a.example/{z}/{x}/{y}.png",
+                    null,
+                    22,
+                    0,
+                    0,
+                    List.of(),
+                    List.of(),
+                    java.util.Map.of(),
+                    null),
+                TestLayers.xyz("resourced", "http://b.example/{z}/{x}/{y}.png"),
+                TestLayers.xyz("untouched", "http://a.example/{z}/{x}/{y}.png"),
+                TestLayers.xyz("added", "http://a.example/{z}/{x}/{y}.png")));
+    Files.setLastModifiedTime(
+        tempDir.resolve("layers.json"),
+        java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 1000));
+
+    layerStore.syncLayers();
+
+    assertThat(events).allMatch(org.lockard.xyztilecache.model.LayerChangedEvent::remote);
+    assertThat(events)
+        .extracting(e -> e.layerId() + " " + e.kind())
+        .containsExactlyInAnyOrder(
+            "base REMOVED", "renamed UPDATED_METADATA", "resourced UPDATED_SOURCE", "added ADDED");
+    assertThat(events)
+        .filteredOn(e -> e.layerId().equals("resourced"))
+        .singleElement()
+        .satisfies(
+            e -> {
+              assertThat(e.before().urlTemplate()).startsWith("http://a.example");
+              assertThat(e.after().urlTemplate()).startsWith("http://b.example");
+              assertThat(e.filesObsolete()).isFalse();
+            });
   }
 
   @Test
