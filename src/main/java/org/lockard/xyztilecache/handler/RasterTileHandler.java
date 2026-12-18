@@ -2,9 +2,7 @@ package org.lockard.xyztilecache.handler;
 
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import java.io.IOException;
-import java.util.EnumSet;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CompletionException;
 import org.lockard.xyztilecache.cache.StaleTileException;
 import org.lockard.xyztilecache.cache.TileAccessRecorder;
@@ -19,16 +17,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
-public class RasterTileHandler implements TileSourceHandler {
+public class RasterTileHandler {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(RasterTileHandler.class);
-  private static final Set<Layer.SourceType> RASTER_TYPES =
-      EnumSet.of(
-          Layer.SourceType.XYZ,
-          Layer.SourceType.WMTS_REST,
-          Layer.SourceType.WMTS_KVP,
-          Layer.SourceType.WMS,
-          Layer.SourceType.LOCAL);
 
   private final LoadingCache<Tile, byte[]> tileCache;
   private final TileAccessRecorder accessRecorder;
@@ -44,12 +35,6 @@ public class RasterTileHandler implements TileSourceHandler {
     this.accessRecorder = accessRecorder;
   }
 
-  @Override
-  public Set<Layer.SourceType> sourceTypes() {
-    return RASTER_TYPES;
-  }
-
-  @Override
   public Optional<TileResult> getTile(Layer layer, int z, int x, int y) throws IOException {
     try {
       Tile tile = new Tile(layer.effectiveId(), x, y, z);

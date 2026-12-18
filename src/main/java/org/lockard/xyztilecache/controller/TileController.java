@@ -4,8 +4,7 @@ import java.io.IOException;
 import java.util.Optional;
 import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.handler.StyledTileService;
-import org.lockard.xyztilecache.handler.TileSourceHandlerRegistry;
+import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.service.LayerAccessService;
@@ -30,22 +29,19 @@ class TileController {
   private final LayerStore layerStore;
   private final LayerRuntimeRegistry runtime;
   private final LayerAccessService layerAccessService;
-  private final TileSourceHandlerRegistry handlerRegistry;
   private final XyzConfiguration configuration;
-  private final StyledTileService styledTiles;
+  private final TileService tiles;
 
   TileController(
       LayerStore layerStore,
       LayerRuntimeRegistry runtime,
       LayerAccessService layerAccessService,
-      TileSourceHandlerRegistry handlerRegistry,
       XyzConfiguration configuration,
-      StyledTileService styledTiles) {
-    this.styledTiles = styledTiles;
+      TileService tiles) {
+    this.tiles = tiles;
     this.layerStore = layerStore;
     this.runtime = runtime;
     this.layerAccessService = layerAccessService;
-    this.handlerRegistry = handlerRegistry;
     this.configuration = configuration;
   }
 
@@ -93,14 +89,14 @@ class TileController {
 
     layerAccessService.requireRead(layer);
 
-    if (style != null && (style.isBlank() || style.equals(StyledTileService.defaultStyle(layer)))) {
+    if (style != null && (style.isBlank() || style.equals(TileService.defaultStyle(layer)))) {
       style = null;
     }
     boolean styled = style != null;
     // A rendered PMTiles style overzooms the archive's deepest tiles, as MapLibre does.
     int maxZoom =
         styled && layer.sourceType() == Layer.SourceType.PMTILES
-            ? Math.max(layer.maxZoom(), StyledTileService.MAX_RENDER_ZOOM)
+            ? Math.max(layer.maxZoom(), TileService.MAX_RENDER_ZOOM)
             : layer.maxZoom();
     if (z > maxZoom || z < layer.effectiveMinZoom()) {
       // Out-of-range zooms never reach the source: upstream 404s would feed the circuit breaker.
@@ -110,15 +106,9 @@ class TileController {
     }
 
     if (styled) {
-      return respond(layer, styledTiles.getTile(layer, style, ext, z, x, y), true);
+      return respond(layer, tiles.getTile(layer, style, ext, z, x, y), true);
     }
-
-    var handler = handlerRegistry.getHandler(layer.sourceType());
-    if (handler.isEmpty()) {
-      return ResponseEntity.badRequest()
-          .body(("No handler for layer type " + layer.sourceType()).getBytes());
-    }
-    Optional<TileResult> result = handler.get().getTile(layer, z, x, y);
+    Optional<TileResult> result = tiles.getTile(layer, z, x, y);
     return respond(layer, result, layer.sourceType() == Layer.SourceType.STYLE);
   }
 

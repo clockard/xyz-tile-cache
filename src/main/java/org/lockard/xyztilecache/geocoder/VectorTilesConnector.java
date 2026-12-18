@@ -8,7 +8,6 @@ import java.util.Set;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileSourceHandler;
-import org.lockard.xyztilecache.handler.TileSourceHandlerRegistry;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.service.PreloadService;
@@ -30,7 +29,7 @@ public class VectorTilesConnector implements SourceConnector {
   private static final Logger LOGGER = LoggerFactory.getLogger(VectorTilesConnector.class);
 
   private final LayerStore layerStore;
-  private final TileSourceHandlerRegistry handlers;
+  private final TileSourceHandler tiles;
   private final TileJsonService tileJson;
   private final XyzConfiguration configuration;
   private final ObjectProvider<PreloadService> preloads;
@@ -45,12 +44,12 @@ public class VectorTilesConnector implements SourceConnector {
 
   public VectorTilesConnector(
       LayerStore layerStore,
-      TileSourceHandlerRegistry handlers,
+      TileSourceHandler tiles,
       TileJsonService tileJson,
       XyzConfiguration configuration,
       ObjectProvider<PreloadService> preloads) {
     this.layerStore = layerStore;
-    this.handlers = handlers;
+    this.tiles = tiles;
     this.tileJson = tileJson;
     this.configuration = configuration;
     this.preloads = preloads;
@@ -233,11 +232,6 @@ public class VectorTilesConnector implements SourceConnector {
       throws IOException, InterruptedException {
     validate(area);
     Layer layer = layerStore.getLayers().get(area.vectorLayerId());
-    TileSourceHandler handler =
-        handlers
-            .getHandler(layer.sourceType())
-            .orElseThrow(() -> new IOException("No tile handler for " + layer.sourceType() + "."));
-    return VectorTileReader.harvest(
-        layer, handler, area.bbox(), harvestZoom(area, layer), progress);
+    return VectorTileReader.harvest(layer, tiles, area.bbox(), harvestZoom(area, layer), progress);
   }
 }

@@ -13,7 +13,6 @@ import org.lockard.xyztilecache.cache.UpstreamTileNotFoundException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.handler.TileSourceHandler;
-import org.lockard.xyztilecache.handler.TileSourceHandlerRegistry;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LocalLayer;
@@ -35,15 +34,15 @@ public class DemTileService {
 
   private static final Duration GRID_TTL = Duration.ofHours(6);
 
-  private final TileSourceHandlerRegistry registry;
+  private final TileSourceHandler tiles;
   private final XyzConfiguration configuration;
   private final Cache<String, Optional<DemGrid>> grids;
 
   /** Edge length in pixels of each layer's tiles, learned from the tiles decoded so far. */
   private final Map<String, Integer> tileSizes = new ConcurrentHashMap<>();
 
-  public DemTileService(TileSourceHandlerRegistry registry, XyzConfiguration configuration) {
-    this.registry = registry;
+  public DemTileService(TileSourceHandler tiles, XyzConfiguration configuration) {
+    this.tiles = tiles;
     this.configuration = configuration;
     this.grids =
         Caffeine.newBuilder()
@@ -98,16 +97,9 @@ public class DemTileService {
   }
 
   private Optional<DemGrid> load(Layer layer, DemEncoding encoding, int z, int x, int y) {
-    TileSourceHandler handler =
-        registry
-            .getHandler(layer.sourceType())
-            .orElseThrow(
-                () ->
-                    new IllegalArgumentException(
-                        "No tile handler for " + layer.sourceType() + " layers."));
     Optional<TileResult> tile;
     try {
-      tile = handler.getTile(layer, z, x, y);
+      tile = tiles.getTile(layer, z, x, y);
     } catch (TileNotFoundException e) {
       if (isAbsent(layer, e)) {
         return Optional.empty();

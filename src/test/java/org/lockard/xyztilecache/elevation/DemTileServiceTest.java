@@ -11,9 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
@@ -21,7 +19,6 @@ import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.handler.TileSourceHandler;
-import org.lockard.xyztilecache.handler.TileSourceHandlerRegistry;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.TileResult;
@@ -35,9 +32,7 @@ class DemTileServiceTest {
 
   @BeforeEach
   void setUp() {
-    when(handler.sourceTypes()).thenReturn(Set.of(Layer.SourceType.LOCAL));
-    service =
-        new DemTileService(new TileSourceHandlerRegistry(List.of(handler)), new XyzConfiguration());
+    service = new DemTileService(handler, new XyzConfiguration());
   }
 
   @Test
@@ -91,9 +86,7 @@ class DemTileServiceTest {
             null,
             null,
             TestLayers.tileSourceInfo(null, null, "terrarium", null, null, null));
-    when(handler.sourceTypes()).thenReturn(Set.of(Layer.SourceType.LOCAL, Layer.SourceType.XYZ));
-    service =
-        new DemTileService(new TileSourceHandlerRegistry(List.of(handler)), new XyzConfiguration());
+    service = new DemTileService(handler, new XyzConfiguration());
     when(handler.getTile(online, 1, 0, 0))
         .thenThrow(new TileNotFoundException(new IOException("timed out")));
     assertThatThrownBy(() -> service.grid(online, 1, 0, 0)).isInstanceOf(IOException.class);
@@ -105,8 +98,7 @@ class DemTileServiceTest {
 
     XyzConfiguration offline = new XyzConfiguration();
     offline.setOffline(true);
-    DemTileService offlineService =
-        new DemTileService(new TileSourceHandlerRegistry(List.of(handler)), offline);
+    DemTileService offlineService = new DemTileService(handler, offline);
     assertThat(offlineService.grid(online, 1, 0, 0)).isEmpty();
   }
 
