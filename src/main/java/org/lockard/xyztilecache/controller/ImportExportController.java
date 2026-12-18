@@ -4,7 +4,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Optional;
+import java.util.NoSuchElementException;
 import org.lockard.xyztilecache.export.ExportService;
 import org.lockard.xyztilecache.export.ZipPackageReader;
 import org.lockard.xyztilecache.model.ExportJob;
@@ -15,9 +15,9 @@ import org.lockard.xyztilecache.service.LayerAccessService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,18 +50,14 @@ class ImportExportController {
   @GetMapping("/exports")
   ResponseEntity<?> listExports() {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (!isRealUser(auth)) {
-      return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-    }
+    requireSignedIn(auth);
     return ResponseEntity.ok(exportService.listForOwner(auth.getName()));
   }
 
   @GetMapping("/exports/{id}")
   ResponseEntity<?> getExportStatus(@PathVariable("id") String id) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (!isRealUser(auth)) {
-      return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-    }
+    requireSignedIn(auth);
     return ResponseEntity.ok(exportService.statusFor(exportService.findOwned(id, auth)));
   }
 
@@ -69,23 +65,16 @@ class ImportExportController {
   void downloadExport(@PathVariable("id") String id, HttpServletResponse response)
       throws IOException {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (!isRealUser(auth)) {
-      writeError(response, HttpStatus.UNAUTHORIZED, "Authentication required");
-      return;
-    }
-    Optional<ExportJob> jobOpt = exportService.getJob(id);
-    if (jobOpt.isEmpty()) {
-      writeError(response, HttpStatus.NOT_FOUND, "Export job not found");
-      return;
-    }
-    ExportJob job = jobOpt.get();
+    requireSignedIn(auth);
+    ExportJob job =
+        exportService
+            .getJob(id)
+            .orElseThrow(() -> new NoSuchElementException("Export job not found"));
     if (!job.getOwnerName().equals(auth.getName())) {
-      writeError(response, HttpStatus.FORBIDDEN, "Access denied");
-      return;
+      throw new AccessDeniedException("Access denied");
     }
     if (job.getStatus() != JobStatus.DONE) {
-      writeError(response, HttpStatus.CONFLICT, "Export not ready: " + job.getStatus());
-      return;
+      throw new IllegalStateException("Export not ready: " + job.getStatus());
     }
     Path tempFile = exportService.fileOf(job);
     long size;
@@ -96,8 +85,7 @@ class ImportExportController {
       // committed with a 200 and no way to report the problem, so the connection simply dies and
       // the client reports a failed transfer against a successful status.
       LOGGER.warn("Export file for job {} is missing: {}", id, tempFile);
-      writeError(response, HttpStatus.NOT_FOUND, "Export file is no longer available");
-      return;
+      throw new NoSuchElementException("Export file is no longer available");
     }
 
     response.setStatus(HttpServletResponse.SC_OK);
@@ -130,7 +118,7 @@ class ImportExportController {
   @PostMapping(value = "/import", consumes = "multipart/form-data")
   ResponseEntity<?> importZip(@RequestParam("file") MultipartFile file) throws IOException {
     if (file == null || file.isEmpty()) {
-      return ResponseEntity.badRequest().body("file is required");
+      throw new IllegalArgumentException("file is required");
     }
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     try (var in = file.getInputStream()) {
@@ -145,14 +133,10 @@ class ImportExportController {
     return "application/zip";
   }
 
-  private static boolean isRealUser(Authentication auth) {
-    return !LayerAccessService.isAnonymous(auth);
-  }
-
-  private static void writeError(HttpServletResponse response, HttpStatus status, String message)
-      throws IOException {
-    response.setStatus(status.value());
-    response.setContentType(MediaType.TEXT_PLAIN_VALUE);
-    response.getWriter().write(message);
+  /** Exports belong to a user: anonymous callers get 401. */
+  private static void requireSignedIn(Authentication auth) {
+    if (LayerAccessService.isAnonymous(auth)) {
+      throw new AccessDeniedException("Authentication required");
+    }
   }
 }

@@ -69,12 +69,12 @@ public class ApiExceptionHandler {
 
   /** 401 for anonymous callers (they may sign in), 403 for signed-in ones. */
   @ExceptionHandler(AccessDeniedException.class)
-  ResponseEntity<Map<String, String>> denied() {
+  ResponseEntity<Map<String, String>> denied(AccessDeniedException e) {
     return error(
         LayerAccessService.isAnonymous(LayerAccessService.currentAuthentication())
             ? HttpStatus.UNAUTHORIZED
             : HttpStatus.FORBIDDEN,
-        null);
+        e.getMessage());
   }
 
   /** For the odd status no exception type stands for; the reason is the message. */

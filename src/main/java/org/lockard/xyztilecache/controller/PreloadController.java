@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.NoSuchElementException;
 import org.lockard.xyztilecache.geocoder.GeocoderBuildService;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadCreateRequest;
@@ -76,20 +77,20 @@ public class PreloadController {
         .findById(id)
         .filter(p -> layerAccessService.canViewPreload(p, auth))
         .map(p -> new ResponseEntity<>(toInfo(p), headers, HttpStatus.OK))
-        .orElseGet(() -> new ResponseEntity<>(headers, HttpStatus.NOT_FOUND));
+        .orElseThrow(() -> new NoSuchElementException("Preload '" + id + "' not found."));
   }
 
   @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<?> create(@RequestBody PreloadCreateRequest request) throws IOException {
     if (request.getBoundingBox() == null) {
-      return ResponseEntity.badRequest().body("boundingBox is required");
+      throw new IllegalArgumentException("boundingBox is required");
     }
     // Validate the geocode block before any tiles are fetched.
     GeocoderBuildService.AreaRequest geocodeArea = null;
     GeocoderBuildService builds = geocoderBuilds.getIfAvailable();
     if (request.getGeocode() != null) {
       if (builds == null) {
-        return ResponseEntity.badRequest().body("geocode: the geocoder is not available.");
+        throw new IllegalArgumentException("geocode: the geocoder is not available.");
       }
       geocodeArea =
           builds.preloadArea(

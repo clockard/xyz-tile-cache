@@ -161,7 +161,9 @@ class ApiTokenTests {
   @Test
   void tokensCannotManageTokensAndBadOnesAreRejected() throws Exception {
     String token = create(alice(), "cli");
-    mvc.perform(get("/api-tokens").param("key", token)).andExpect(status().isForbidden());
+    mvc.perform(get("/api-tokens").param("key", token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("interactive")));
     mvc.perform(
             post("/api-tokens")
                 .header("Authorization", "Bearer " + token)

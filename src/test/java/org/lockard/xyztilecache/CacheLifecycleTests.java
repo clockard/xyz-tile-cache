@@ -141,7 +141,12 @@ class CacheLifecycleTests {
   @Test
   void purgeNeedsAdminAndRefusesUploadedLayers() throws Exception {
     mvc.perform(delete("/layers/purge/tiles")).andExpect(status().isUnauthorized());
-    mvc.perform(get("/layers/purge/tiles/purges")).andExpect(status().isForbidden());
+    // Purge jobs are an admin view, in SecurityConfig like the writes.
+    mvc.perform(get("/layers/purge/tiles/purges")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/layers/purge/tiles/purges").with(TestAuth.user("bob")))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/layers/purge/tiles/purges/nope").with(TestAuth.user("bob")))
+        .andExpect(status().isForbidden());
     mvc.perform(delete("/layers/local/tiles").with(admin("alice")))
         .andExpect(status().isBadRequest());
     mvc.perform(delete("/layers/nope/tiles").with(admin("alice"))).andExpect(status().isNotFound());

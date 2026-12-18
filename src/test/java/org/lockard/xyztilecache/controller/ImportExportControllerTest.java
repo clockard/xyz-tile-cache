@@ -371,7 +371,9 @@ class ImportExportControllerTest {
 
   @Test
   void downloadExport_unknownId_returns404() throws Exception {
-    mvc.perform(get("/exports/no-such-id/download").with(admin())).andExpect(status().isNotFound());
+    mvc.perform(get("/exports/no-such-id/download").with(admin()))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error").value("Export job not found"));
   }
 
   @Test

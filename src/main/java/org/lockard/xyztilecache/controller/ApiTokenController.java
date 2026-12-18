@@ -6,6 +6,7 @@ import org.lockard.xyztilecache.security.ApiTokenService;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -38,9 +39,9 @@ class ApiTokenController {
   @GetMapping
   ResponseEntity<?> list(@RequestParam(value = "all", defaultValue = "false") boolean all) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (ApiTokenService.isApiToken(auth)) return viaToken();
+    if (ApiTokenService.isApiToken(auth)) throw viaToken();
     if (all && !access.isAdmin(auth)) {
-      return ResponseEntity.status(HttpStatus.FORBIDDEN).body("all=true needs the admin role.");
+      throw new AccessDeniedException("all=true needs the admin role.");
     }
     return ResponseEntity.ok(tokens.list(auth, all));
   }
@@ -49,7 +50,7 @@ class ApiTokenController {
   @PostMapping
   ResponseEntity<?> create(@RequestBody CreateRequest request) throws IOException {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (ApiTokenService.isApiToken(auth)) return viaToken();
+    if (ApiTokenService.isApiToken(auth)) throw viaToken();
     ApiTokenService.Created created =
         tokens.create(
             auth,
@@ -63,13 +64,13 @@ class ApiTokenController {
   @DeleteMapping("/{id}")
   ResponseEntity<?> revoke(@PathVariable("id") String id) throws IOException {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (ApiTokenService.isApiToken(auth)) return viaToken();
+    if (ApiTokenService.isApiToken(auth)) throw viaToken();
     tokens.revoke(auth, id, access.isAdmin(auth));
     return ResponseEntity.noContent().build();
   }
 
-  private static ResponseEntity<?> viaToken() {
-    return ResponseEntity.status(HttpStatus.FORBIDDEN)
-        .body("API tokens are managed with an interactive login, not with an API token.");
+  private static AccessDeniedException viaToken() {
+    return new AccessDeniedException(
+        "API tokens are managed with an interactive login, not with an API token.");
   }
 }

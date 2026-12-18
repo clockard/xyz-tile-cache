@@ -86,6 +86,10 @@ public class SecurityConfig {
                     // Personal API tokens: any signed-in user manages their own.
                     .requestMatchers("/api-tokens", "/api-tokens/**")
                     .authenticated()
+                    // Purge jobs of a layer are an admin view.
+                    .requestMatchers(
+                        HttpMethod.GET, "/layers/*/tiles/purges", "/layers/*/tiles/purges/*")
+                    .hasRole(Roles.name(configuration.getAdminRole()))
                     .requestMatchers(HttpMethod.GET, "/**")
                     .permitAll()
                     // OpenTopoData-style elevation queries: POST is a read (long location lists);

@@ -1,5 +1,6 @@
 package org.lockard.xyztilecache.controller;
 
+import java.util.NoSuchElementException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.security.ApiTokenAuthFilter;
 import org.lockard.xyztilecache.service.LayerAccessService;
@@ -31,10 +32,10 @@ class TileJsonController {
   @GetMapping(value = "/layers/{id}/tilejson", produces = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<?> tilejson(
       @PathVariable("id") String id, jakarta.servlet.http.HttpServletRequest request) {
-    Layer layer = layerStore.getLayers().get(id);
-    if (layer == null) {
-      return ResponseEntity.notFound().build();
-    }
+    Layer layer =
+        layerStore
+            .getLayer(id)
+            .orElseThrow(() -> new NoSuchElementException("Layer '" + id + "' not found."));
     layerAccessService.requireRead(layer);
     String base = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
     java.util.Map<String, Object> doc = tileJsonService.build(layer, base);

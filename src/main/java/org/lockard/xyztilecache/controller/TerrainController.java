@@ -3,17 +3,15 @@ package org.lockard.xyztilecache.controller;
 import java.io.IOException;
 import java.util.NoSuchElementException;
 import java.util.concurrent.TimeUnit;
+import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.TerrainService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,7 +32,6 @@ import org.springframework.web.bind.annotation.RestController;
     matchIfMissing = true)
 class TerrainController {
 
-  private static final Logger LOGGER = LoggerFactory.getLogger(TerrainController.class);
   private static final MediaType QUANTIZED_MESH =
       MediaType.parseMediaType("application/vnd.quantized-mesh");
 
@@ -68,21 +65,16 @@ class TerrainController {
       @PathVariable("z") int z,
       @PathVariable("x") int x,
       @PathVariable("y") int tmsY,
-      @RequestHeader(value = HttpHeaders.ACCEPT, required = false) String accept) {
+      @RequestHeader(value = HttpHeaders.ACCEPT, required = false) String accept)
+      throws IOException {
     Layer layer = demLayer(id);
     int n = 1 << Math.clamp(z, 0, 30);
     if (z < 0 || z > TerrainService.maxZoom(layer) || x < 0 || tmsY < 0 || x >= n || tmsY >= n) {
-      return ResponseEntity.notFound().build();
+      throw new TileNotFoundException();
     }
     boolean normals = accept != null && accept.contains("octvertexnormals");
-    byte[] body;
-    try {
-      body = terrain.gzippedTile(layer, z, x, n - 1 - tmsY, normals);
-    } catch (IOException e) {
-      // The DEM tiles behind the mesh come from a source; failing them is a gateway error.
-      LOGGER.warn("Terrain tile {}/{}/{} of {} failed: {}", z, x, tmsY, id, e.getMessage());
-      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
-    }
+    // A failed DEM source behind the mesh answers 502, a blocked one 503 (ApiExceptionHandler).
+    byte[] body = terrain.gzippedTile(layer, z, x, n - 1 - tmsY, normals);
     return ResponseEntity.ok()
         .contentType(
             normals

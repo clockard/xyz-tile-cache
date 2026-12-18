@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
@@ -163,7 +164,7 @@ class StyleLayerController {
       style = null;
     }
     if (style != null && !StyleLayer.isValidStyleName(style)) {
-      return ResponseEntity.badRequest().body("Invalid style name.");
+      throw new IllegalArgumentException("Invalid style name.");
     }
     // The renderer cannot send headers: hand its token back on every URL so the tile, glyph and
     // sprite requests it makes are authorized too. Only the renderer (already holding the token)
@@ -223,15 +224,16 @@ class StyleLayerController {
       @PathVariable("y") int y)
       throws IOException {
     if (TileResponses.isOutsideGrid(z, x, y)) {
-      return ResponseEntity.notFound().build();
+      throw new TileNotFoundException();
     }
     Resolved r = resolve(id);
-    Optional<StyleSource> src = r.manifest().sourceByDir(source);
-    if (src.isEmpty()) return ResponseEntity.notFound().build();
-    StyleSource styleSource = src.get();
+    StyleSource styleSource =
+        r.manifest()
+            .sourceByDir(source)
+            .orElseThrow(() -> new NoSuchElementException("No source '" + source + "'."));
     Integer minZoom = styleSource.sourceInfo() != null ? styleSource.sourceInfo().minZoom() : null;
     if (z > styleSource.maxZoom() || (minZoom != null && z < minZoom)) {
-      return ResponseEntity.notFound().build();
+      throw new TileNotFoundException();
     }
     Layer tileLayer = styleSource.toTileLayer(r.layer());
     return responses.respond(tileLayer, tiles.getTile(tileLayer, z, x, y), false);
@@ -245,10 +247,10 @@ class StyleLayerController {
       @PathVariable("range") String range)
       throws IOException {
     if (!StyleFiles.isSafeFontstack(fontstack) || !StyleFiles.isValidRange(range)) {
-      return ResponseEntity.badRequest().build();
+      throw new IllegalArgumentException("Invalid font stack or range.");
     }
     if (style != null && !StyleLayer.isValidStyleName(style)) {
-      return ResponseEntity.badRequest().build();
+      throw new IllegalArgumentException("Invalid style name.");
     }
     Styled r = resolveStyled(id, style);
     return asset(r.layer(), PROTOBUF, assets.glyphs(r.root(), r.manifest(), fontstack, range));
@@ -268,10 +270,10 @@ class StyleLayerController {
     String ratio = name.endsWith("@2x") ? "@2x" : "";
     String spriteId = name.substring(0, name.length() - ratio.length());
     if (!StyleFiles.isSafeSpriteId(spriteId) || !(ext.equals("json") || ext.equals("png"))) {
-      return ResponseEntity.badRequest().build();
+      throw new IllegalArgumentException("Invalid sprite name.");
     }
     if (style != null && !StyleLayer.isValidStyleName(style)) {
-      return ResponseEntity.badRequest().build();
+      throw new IllegalArgumentException("Invalid style name.");
     }
     Styled r = resolveStyled(id, style);
     MediaType type = ext.equals("json") ? MediaType.APPLICATION_JSON : MediaType.IMAGE_PNG;
@@ -279,15 +281,17 @@ class StyleLayerController {
         r.layer() instanceof StyleLayer
             ? assets.sprite(r.root(), r.manifest(), spriteId, ratio, ext)
             : flavors.bundledSprite(spriteId, ratio, ext);
-    return data.<ResponseEntity<?>>map(d -> asset(r.layer(), type, d))
-        .orElseGet(() -> ResponseEntity.notFound().build());
+    return asset(
+        r.layer(),
+        type,
+        data.orElseThrow(() -> new NoSuchElementException("Sprite '" + name + "' not found.")));
   }
 
   @GetMapping("/data/{file:.+}")
   ResponseEntity<?> data(@PathVariable("id") String id, @PathVariable("file") String file)
       throws IOException {
     if (!StyleFiles.isSafeDataFile(file)) {
-      return ResponseEntity.badRequest().build();
+      throw new IllegalArgumentException("Invalid data file name.");
     }
     Resolved r = resolve(id);
     return file(r.layer(), files.data(id, file), dataType(file));
@@ -313,7 +317,7 @@ class StyleLayerController {
 
   private ResponseEntity<?> file(Layer layer, Path path, MediaType type) throws IOException {
     if (!Files.isRegularFile(path)) {
-      return ResponseEntity.notFound().build();
+      throw new NoSuchElementException("File '" + path.getFileName() + "' not found.");
     }
     return asset(layer, type, Files.readAllBytes(path));
   }
