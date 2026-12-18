@@ -30,7 +30,6 @@ import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -44,7 +43,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
   private final LayerStore layerStore;
   private final TileLayerResolver resolver;
 
-  private final OfflineCacheLoader offlineCacheLoader;
+  private final DiskTileReader disk;
 
   private final TileWriter tileWriter;
 
@@ -60,48 +59,17 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       final XyzConfiguration configuration,
       final TileWriter tileWriter,
       final LayerStore layerStore,
-      final MeterRegistry meterRegistry) {
-    this(
-        configuration,
-        tileWriter,
-        layerStore,
-        meterRegistry,
-        new TileLayerResolver(layerStore, null),
-        new UpstreamThrottle(configuration));
-  }
-
-  private OnlineCacheLoader(
-      final XyzConfiguration configuration,
-      final TileWriter tileWriter,
-      final LayerStore layerStore,
-      final MeterRegistry meterRegistry,
-      final TileLayerResolver resolver,
-      final UpstreamThrottle throttle) {
-    this(
-        configuration,
-        tileWriter,
-        layerStore,
-        meterRegistry,
-        resolver,
-        throttle,
-        new HttpFetcher(configuration, throttle));
-  }
-
-  @Autowired
-  public OnlineCacheLoader(
-      final XyzConfiguration configuration,
-      final TileWriter tileWriter,
-      final LayerStore layerStore,
       final MeterRegistry meterRegistry,
       final TileLayerResolver resolver,
       final UpstreamThrottle throttle,
-      final HttpFetcher http) {
+      final HttpFetcher http,
+      final TileStorage storage) {
     this.http = http;
     this.configuration = configuration;
     this.throttle = throttle;
     this.layerStore = layerStore;
     this.resolver = resolver;
-    offlineCacheLoader = new OfflineCacheLoader(configuration, layerStore, resolver);
+    disk = new DiskTileReader(configuration, storage, resolver);
     this.tileWriter = tileWriter;
     this.meterRegistry = meterRegistry;
   }
@@ -115,7 +83,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
 
     byte[] staleBytes = null;
     try {
-      final var fileBytes = offlineCacheLoader.load(tile);
+      final var fileBytes = disk.load(tile);
       LOGGER.debug("Tile {} found in local file cache.", tile);
       return fileBytes;
     } catch (TileExpiredException e) {

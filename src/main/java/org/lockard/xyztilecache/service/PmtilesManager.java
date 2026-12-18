@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
@@ -28,7 +29,6 @@ import org.lockard.xyztilecache.pmtiles.PmtilesTileCache;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtiles.RemotePmtilesReader;
 import org.lockard.xyztilecache.store.LayerStore;
-import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -59,26 +59,25 @@ public class PmtilesManager {
 
   private final ExecutorService cacheWriter = Executors.newVirtualThreadPerTaskExecutor();
 
-  private final TileInventoryStore inventory;
-
   /** Null in unit tests that need no STYLE layers. */
   private final StyleFiles styleFiles;
 
   private final HttpFetcher http;
   private final PmtilesSourceUrls sourceUrls;
+  private final TileStorage storage;
 
   public PmtilesManager(
       LayerStore layerStore,
       XyzConfiguration xyzConfig,
-      TileInventoryStore inventory,
       StyleFiles styleFiles,
       HttpFetcher http,
-      PmtilesSourceUrls sourceUrls) {
+      PmtilesSourceUrls sourceUrls,
+      TileStorage storage) {
+    this.storage = storage;
     this.http = http;
     this.sourceUrls = sourceUrls;
     this.layerStore = layerStore;
     this.xyzConfig = xyzConfig;
-    this.inventory = inventory;
     this.styleFiles = styleFiles;
   }
 
@@ -145,12 +144,7 @@ public class PmtilesManager {
     caches.put(
         layerId,
         new PmtilesTileCache(
-            layerDir,
-            xyzConfig,
-            // A STYLE sub-source's tiles count toward its STYLE layer.
-            StyleSource.ownerId(layerId),
-            inventory,
-            () -> tileType(layerId).orElse(PmtilesTileType.MVT)));
+            storage, layerId, () -> tileType(layerId).orElse(PmtilesTileType.MVT)));
 
     if (source == null || source.isBlank()) {
       openLocalReaders(layerId, pmtilesFiles, null);
@@ -422,7 +416,7 @@ public class PmtilesManager {
   }
 
   private Path layerDir(String layerId) {
-    return Path.of(xyzConfig.getBaseTileDirectory(), layerId);
+    return storage.layerDir(layerId);
   }
 
   private void closeReaderSilently(PmtilesReader reader) {
