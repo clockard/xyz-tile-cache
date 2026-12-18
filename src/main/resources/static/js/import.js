@@ -33,7 +33,7 @@ async function submitImport() {
   try {
     const resp = await authFetch(apiPath('/import'), { method: 'POST', body: fd });
     if (!resp.ok) {
-      const text = await resp.text();
+      const text = await serverMessage(resp);
       if (resp.status === 401 || resp.status === 403) {
         importStatus.textContent = 'Login required.';
       } else {

@@ -144,26 +144,22 @@ function showToast(message, type) {
   }, 2700);
 }
 
+/** The server's message in an error response ({"error": "..."}), or '' when there is none. */
+async function serverMessage(resp) {
+  try {
+    const body = await resp.json();
+    return (body && typeof body.error === 'string') ? body.error : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 /**
  * What to tell the user about a failed response: 401 and 403 by meaning, otherwise the server's
- * own message (plain text, or {"error": ...}), else "<what> failed (<status>)".
+ * own message, else "<what> failed (<status>)".
  */
 async function errorMessage(resp, what = 'Request') {
   if (resp.status === 401) return 'Sign in required';
   if (resp.status === 403) return 'Admin role required';
-  let text = '';
-  try {
-    text = (await resp.text()).trim();
-  } catch (e) {
-    text = '';
-  }
-  if (text.startsWith('{')) {
-    try {
-      const body = JSON.parse(text);
-      text = body.error || body.message || '';
-    } catch (e) {
-      // not JSON after all: show it as it is
-    }
-  }
-  return text || `${what} failed (${resp.status})`;
+  return (await serverMessage(resp)) || `${what} failed (${resp.status})`;
 }

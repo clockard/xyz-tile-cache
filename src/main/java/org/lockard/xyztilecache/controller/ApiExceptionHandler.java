@@ -1,6 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.cache.TileSourceException;
@@ -23,9 +24,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The one mapping from exceptions to HTTP statuses for every controller. Controllers throw; they do
- * not catch to build error responses. Error bodies are the exception message as plain text (none
- * for 404/503 and server errors). APIs with their own error format (OpenTopoData, Nominatim) keep a
- * controller-local {@code @ExceptionHandler}, which takes precedence.
+ * not catch to build error responses. Every error body is {@code {"error": "<message>"}} as JSON:
+ * the exception's message, or the status reason phrase when it has none (always for 500, so
+ * internal details stay in the log). The one exception is "no such tile" (404 with an empty body:
+ * map clients only look at the status). APIs with their own error format (OpenTopoData, Nominatim)
+ * keep a controller-local {@code @ExceptionHandler}, which takes precedence.
  *
  * <table>
  *   <tr><td>{@link IllegalArgumentException}, upload rejected</td><td>400</td></tr>
@@ -50,67 +53,70 @@ public class ApiExceptionHandler {
     IllegalArgumentException.class,
     PmtilesUploadService.UploadRejectedException.class
   })
-  ResponseEntity<String> badRequest(RuntimeException e) {
-    return text(HttpStatus.BAD_REQUEST, e.getMessage());
+  ResponseEntity<Map<String, String>> badRequest(RuntimeException e) {
+    return error(HttpStatus.BAD_REQUEST, e.getMessage());
   }
 
   @ExceptionHandler(NoSuchElementException.class)
-  ResponseEntity<String> notFound(NoSuchElementException e) {
-    return e.getMessage() == null
-        ? ResponseEntity.notFound().build()
-        : text(HttpStatus.NOT_FOUND, e.getMessage());
+  ResponseEntity<Map<String, String>> notFound(NoSuchElementException e) {
+    return error(HttpStatus.NOT_FOUND, e.getMessage());
   }
 
   @ExceptionHandler(TileNotFoundException.class)
-  ResponseEntity<String> noTile() {
+  ResponseEntity<Void> noTile() {
     return ResponseEntity.notFound().build();
   }
 
   /** 401 for anonymous callers (they may sign in), 403 for signed-in ones. */
   @ExceptionHandler(AccessDeniedException.class)
-  ResponseEntity<String> denied() {
-    return ResponseEntity.status(
-            LayerAccessService.isAnonymous(LayerAccessService.currentAuthentication())
-                ? HttpStatus.UNAUTHORIZED
-                : HttpStatus.FORBIDDEN)
-        .build();
+  ResponseEntity<Map<String, String>> denied() {
+    return error(
+        LayerAccessService.isAnonymous(LayerAccessService.currentAuthentication())
+            ? HttpStatus.UNAUTHORIZED
+            : HttpStatus.FORBIDDEN,
+        null);
   }
 
-  /** For the odd status no exception type stands for; the reason is the body. */
+  /** For the odd status no exception type stands for; the reason is the message. */
   @ExceptionHandler(ResponseStatusException.class)
-  ResponseEntity<String> status(ResponseStatusException e) {
-    return e.getReason() == null
-        ? ResponseEntity.status(e.getStatusCode()).build()
-        : ResponseEntity.status(e.getStatusCode())
-            .contentType(MediaType.TEXT_PLAIN)
-            .body(e.getReason());
+  ResponseEntity<Map<String, String>> status(ResponseStatusException e) {
+    HttpStatus status = HttpStatus.resolve(e.getStatusCode().value());
+    String message =
+        e.getReason() != null ? e.getReason() : status != null ? status.getReasonPhrase() : null;
+    return ResponseEntity.status(e.getStatusCode())
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("error", message != null ? message : "Error"));
   }
 
   @ExceptionHandler({IllegalStateException.class, LayerAlreadyExistsException.class})
-  ResponseEntity<String> conflict(RuntimeException e) {
-    return text(HttpStatus.CONFLICT, e.getMessage());
+  ResponseEntity<Map<String, String>> conflict(RuntimeException e) {
+    return error(HttpStatus.CONFLICT, e.getMessage());
   }
 
   @ExceptionHandler({HttpFetcher.FetchException.class, TileSourceException.class})
-  ResponseEntity<String> badGateway(IOException e) {
-    return text(HttpStatus.BAD_GATEWAY, e.getMessage());
+  ResponseEntity<Map<String, String>> badGateway(IOException e) {
+    return error(HttpStatus.BAD_GATEWAY, e.getMessage());
   }
 
   @ExceptionHandler(UpstreamUnavailableException.class)
-  ResponseEntity<String> unavailable(UpstreamUnavailableException e) {
+  ResponseEntity<Map<String, String>> unavailable(UpstreamUnavailableException e) {
     LOGGER.debug("Upstream unavailable: {}", e.getMessage());
-    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+    return error(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
   }
 
   @ExceptionHandler(IOException.class)
-  ResponseEntity<String> serverError(IOException e) {
+  ResponseEntity<Map<String, String>> serverError(IOException e) {
     LOGGER.error("Request failed", e);
-    return ResponseEntity.internalServerError().build();
+    return error(HttpStatus.INTERNAL_SERVER_ERROR, null);
   }
 
-  private static ResponseEntity<String> text(HttpStatus status, String message) {
+  /** The one error body: {@code {"error": message}}, the reason phrase when there is no message. */
+  static ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {
     return ResponseEntity.status(status)
-        .contentType(MediaType.TEXT_PLAIN)
-        .body(message == null ? status.getReasonPhrase() : message);
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(
+            Map.of(
+                "error",
+                message == null || message.isBlank() ? status.getReasonPhrase() : message));
   }
 }

@@ -79,6 +79,18 @@ class WorkflowUiTest extends UiTestBase {
   }
 
   @Test
+  void aRejectedRequestShowsTheServersMessage() {
+    allowHttpError(400);
+    openAppAsAdmin();
+    clickToolbar("tokens-btn");
+    page.fill("#token-name-input", "ui-token");
+    setValue("#token-days-input", "-5");
+    page.click("#create-token-btn");
+    // The body is {"error": "..."}; the UI shows the message, not the JSON.
+    assertThat(page.locator("#tokens-status")).hasText("lifetimeDays must be between 1 and 365.");
+  }
+
+  @Test
   void offlineToggleRoundTrip() {
     openAppAsAdmin();
     Locator toggle = page.locator("#offline-toggle-btn");
