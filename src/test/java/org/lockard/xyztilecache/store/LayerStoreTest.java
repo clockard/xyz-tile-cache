@@ -292,6 +292,49 @@ class LayerStoreTest {
   }
 
   @Test
+  void contentChanged_reachesAnotherInstanceOnce_andNotTheOneThatAnnouncedIt() throws Exception {
+    List<String> seenByA = new java.util.concurrent.CopyOnWriteArrayList<>();
+    List<String> seenByB = new java.util.concurrent.CopyOnWriteArrayList<>();
+    layerStore = new LayerStore(configuration, objectMapper, e -> seenByA.add(describe(e)));
+    layerStore.init();
+    LayerStore b = new LayerStore(configuration, objectMapper, e -> seenByB.add(describe(e)));
+    b.init();
+    try {
+      layerStore.contentChanged("base");
+      layerStore.contentChanged("no-such-layer");
+      assertThat(seenByA).containsExactly("base CONTENT_CHANGED local");
+
+      layerStore.syncLayers();
+      b.syncLayers();
+      b.syncLayers();
+      assertThat(seenByA).containsExactly("base CONTENT_CHANGED local");
+      assertThat(seenByB).containsExactly("base CONTENT_CHANGED remote");
+
+      layerStore.contentChanged("base");
+      b.syncLayers();
+      assertThat(seenByB).hasSize(2);
+
+      // An instance that starts afterwards opens what is there: nothing to announce.
+      List<String> seenByC = new java.util.concurrent.CopyOnWriteArrayList<>();
+      LayerStore c = new LayerStore(configuration, objectMapper, e -> seenByC.add(describe(e)));
+      c.init();
+      try {
+        c.syncLayers();
+        assertThat(seenByC).isEmpty();
+      } finally {
+        c.close();
+      }
+    } finally {
+      b.close();
+    }
+  }
+
+  private static String describe(Object event) {
+    var e = (org.lockard.xyztilecache.model.LayerChangedEvent) event;
+    return e.layerId() + " " + e.kind() + (e.remote() ? " remote" : " local");
+  }
+
+  @Test
   void addLayer_throwsForBlankUrlTemplate() throws Exception {
     storeAndInit();
     LayerProps bad = new LayerProps();
