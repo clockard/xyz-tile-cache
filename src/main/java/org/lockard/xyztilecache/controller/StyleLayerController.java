@@ -8,8 +8,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.handler.RasterTileHandler;
-import org.lockard.xyztilecache.handler.StyledTileService;
+import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
@@ -17,7 +16,6 @@ import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.service.LayerAccessService;
-import org.lockard.xyztilecache.service.PmtilesManager;
 import org.lockard.xyztilecache.service.ProtomapsFlavors;
 import org.lockard.xyztilecache.service.StyleFiles;
 import org.lockard.xyztilecache.service.StyleLayerService;
@@ -61,32 +59,26 @@ class StyleLayerController {
   private final LayerAccessService accessService;
   private final StyleFiles files;
   private final StyleLayerService service;
-  private final RasterTileHandler rasterTileHandler;
-  private final PmtilesManager pmtilesManager;
   private final XyzConfiguration configuration;
   private final ObjectMapper mapper;
   private final ProtomapsFlavors flavors;
-  private final StyledTileService styledTiles;
+  private final TileService tiles;
 
   StyleLayerController(
       LayerStore layerStore,
       LayerAccessService accessService,
       StyleFiles files,
       StyleLayerService service,
-      RasterTileHandler rasterTileHandler,
-      PmtilesManager pmtilesManager,
       XyzConfiguration configuration,
       ObjectMapper mapper,
       ProtomapsFlavors flavors,
-      StyledTileService styledTiles) {
+      TileService tiles) {
     this.flavors = flavors;
-    this.styledTiles = styledTiles;
-    this.pmtilesManager = pmtilesManager;
+    this.tiles = tiles;
     this.layerStore = layerStore;
     this.accessService = accessService;
     this.files = files;
     this.service = service;
-    this.rasterTileHandler = rasterTileHandler;
     this.configuration = configuration;
     this.mapper = mapper;
   }
@@ -154,11 +146,7 @@ class StyleLayerController {
   ResponseEntity<?> styles(@PathVariable("id") String id) {
     Layer layer = readable(id);
     return ResponseEntity.ok(
-        Map.of(
-            "default",
-            StyledTileService.defaultStyle(layer),
-            "styles",
-            styledTiles.styleNames(layer)));
+        Map.of("default", TileService.defaultStyle(layer), "styles", tiles.styleNames(layer)));
   }
 
   /**
@@ -259,12 +247,8 @@ class StyleLayerController {
     if (z > styleSource.maxZoom() || (minZoom != null && z < minZoom)) {
       return ResponseEntity.notFound().build();
     }
-    // PMTiles sources: local archives in the source's directory, cached tiles, then the remote
-    // archive (PmtilesManager). XYZ sources: the XYZ tile cache.
-    Optional<TileResult> result =
-        styleSource.isPmtiles()
-            ? pmtilesManager.getTile(tileLayer.effectiveId(), z, x, y)
-            : rasterTileHandler.getTile(tileLayer, z, x, y);
+    // A sub-source is an XYZ or PMTiles layer of its own (see StyleSource.toTileLayer).
+    Optional<TileResult> result = tiles.getTile(tileLayer, z, x, y);
     if (result.isEmpty()) return ResponseEntity.noContent().build();
     TileResult tile = result.get();
     HttpHeaders headers = new HttpHeaders();

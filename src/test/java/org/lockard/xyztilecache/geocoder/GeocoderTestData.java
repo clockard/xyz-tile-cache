@@ -380,11 +380,6 @@ public final class GeocoderTestData {
     Map<String, byte[]> tiles = vectorTiles();
     return new org.lockard.xyztilecache.handler.TileSourceHandler() {
       @Override
-      public java.util.Set<org.lockard.xyztilecache.model.Layer.SourceType> sourceTypes() {
-        return java.util.Set.of(org.lockard.xyztilecache.model.Layer.SourceType.XYZ);
-      }
-
-      @Override
       public java.util.Optional<org.lockard.xyztilecache.model.TileResult> getTile(
           org.lockard.xyztilecache.model.Layer layer, int z, int x, int y) {
         byte[] data = tiles.get(z + "/" + x + "/" + y);
@@ -432,8 +427,7 @@ public final class GeocoderTestData {
     VectorTilesConnector connector =
         new VectorTilesConnector(
             layers,
-            new org.lockard.xyztilecache.handler.TileSourceHandlerRegistry(
-                List.of(vectorHandler())),
+            vectorHandler(),
             tileJson,
             new org.lockard.xyztilecache.config.XyzConfiguration(),
             null);

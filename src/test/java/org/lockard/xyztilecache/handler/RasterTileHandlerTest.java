@@ -158,20 +158,6 @@ class RasterTileHandlerTest {
   // ── sourceTypes / getTile ─────────────────────────────────────────────────
 
   @Test
-  void sourceTypes_includesAllRasterTypes() {
-    @SuppressWarnings("unchecked")
-    LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
-    RasterTileHandler handler = new RasterTileHandler(cache);
-    assertThat(handler.sourceTypes())
-        .containsExactlyInAnyOrder(
-            Layer.SourceType.XYZ,
-            Layer.SourceType.WMTS_REST,
-            Layer.SourceType.WMTS_KVP,
-            Layer.SourceType.WMS,
-            Layer.SourceType.LOCAL);
-  }
-
-  @Test
   void getTile_cacheHit_returnsTileWithDetectedContentType() throws Exception {
     @SuppressWarnings("unchecked")
     LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);

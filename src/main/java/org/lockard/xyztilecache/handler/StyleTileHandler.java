@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
@@ -21,7 +20,7 @@ import org.springframework.stereotype.Component;
  * cached by) this cache. Rendered bytes are not written to disk.
  */
 @Component
-public class StyleTileHandler implements TileSourceHandler {
+public class StyleTileHandler {
 
   private final StyleFiles styleFiles;
   private final TileRenderer renderer;
@@ -29,16 +28,6 @@ public class StyleTileHandler implements TileSourceHandler {
   public StyleTileHandler(StyleFiles styleFiles, TileRenderer renderer) {
     this.styleFiles = styleFiles;
     this.renderer = renderer;
-  }
-
-  @Override
-  public Set<Layer.SourceType> sourceTypes() {
-    return Set.of(Layer.SourceType.STYLE);
-  }
-
-  @Override
-  public Optional<TileResult> getTile(Layer layer, int z, int x, int y) throws IOException {
-    return getTile(layer, null, null, z, x, y);
   }
 
   /**
