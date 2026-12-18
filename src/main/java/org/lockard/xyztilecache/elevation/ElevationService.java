@@ -9,7 +9,6 @@ import java.util.Optional;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.ResolutionRange;
-import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.security.core.Authentication;
@@ -146,10 +145,8 @@ public class ElevationService {
         .knownTileSize(layer.effectiveId())
         .orElseGet(
             () ->
-                layer instanceof XyzLayer xyz
-                        && xyz.sourceInfo() != null
-                        && xyz.sourceInfo().tileSize() != null
-                    ? xyz.sourceInfo().tileSize()
+                layer.sourceInfo() != null && layer.sourceInfo().tileSize() != null
+                    ? layer.sourceInfo().tileSize()
                     : 256);
   }
 

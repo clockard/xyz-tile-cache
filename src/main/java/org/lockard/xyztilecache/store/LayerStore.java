@@ -188,9 +188,7 @@ public class LayerStore extends JsonFileStore<Layer> {
           "Layer id must be 1-64 chars of letters, digits, '.', '-' or '_' "
               + "(starting with a letter or digit).");
     }
-    if (layer.sourceType() != Layer.SourceType.LOCAL
-        && layer.sourceType() != Layer.SourceType.PMTILES
-        && (layer.urlTemplate() == null || layer.urlTemplate().isBlank())) {
+    if (!layer.storesOwnTiles() && (layer.urlTemplate() == null || layer.urlTemplate().isBlank())) {
       throw new IllegalArgumentException("Layer urlTemplate must not be blank.");
     }
     if (!DemEncoding.isValid(layer.demEncodingName())) {

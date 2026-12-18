@@ -20,7 +20,7 @@ public record WmtsRestLayer(
     @JsonProperty("headers") Map<String, String> headers,
     @JsonProperty("timeFormat") String timeFormat,
     @JsonProperty("policy") LayerPolicy policy)
-    implements Layer {
+    implements FetchedLayer {
 
   public WmtsRestLayer {
     policy = LayerPolicy.orNull(policy);
@@ -61,6 +61,7 @@ public record WmtsRestLayer(
         policy);
   }
 
+  @Override
   public String buildUrl(int z, int x, int y, String timeString) {
     String url =
         urlTemplate

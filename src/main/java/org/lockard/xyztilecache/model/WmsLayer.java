@@ -45,7 +45,7 @@ public record WmsLayer(
     @JsonProperty("wmsExtraParams") Map<String, String> wmsExtraParams,
     @JsonProperty("timeFormat") String timeFormat,
     @JsonProperty("policy") LayerPolicy policy)
-    implements Layer {
+    implements FetchedLayer {
 
   private static final String CRS = "EPSG:3857";
   private static final String VERSION_1_1_1 = "1.1.1";
@@ -78,7 +78,7 @@ public record WmsLayer(
 
   @Override
   public boolean doesUrlHaveTime() {
-    return wmsTime || Layer.super.doesUrlHaveTime();
+    return wmsTime || FetchedLayer.super.doesUrlHaveTime();
   }
 
   @Override
@@ -113,6 +113,7 @@ public record WmsLayer(
   }
 
   /** Builds the {@code GetMap} request for one tile. */
+  @Override
   public String buildUrl(int z, int x, int y, String timeString) {
     XyzUtil.Bounds3857 bounds = XyzUtil.tileBounds3857(x, y, z);
     StringBuilder sb = new StringBuilder(urlTemplate.length() + 256);

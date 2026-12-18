@@ -6,7 +6,6 @@ import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileSourceInfo;
-import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.springframework.stereotype.Service;
 
@@ -48,7 +47,7 @@ public class TileJsonService {
     String id = layer.effectiveId();
     String ext = extension(layer);
     boolean vector = isVector(layer);
-    TileSourceInfo info = layer instanceof XyzLayer xyz ? xyz.sourceInfo() : null;
+    TileSourceInfo info = layer.sourceInfo();
 
     Map<String, Object> doc = new LinkedHashMap<>();
     doc.put("tilejson", "3.0.0");

@@ -25,7 +25,7 @@ public record WmtsKvpLayer(
     @JsonProperty("wmtsTime") boolean wmtsTime,
     @JsonProperty("timeFormat") String timeFormat,
     @JsonProperty("policy") LayerPolicy policy)
-    implements Layer {
+    implements FetchedLayer {
 
   public WmtsKvpLayer {
     policy = LayerPolicy.orNull(policy);
@@ -52,7 +52,7 @@ public record WmtsKvpLayer(
 
   @Override
   public boolean doesUrlHaveTime() {
-    return wmtsTime || Layer.super.doesUrlHaveTime();
+    return wmtsTime || FetchedLayer.super.doesUrlHaveTime();
   }
 
   @Override
@@ -77,6 +77,7 @@ public record WmtsKvpLayer(
         policy);
   }
 
+  @Override
   public String buildUrl(int z, int x, int y, String timeString) {
     StringBuilder sb = new StringBuilder(urlTemplate.length() + 256);
     sb.append(urlTemplate)

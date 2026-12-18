@@ -137,14 +137,12 @@ class TileController {
 
   private String cacheControlFor(Layer layer, boolean rendered) {
     String visibility = layer.isPublic() ? "public" : "private";
-    Layer.SourceType type = layer.sourceType();
     if (rendered) {
       // Short-lived: rendered tiles change as soon as their style or source data does.
       return visibility + ", max-age=" + Math.max(0, configuration.getRender().getMaxAgeSeconds());
     }
     int expirationMinutes = layer.tileExpirationMinutes();
-    if (expirationMinutes == 0
-        && (type == Layer.SourceType.LOCAL || type == Layer.SourceType.PMTILES)) {
+    if (expirationMinutes == 0 && layer.storesOwnTiles()) {
       return visibility + ", immutable, max-age=" + IMMUTABLE_MAX_AGE_SECONDS;
     }
     long maxAge =

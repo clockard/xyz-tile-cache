@@ -33,8 +33,7 @@ import org.lockard.xyztilecache.elevation.DemEncoding;
       value = PmtilesLayer.class,
       names = {"PMTILES", "VECTOR_PMTILES"}),
 })
-public sealed interface Layer
-    permits XyzLayer, WmtsRestLayer, WmtsKvpLayer, WmsLayer, LocalLayer, PmtilesLayer, StyleLayer {
+public sealed interface Layer permits FetchedLayer, LocalLayer, PmtilesLayer, StyleLayer {
 
   enum SourceType {
     XYZ,
@@ -148,6 +147,24 @@ public sealed interface Layer
   @JsonIgnore
   default List<Object> sourceKey() {
     return java.util.Arrays.asList(sourceType(), urlTemplate());
+  }
+
+  /**
+   * TileJSON metadata about the source (tile size, bounds, vector layers, ...); null when the layer
+   * has none. Only XYZ layers carry it.
+   */
+  default TileSourceInfo sourceInfo() {
+    return null;
+  }
+
+  /**
+   * True when the layer's tiles are its data rather than a cache of a source: uploaded tiles
+   * (LOCAL) and PMTiles archives. Such tiles need no source URL, are never evicted, and are served
+   * as immutable.
+   */
+  @JsonIgnore
+  default boolean storesOwnTiles() {
+    return false;
   }
 
   /** Falls back to {@link #name()} when id is blank, matching legacy YAML configs. */

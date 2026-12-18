@@ -67,4 +67,9 @@ public record LocalLayer(
         encoding,
         sourceResolution);
   }
+
+  @Override
+  public boolean storesOwnTiles() {
+    return true;
+  }
 }
