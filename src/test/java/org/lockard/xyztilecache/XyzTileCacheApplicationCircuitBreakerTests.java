@@ -17,7 +17,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,7 +47,7 @@ class XyzTileCacheApplicationCircuitBreakerTests {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties layer = new LayerProperties();
+          LayerProps layer = new LayerProps();
           layer.setName("cb");
           layer.setUrlTemplate(wireMock.baseUrl() + "/{z}/{y}/{x}");
           return List.of(layer);

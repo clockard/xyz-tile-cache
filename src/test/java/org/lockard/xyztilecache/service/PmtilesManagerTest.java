@@ -16,7 +16,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.pmtiles.TestRangeResponseTransformer;
@@ -73,7 +73,7 @@ class PmtilesManagerTest {
 
   @Test
   void initLayer_localFile_servesTile() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("local-test");
     layer.setName("Local Test");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -87,7 +87,7 @@ class PmtilesManagerTest {
 
   @Test
   void initLayer_missingFile_doesNotThrow_returnsEmpty() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("missing-file");
     layer.setName("Missing");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -100,7 +100,7 @@ class PmtilesManagerTest {
 
   @Test
   void initLayer_blankUrlTemplate_doesNotThrow_returnsEmpty() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("blank-url");
     layer.setName("Blank URL");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -112,7 +112,7 @@ class PmtilesManagerTest {
 
   @Test
   void closeLayer_closesAndRemovesReader() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("close-test");
     layer.setName("Close Test");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -127,7 +127,7 @@ class PmtilesManagerTest {
 
   @Test
   void onLayerChanged_layerRemoved_closesReader() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("event-close-test");
     layer.setName("Event Close Test");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -147,7 +147,7 @@ class PmtilesManagerTest {
     Path dest = tileDir.toPath().resolve("notify-test.pmtiles");
     Files.copy(fixturePath(), dest);
 
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("notify-test");
     layer.setName("Notify Test");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -166,7 +166,7 @@ class PmtilesManagerTest {
 
   @Test
   void getTile_localFile_absentTile_returnsEmpty() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("absent-tile-test");
     layer.setName("Absent Tile");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -186,7 +186,7 @@ class PmtilesManagerTest {
         get(urlEqualTo("/tiles.pmtiles"))
             .willReturn(aResponse().withStatus(206).withTransformers("range")));
 
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("http-online-test");
     layer.setName("HTTP Online");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -204,7 +204,7 @@ class PmtilesManagerTest {
         get(urlEqualTo("/tiles-cache.pmtiles"))
             .willReturn(aResponse().withStatus(206).withTransformers("range")));
 
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId("http-cache-test");
     layer.setName("HTTP Cache");
     layer.setSourceType(Layer.SourceType.PMTILES);
@@ -225,7 +225,7 @@ class PmtilesManagerTest {
     Files.createDirectories(layerDir.resolve("0").resolve("0"));
     Files.write(layerDir.resolve("0").resolve("0").resolve("0.pbf"), new byte[] {0x0a, 0x0b});
 
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setId(layerId);
     layer.setName("Offline Cache Test");
     layer.setSourceType(Layer.SourceType.PMTILES);

@@ -2,7 +2,6 @@ package org.lockard.xyztilecache;
 
 import java.util.List;
 import java.util.Map;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
@@ -51,14 +50,33 @@ public final class TestLayers {
     return new PmtilesLayer(id, id, urlTemplate, null, 22, 0, 0, List.of(), List.of());
   }
 
-  /**
-   * A {@link LayerProperties} pre-populated for the simplest XYZ case used by Spring-bound tests.
-   */
-  public static LayerProperties xyzProperties(String id, String urlTemplate) {
-    LayerProperties p = new LayerProperties();
+  /** A {@link LayerProps} pre-populated for the simplest XYZ case used by Spring-bound tests. */
+  public static LayerProps xyzProperties(String id, String urlTemplate) {
+    LayerProps p = new LayerProps();
     p.setId(id);
     p.setName(id);
     p.setUrlTemplate(urlTemplate);
     return p;
+  }
+
+  /** Layers as {@code xyz.layers} entries (the layers.json format). */
+  public static java.util.List<java.util.Map<String, Object>> asConfig(
+      java.util.List<? extends org.lockard.xyztilecache.model.Layer> layers) {
+    tools.jackson.databind.json.JsonMapper mapper =
+        tools.jackson.databind.json.JsonMapper.builder().build();
+    return layers.stream()
+        .map(
+            l ->
+                mapper.convertValue(
+                    l,
+                    new tools.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {}))
+        .toList();
+  }
+
+  /** Sets {@code layers} as the configuration's {@code xyz.layers}. */
+  public static void install(
+      org.lockard.xyztilecache.config.XyzConfiguration configuration,
+      java.util.List<? extends org.lockard.xyztilecache.model.Layer> layers) {
+    configuration.setLayers(asConfig(layers));
   }
 }

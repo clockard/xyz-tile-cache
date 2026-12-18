@@ -11,7 +11,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.cache.TileLayerResolver;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
@@ -158,7 +157,7 @@ class StyleLayerUnitTest {
 
   @Test
   void yamlProperties_buildStyleLayer() {
-    var p = new LayerProperties();
+    var p = new LayerProps();
     p.setSourceType(Layer.SourceType.STYLE);
     p.setId("chart");
     p.setName("Chart");
@@ -170,9 +169,7 @@ class StyleLayerUnitTest {
     p.setExcludedLayers(List.of("background"));
     var l = (StyleLayer) p.toLayer();
     assertThat(l.excludedSources()).containsExactly("osm");
-    assertThat(p.getExcludedSources()).containsExactly("osm");
     assertThat(l.excludedLayers()).containsExactly("background");
-    assertThat(p.getExcludedLayers()).containsExactly("background");
     assertThat(l.urlTemplate()).isEqualTo("https://x/style.json");
     assertThat(l.format()).isEqualTo("webp");
     assertThat(l.tileSize()).isEqualTo(512);

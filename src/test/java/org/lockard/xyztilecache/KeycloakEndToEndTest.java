@@ -11,7 +11,6 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -109,18 +108,18 @@ class KeycloakEndToEndTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties pub = new LayerProperties();
+          LayerProps pub = new LayerProps();
           pub.setName("public-layer");
           pub.setUrlTemplate("http://unused/{z}/{y}/{x}");
           pub.setMaxZoom(5);
 
-          LayerProperties foresters = new LayerProperties();
+          LayerProps foresters = new LayerProps();
           foresters.setName("foresters-layer");
           foresters.setUrlTemplate("http://unused/{z}/{y}/{x}");
           foresters.setAllowedGroups(List.of("team-foresters"));
           foresters.setMaxZoom(5);
 
-          LayerProperties aliceOnly = new LayerProperties();
+          LayerProps aliceOnly = new LayerProps();
           aliceOnly.setName("alice-layer");
           aliceOnly.setUrlTemplate("http://unused/{z}/{y}/{x}");
           aliceOnly.setAllowedUsers(List.of("alice"));
@@ -335,7 +334,7 @@ class KeycloakEndToEndTest {
   @Test
   void createLayer_alice_admin_returns201() {
     String token = tokenFor("alice");
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setName("alice-created");
     layer.setUrlTemplate("http://example.com/{z}/{y}/{x}");
     layer.setMaxZoom(10);
@@ -358,7 +357,7 @@ class KeycloakEndToEndTest {
   @Test
   void createLayer_bob_nonAdmin_returns403() {
     String token = tokenFor("bob");
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setName("bob-attempted");
     layer.setUrlTemplate("http://example.com/{z}/{y}/{x}");
 
@@ -371,7 +370,7 @@ class KeycloakEndToEndTest {
 
   @Test
   void createLayer_noToken_returns401() {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setName("anon-attempt");
     layer.setUrlTemplate("http://example.com/{z}/{y}/{x}");
 

@@ -30,7 +30,7 @@ public abstract class JsonFileStore<T> {
   protected final Logger logger = LoggerFactory.getLogger(getClass());
 
   private final XyzConfiguration configuration;
-  private final ObjectMapper objectMapper;
+  protected final ObjectMapper objectMapper;
 
   private Path jsonPath;
   private FileChannel lockChannel;

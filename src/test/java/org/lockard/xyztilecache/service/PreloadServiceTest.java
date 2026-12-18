@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
@@ -76,7 +76,7 @@ class PreloadServiceTest {
   }
 
   private static Layer xyzLayer(String id) {
-    LayerProperties l = new LayerProperties();
+    LayerProps l = new LayerProps();
     l.setId(id);
     l.setName(id);
     l.setSourceType(Layer.SourceType.XYZ);
@@ -85,7 +85,7 @@ class PreloadServiceTest {
   }
 
   private static Layer pmtilesLayer(String id, String url) {
-    LayerProperties l = new LayerProperties();
+    LayerProps l = new LayerProps();
     l.setId(id);
     l.setName(id);
     l.setSourceType(Layer.SourceType.PMTILES);

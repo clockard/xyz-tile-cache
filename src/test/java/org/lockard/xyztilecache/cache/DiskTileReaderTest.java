@@ -30,7 +30,7 @@ class DiskTileReaderTest {
   void setUp() throws Exception {
     configuration = new XyzConfiguration();
     configuration.setBaseTileDirectory(tempDir.getAbsolutePath());
-    configuration.installLayers(List.of(layer(0)));
+    org.lockard.xyztilecache.TestLayers.install(configuration, List.of(layer(0)));
     layerStore =
         new LayerStore(
             configuration,

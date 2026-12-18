@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -33,10 +34,10 @@ class DefaultStyleLayersTest {
   void applicationYml_shipsOpenWatersStyleLayers() throws Exception {
     List<StyleLayer> styles =
         binder("application.yml")
-            .bind("xyz.layers", Bindable.listOf(LayerProperties.class))
+            .bind("xyz.layers", Bindable.listOf(LayerProps.class))
             .get()
             .stream()
-            .map(LayerProperties::toLayer)
+            .map(LayerProps::toLayer)
             .filter(l -> l.sourceType() == Layer.SourceType.STYLE)
             .map(l -> (StyleLayer) l)
             .toList();

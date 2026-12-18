@@ -11,7 +11,7 @@ import java.io.File;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,7 +33,7 @@ class WmtsControllerTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties pub = new LayerProperties();
+          LayerProps pub = new LayerProps();
           pub.setId("osm");
           pub.setName("OpenStreetMap");
           pub.setSourceType(Layer.SourceType.XYZ);
@@ -41,7 +41,7 @@ class WmtsControllerTest {
           pub.setAttribution("© OSM <contributors>");
           pub.setMaxZoom(19);
 
-          LayerProperties restricted = new LayerProperties();
+          LayerProps restricted = new LayerProps();
           restricted.setId("restricted");
           restricted.setName("Restricted");
           restricted.setSourceType(Layer.SourceType.XYZ);

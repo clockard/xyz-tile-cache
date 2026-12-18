@@ -18,7 +18,6 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,20 +47,20 @@ class XyzTileCacheApplicationWmsTests {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties wms = new LayerProperties();
+          LayerProps wms = new LayerProps();
           wms.setName("wms");
           wms.setSourceType(Layer.SourceType.WMS);
           wms.setUrlTemplate(wireMock.baseUrl() + "/geoserver/wms");
           wms.setWmsLayers("topp:states");
 
-          LayerProperties legacy = new LayerProperties();
+          LayerProps legacy = new LayerProps();
           legacy.setName("wms-111");
           legacy.setSourceType(Layer.SourceType.WMS);
           legacy.setUrlTemplate(wireMock.baseUrl() + "/legacy/wms");
           legacy.setWmsLayers("roads");
           legacy.setWmsVersion("1.1.1");
 
-          LayerProperties jpeg = new LayerProperties();
+          LayerProps jpeg = new LayerProps();
           jpeg.setName("wms-jpeg");
           jpeg.setSourceType(Layer.SourceType.WMS);
           jpeg.setUrlTemplate(wireMock.baseUrl() + "/aerial/wms");

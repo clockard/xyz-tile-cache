@@ -21,7 +21,6 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -48,13 +47,13 @@ class XyzVectorTileTests {
     registry.add(
         "xyz.layers",
         () -> {
-          var vector = new LayerProperties();
+          var vector = new LayerProps();
           vector.setId("vec");
           vector.setName("Vector");
           vector.setUrlTemplate(wireMock.baseUrl() + "/vec/{z}/{x}/{y}.pbf");
           vector.setMinZoom(4);
           vector.setMaxZoom(15);
-          var dem = new LayerProperties();
+          var dem = new LayerProps();
           dem.setId("dem");
           dem.setName("DEM");
           dem.setUrlTemplate(wireMock.baseUrl() + "/dem/{z}/{x}/{y}.webp");

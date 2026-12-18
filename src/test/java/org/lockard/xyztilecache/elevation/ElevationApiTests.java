@@ -24,8 +24,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.XyzUtil;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -57,8 +57,8 @@ class ElevationApiTests {
 
   @Autowired MockMvc mvc;
 
-  static LayerProperties dem(String id, String path, int maxZoom, List<String> users) {
-    LayerProperties p = new LayerProperties();
+  static LayerProps dem(String id, String path, int maxZoom, List<String> users) {
+    LayerProps p = new LayerProps();
     p.setId(id);
     p.setName(id);
     p.setSourceType(Layer.SourceType.XYZ);
@@ -69,7 +69,7 @@ class ElevationApiTests {
     return p;
   }
 
-  static LayerProperties withSourceResolution(LayerProperties p) {
+  static LayerProps withSourceResolution(LayerProps p) {
     p.setSourceResolution(new org.lockard.xyztilecache.model.ResolutionRange(3, 90));
     return p;
   }
@@ -81,7 +81,7 @@ class ElevationApiTests {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties imagery = new LayerProperties();
+          LayerProps imagery = new LayerProps();
           imagery.setId("img");
           imagery.setName("img");
           imagery.setUrlTemplate(wireMock.baseUrl() + "/img/{z}/{x}/{y}.png");

@@ -24,6 +24,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import org.lockard.xyztilecache.XyzUtil;
+import org.lockard.xyztilecache.config.LayerConfig;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.ImportSummary;
@@ -43,6 +44,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -817,21 +819,21 @@ public class ImportExportService {
   private void handleLayerJson(
       ZipInputStream zis, String layerId, List<String> added, List<String> skipped)
       throws IOException {
-    org.lockard.xyztilecache.config.LayerProperties props;
+    Map<String, Object> props;
     try {
-      props =
-          objectMapper.readValue(
-              zis.readAllBytes(), org.lockard.xyztilecache.config.LayerProperties.class);
+      props = objectMapper.readValue(zis.readAllBytes(), new TypeReference<>() {});
     } catch (JacksonException e) {
       throw new IOException(e.getMessage(), e);
     }
-    if (props.getId() == null || props.getId().isBlank() || !layerId.equals(props.getId())) {
-      props.setId(layerId);
-      if (props.getName() == null || props.getName().isBlank()) {
-        props.setName(layerId);
+    Object id = props.get("id");
+    if (id == null || id.toString().isBlank() || !layerId.equals(id.toString())) {
+      props.put("id", layerId);
+      Object name = props.get("name");
+      if (name == null || name.toString().isBlank()) {
+        props.put("name", layerId);
       }
     }
-    Layer layer = props.toLayer();
+    Layer layer = LayerConfig.parse(List.of(props), objectMapper).getFirst();
     if (layerStore.getLayer(layerId).isPresent()) {
       skipped.add(layerId);
       return;

@@ -12,7 +12,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
@@ -43,7 +43,7 @@ class PmtilesDownloaderTest {
   }
 
   private Layer layer(String urlTemplate, int maxZoom) {
-    LayerProperties l = new LayerProperties();
+    LayerProps l = new LayerProps();
     l.setId("test-layer");
     l.setName("Test Layer");
     l.setSourceType(Layer.SourceType.PMTILES);

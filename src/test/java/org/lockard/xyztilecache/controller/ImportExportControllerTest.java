@@ -25,7 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,23 +53,23 @@ class ImportExportControllerTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties pub = new LayerProperties();
+          LayerProps pub = new LayerProps();
           pub.setName("public-layer");
           pub.setUrlTemplate("https://example.com/pub/{z}/{y}/{x}");
           pub.setMaxZoom(5);
 
-          LayerProperties aliceOnly = new LayerProperties();
+          LayerProps aliceOnly = new LayerProps();
           aliceOnly.setName("alice-only");
           aliceOnly.setUrlTemplate("https://example.com/alice/{z}/{y}/{x}");
           aliceOnly.setAllowedUsers(List.of("alice"));
           aliceOnly.setMaxZoom(5);
 
-          LayerProperties pmtilesLayer = new LayerProperties();
+          LayerProps pmtilesLayer = new LayerProps();
           pmtilesLayer.setName("vector-layer");
           pmtilesLayer.setUrlTemplate("https://example.com/vec/{z}/{x}/{y}.pbf");
           pmtilesLayer.setMaxZoom(5);
 
-          LayerProperties vectorPmtiles = new LayerProperties();
+          LayerProps vectorPmtiles = new LayerProps();
           vectorPmtiles.setId("vector-pmtiles");
           vectorPmtiles.setName("Vector PMTiles");
           vectorPmtiles.setSourceType(Layer.SourceType.PMTILES);
@@ -258,7 +258,7 @@ class ImportExportControllerTest {
 
   @Test
   void export_admin_layerWithoutTileDir_returnsOnlyLayerJson() throws Exception {
-    LayerProperties empty = new LayerProperties();
+    LayerProps empty = new LayerProps();
     empty.setName("empty-layer");
     empty.setUrlTemplate("https://example.com/empty/{z}/{y}/{x}");
     empty.setMaxZoom(3);
@@ -442,7 +442,7 @@ class ImportExportControllerTest {
 
   @Test
   void importZip_freshLayer_registersLayerAndWritesTiles() throws Exception {
-    LayerProperties fresh = new LayerProperties();
+    LayerProps fresh = new LayerProps();
     fresh.setName("imported-fresh");
     fresh.setUrlTemplate("https://example.com/fresh/{z}/{y}/{x}");
     fresh.setMaxZoom(7);
@@ -469,7 +469,7 @@ class ImportExportControllerTest {
 
   @Test
   void importZip_existingLayerId_skipsLayerJsonStillWritesTiles() throws Exception {
-    LayerProperties impostor = new LayerProperties();
+    LayerProps impostor = new LayerProps();
     impostor.setName("public-layer");
     impostor.setUrlTemplate("https://malicious.example.com/{z}/{y}/{x}");
     impostor.setMaxZoom(99);
@@ -545,7 +545,7 @@ class ImportExportControllerTest {
 
   @Test
   void importZip_layerJsonWithBlankId_takesIdFromDirectory() throws Exception {
-    LayerProperties blank = new LayerProperties();
+    LayerProps blank = new LayerProps();
     blank.setUrlTemplate("https://example.com/blank/{z}/{y}/{x}");
     blank.setMaxZoom(4);
     byte[] zip =
@@ -561,7 +561,7 @@ class ImportExportControllerTest {
 
   @Test
   void importZip_layerJsonInvalidLayer_isSkipped() throws Exception {
-    LayerProperties broken = new LayerProperties();
+    LayerProps broken = new LayerProps();
     broken.setName("broken-layer");
     broken.setUrlTemplate("");
     byte[] zip =
@@ -591,7 +591,7 @@ class ImportExportControllerTest {
 
   @Test
   void importZip_nonAdminNewLayer_returns403() throws Exception {
-    LayerProperties fresh = new LayerProperties();
+    LayerProps fresh = new LayerProps();
     fresh.setName("non-admin-fresh");
     fresh.setUrlTemplate("https://example.com/fresh/{z}/{y}/{x}");
     byte[] zip =
@@ -677,7 +677,7 @@ class ImportExportControllerTest {
 
   @Test
   void importZip_layerJsonWithMismatchedId_takesIdFromDirectory() throws Exception {
-    LayerProperties mismatch = new LayerProperties();
+    LayerProps mismatch = new LayerProps();
     mismatch.setName("original-name");
     mismatch.setUrlTemplate("https://example.com/m/{z}/{y}/{x}");
     mismatch.setMaxZoom(4);

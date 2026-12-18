@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import tools.jackson.databind.DeserializationFeature;
@@ -20,47 +21,41 @@ class LegacySourceTypeNameTest {
   private final ObjectMapper mapper =
       JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build();
 
-  // ── Configuration binding ─────────────────────────────────────────────────
+  // ── Configuration (xyz.layers) ───────────────────────────────────────────
 
-  @Test
-  void converter_acceptsTheLegacyName() {
-    assertThat(new SourceTypeConverter().convert("VECTOR_PMTILES"))
-        .isEqualTo(Layer.SourceType.PMTILES);
+  private static Layer.SourceType configured(String sourceType) {
+    LayerProps props = new LayerProps();
+    props.setId("l");
+    props.setUrlTemplate("/tiles/basemap.pmtiles");
+    props.setSourceType(sourceType);
+    return props.toLayer().sourceType();
   }
 
   @Test
-  void converter_acceptsTheCurrentName() {
-    assertThat(new SourceTypeConverter().convert("PMTILES")).isEqualTo(Layer.SourceType.PMTILES);
+  void config_acceptsTheLegacyAndCurrentNames() {
+    assertThat(configured("VECTOR_PMTILES")).isEqualTo(Layer.SourceType.PMTILES);
+    assertThat(configured("PMTILES")).isEqualTo(Layer.SourceType.PMTILES);
   }
 
   @Test
-  void converter_acceptsRelaxedSpellingsFromEnvironmentVariables() {
-    SourceTypeConverter converter = new SourceTypeConverter();
-    assertThat(converter.convert("vector-pmtiles")).isEqualTo(Layer.SourceType.PMTILES);
-    assertThat(converter.convert("vector_pmtiles")).isEqualTo(Layer.SourceType.PMTILES);
-    assertThat(converter.convert(" pmtiles ")).isEqualTo(Layer.SourceType.PMTILES);
+  void config_acceptsRelaxedSpellingsFromEnvironmentVariables() {
+    assertThat(configured("vector-pmtiles")).isEqualTo(Layer.SourceType.PMTILES);
+    assertThat(configured("vector_pmtiles")).isEqualTo(Layer.SourceType.PMTILES);
+    assertThat(configured(" pmtiles ")).isEqualTo(Layer.SourceType.PMTILES);
+    assertThat(configured("wmts-kvp")).isEqualTo(Layer.SourceType.WMTS_KVP);
   }
 
   @Test
-  void converter_stillHandlesTheOtherSourceTypes() {
-    SourceTypeConverter converter = new SourceTypeConverter();
-    assertThat(converter.convert("XYZ")).isEqualTo(Layer.SourceType.XYZ);
-    assertThat(converter.convert("wmts-kvp")).isEqualTo(Layer.SourceType.WMTS_KVP);
-    assertThat(converter.convert("WMS")).isEqualTo(Layer.SourceType.WMS);
+  void config_rejectsAnUnknownName() {
+    assertThatThrownBy(() -> configured("NOT_A_SOURCE")).isInstanceOf(RuntimeException.class);
   }
 
   @Test
-  void converter_rejectsAnUnknownName() {
-    assertThatThrownBy(() -> new SourceTypeConverter().convert("NOT_A_SOURCE"))
-        .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
-  void layerProperties_boundWithTheLegacyNameProduceAPmtilesLayer() {
-    LayerProperties props = new LayerProperties();
+  void config_withTheLegacyNameProducesAPmtilesLayer() {
+    LayerProps props = new LayerProps();
     props.setId("legacy");
     props.setName("Legacy");
-    props.setSourceType(new SourceTypeConverter().convert("VECTOR_PMTILES"));
+    props.setSourceType("VECTOR_PMTILES");
     props.setUrlTemplate("/tiles/basemap.pmtiles");
 
     Layer layer = props.toLayer();

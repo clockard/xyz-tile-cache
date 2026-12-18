@@ -24,7 +24,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.LayerPolicy;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,8 +65,8 @@ class UpstreamPolitenessTests {
                 layer("ua", "/ua", null)));
   }
 
-  private static LayerProperties layer(String id, String path, LayerPolicy policy) {
-    LayerProperties p = new LayerProperties();
+  private static LayerProps layer(String id, String path, LayerPolicy policy) {
+    LayerProps p = new LayerProps();
     p.setId(id);
     p.setName(id);
     p.setUrlTemplate(wireMock.baseUrl() + path + "/{z}/{x}/{y}.png");

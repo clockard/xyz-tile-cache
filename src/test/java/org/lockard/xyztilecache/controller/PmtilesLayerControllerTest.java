@@ -10,7 +10,7 @@ import java.nio.file.Paths;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,21 +40,21 @@ class PmtilesLayerControllerTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties pmtilesLayer = new LayerProperties();
+          LayerProps pmtilesLayer = new LayerProps();
           pmtilesLayer.setId("vector-test");
           pmtilesLayer.setName("Vector Test");
           pmtilesLayer.setSourceType(Layer.SourceType.PMTILES);
           pmtilesLayer.setUrlTemplate(Paths.get(fixture.getPath()).toString());
           pmtilesLayer.setMaxZoom(14);
 
-          LayerProperties gzipLayer = new LayerProperties();
+          LayerProps gzipLayer = new LayerProps();
           gzipLayer.setId("vector-gzip");
           gzipLayer.setName("Vector Gzip");
           gzipLayer.setSourceType(Layer.SourceType.PMTILES);
           gzipLayer.setUrlTemplate(Paths.get(gzipFixture.getPath()).toString());
           gzipLayer.setMaxZoom(14);
 
-          LayerProperties privateLayer = new LayerProperties();
+          LayerProps privateLayer = new LayerProps();
           privateLayer.setId("vector-private");
           privateLayer.setName("Vector Private");
           privateLayer.setSourceType(Layer.SourceType.PMTILES);

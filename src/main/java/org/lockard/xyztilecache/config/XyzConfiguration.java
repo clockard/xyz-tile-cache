@@ -3,9 +3,7 @@ package org.lockard.xyztilecache.config;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.model.BoundingBox;
-import org.lockard.xyztilecache.model.Layer;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("xyz")
@@ -61,7 +59,11 @@ public class XyzConfiguration {
 
   private final CacheSettings cache = new CacheSettings();
 
-  private final Map<String, Layer> layers = new ConcurrentHashMap<>();
+  /**
+   * {@code xyz.layers}: layers to seed layers.json with on first start, in its own format (see
+   * {@link LayerConfig}).
+   */
+  private List<Map<String, Object>> layers = new ArrayList<>();
 
   private List<BoundingBox> boundingBoxes = new ArrayList<>();
 
@@ -177,23 +179,12 @@ public class XyzConfiguration {
     this.adminRole = adminRole;
   }
 
-  public Map<String, Layer> getLayers() {
+  public List<Map<String, Object>> getLayers() {
     return layers;
   }
 
-  public void setLayers(List<LayerProperties> layers) {
-    this.layers.clear();
-    layers.forEach(
-        p -> {
-          Layer l = p.toLayer();
-          this.layers.put(l.effectiveId(), l);
-        });
-  }
-
-  /** Programmatic seeding path used by tests. Bypasses the {@link LayerProperties} shim. */
-  public void installLayers(List<Layer> layers) {
-    this.layers.clear();
-    layers.forEach(l -> this.layers.put(l.effectiveId(), l));
+  public void setLayers(List<Map<String, Object>> layers) {
+    this.layers = layers;
   }
 
   public List<BoundingBox> getBoundingBoxes() {

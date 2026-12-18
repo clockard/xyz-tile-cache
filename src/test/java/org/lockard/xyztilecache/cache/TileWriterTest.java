@@ -47,7 +47,7 @@ class TileWriterTest {
 
     configuration = new XyzConfiguration();
     configuration.setBaseTileDirectory(tempDir.toString());
-    configuration.installLayers(List.of(layer));
+    org.lockard.xyztilecache.TestLayers.install(configuration, List.of(layer));
 
     layerStore =
         new LayerStore(

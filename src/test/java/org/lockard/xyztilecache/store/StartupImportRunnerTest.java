@@ -15,7 +15,7 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +40,7 @@ class StartupImportRunnerTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties pub = new LayerProperties();
+          LayerProps pub = new LayerProps();
           pub.setName("startup-public");
           pub.setUrlTemplate("https://example.com/pub/{z}/{y}/{x}");
           pub.setMaxZoom(5);
@@ -80,7 +80,7 @@ class StartupImportRunnerTest {
 
   @Test
   void runStartupImports_newZip_importsLayerAndTiles() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setName("startup-new-a");
     layer.setUrlTemplate("https://example.com/a/{z}/{y}/{x}");
     layer.setMaxZoom(4);
@@ -104,7 +104,7 @@ class StartupImportRunnerTest {
 
   @Test
   void runStartupImports_alreadyTracked_skipsFile() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setName("startup-skip-b");
     layer.setUrlTemplate("https://example.com/b/{z}/{y}/{x}");
     layer.setMaxZoom(4);
@@ -120,12 +120,12 @@ class StartupImportRunnerTest {
 
   @Test
   void runStartupImports_multipleZips_onlyNewOnesProcessed() throws Exception {
-    LayerProperties layerC = new LayerProperties();
+    LayerProps layerC = new LayerProps();
     layerC.setName("startup-multi-c");
     layerC.setUrlTemplate("https://example.com/c/{z}/{y}/{x}");
     layerC.setMaxZoom(4);
 
-    LayerProperties layerD = new LayerProperties();
+    LayerProps layerD = new LayerProps();
     layerD.setName("startup-multi-d");
     layerD.setUrlTemplate("https://example.com/d/{z}/{y}/{x}");
     layerD.setMaxZoom(4);
@@ -160,7 +160,7 @@ class StartupImportRunnerTest {
 
   @Test
   void runStartupImports_trackingFileUpdatedAfterEachZip() throws Exception {
-    LayerProperties layerE = new LayerProperties();
+    LayerProps layerE = new LayerProps();
     layerE.setName("startup-tracking-e");
     layerE.setUrlTemplate("https://example.com/e/{z}/{y}/{x}");
     layerE.setMaxZoom(4);
@@ -178,7 +178,7 @@ class StartupImportRunnerTest {
 
   @Test
   void runStartupImports_zipWithPmtilesInLayerDir_importsCorrectly() throws Exception {
-    LayerProperties layer = new LayerProperties();
+    LayerProps layer = new LayerProps();
     layer.setName("startup-vector-layer");
     layer.setSourceType(Layer.SourceType.PMTILES);
     layer.setUrlTemplate(tileDir.getAbsolutePath() + "/startup-vector-layer/basemap.pmtiles");

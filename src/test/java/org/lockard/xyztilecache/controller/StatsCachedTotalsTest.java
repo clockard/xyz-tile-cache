@@ -11,7 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.store.TileInventoryScanner;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,11 +38,11 @@ class StatsCachedTotalsTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties open = new LayerProperties();
+          LayerProps open = new LayerProps();
           open.setName("open");
           open.setUrlTemplate("https://example.com/{z}/{x}/{y}.png");
 
-          LayerProperties restricted = new LayerProperties();
+          LayerProps restricted = new LayerProps();
           restricted.setName("restricted");
           restricted.setUrlTemplate("https://example.com/{z}/{x}/{y}.png");
           restricted.setAllowedUsers(List.of("carol"));

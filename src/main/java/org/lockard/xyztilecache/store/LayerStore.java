@@ -9,6 +9,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import org.lockard.xyztilecache.config.LayerConfig;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
@@ -151,7 +152,8 @@ public class LayerStore extends JsonFileStore<Layer> {
 
   @Override
   protected void seed() {
-    this.layers.putAll(configuration.getLayers());
+    LayerConfig.parse(configuration.getLayers(), objectMapper)
+        .forEach(l -> this.layers.put(l.effectiveId(), l));
   }
 
   @Override

@@ -29,7 +29,6 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.cache.CacheEvictionService;
 import org.lockard.xyztilecache.cache.TileAccessRecorder;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerPolicy;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -64,9 +63,9 @@ class CacheLifecycleTests {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties purge = xyz("purge", null);
-          LayerProperties quota = xyz("quota", new LayerPolicy(null, null, null, 1000L));
-          LayerProperties local = new LayerProperties();
+          LayerProps purge = xyz("purge", null);
+          LayerProps quota = xyz("quota", new LayerPolicy(null, null, null, 1000L));
+          LayerProps local = new LayerProps();
           local.setId("local");
           local.setName("local");
           local.setSourceType(Layer.SourceType.LOCAL);
@@ -74,8 +73,8 @@ class CacheLifecycleTests {
         });
   }
 
-  private static LayerProperties xyz(String id, LayerPolicy policy) {
-    LayerProperties p = new LayerProperties();
+  private static LayerProps xyz(String id, LayerPolicy policy) {
+    LayerProps p = new LayerProps();
     p.setId(id);
     p.setName(id);
     p.setUrlTemplate(wireMock.baseUrl() + "/" + id + "/{z}/{x}/{y}.png");
