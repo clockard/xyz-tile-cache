@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import java.util.Comparator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,6 +15,7 @@ import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.store.LayerStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -219,15 +219,6 @@ public class StyleFiles {
     Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
   }
 
-  public static void deleteRecursively(Path dir) throws IOException {
-    if (!Files.exists(dir)) return;
-    try (Stream<Path> paths = Files.walk(dir)) {
-      for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) {
-        Files.deleteIfExists(p);
-      }
-    }
-  }
-
   /**
    * Moves every entry of {@code staging} into {@code target} (replacing same-named entries), then
    * removes {@code staging}.
@@ -237,10 +228,10 @@ public class StyleFiles {
     try (Stream<Path> entries = Files.list(staging)) {
       for (Path entry : entries.toList()) {
         Path dest = target.resolve(entry.getFileName().toString());
-        deleteRecursively(dest);
+        FileOps.deleteTree(dest);
         Files.move(entry, dest, StandardCopyOption.ATOMIC_MOVE);
       }
     }
-    deleteRecursively(staging);
+    FileOps.deleteTree(staging);
   }
 }

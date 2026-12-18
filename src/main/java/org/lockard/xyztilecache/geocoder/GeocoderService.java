@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.service.LayerAccessService;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
@@ -125,7 +126,7 @@ public class GeocoderService {
       for (Path child : children.toList()) {
         String name = child.getFileName().toString();
         if (name.startsWith("index-") && !child.equals(indexDir)) {
-          deleteTree(child);
+          FileOps.deleteTree(child);
         }
       }
     }
@@ -136,18 +137,9 @@ public class GeocoderService {
     Opened previous = open.remove(id);
     if (previous != null) previous.index().close();
     try {
-      deleteTree(areaDir(id));
+      FileOps.deleteTree(areaDir(id));
     } catch (IOException e) {
       LOGGER.warn("Could not delete geocoder area directory {}: {}", id, e.getMessage());
-    }
-  }
-
-  static void deleteTree(Path dir) throws IOException {
-    if (!Files.exists(dir)) return;
-    try (Stream<Path> walk = Files.walk(dir)) {
-      for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
-        Files.deleteIfExists(p);
-      }
     }
   }
 

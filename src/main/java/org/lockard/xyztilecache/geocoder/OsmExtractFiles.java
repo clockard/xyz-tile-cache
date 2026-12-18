@@ -16,6 +16,7 @@ import java.util.Optional;
 import org.lockard.xyztilecache.cache.RetryAfter;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.service.HttpFetcher;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -195,7 +196,7 @@ public class OsmExtractFiles {
         out.write(buffer, 0, read);
         written += read;
         if ((written & ((1 << 24) - 1)) < read) {
-          if (Files.getFileStore(base).getUsableSpace() < configuration.getMinFreeDiskBytes()) {
+          if (FileOps.usableSpace(base) < configuration.getMinFreeDiskBytes()) {
             throw new IOException("Not enough free disk space for the extract.");
           }
           if (progress.cancelled()) throw new IOException("Build cancelled.");

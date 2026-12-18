@@ -16,6 +16,7 @@ import org.lockard.xyztilecache.model.ResolutionRange;
 import org.lockard.xyztilecache.service.GeoTiffTiler;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -132,11 +133,11 @@ class GeoTiffController {
               : tiler.tile(tempFile, outputDir);
     } catch (IOException e) {
       LOGGER.error("Tiling failed for layer '{}'.", name, e);
-      deleteRecursively(outputDir);
+      FileOps.deleteTreeQuietly(outputDir);
       return ResponseEntity.unprocessableContent().body("Tiling failed: " + e.getMessage());
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      deleteRecursively(outputDir);
+      FileOps.deleteTreeQuietly(outputDir);
       return ResponseEntity.internalServerError().body("Tiling was interrupted.");
     } finally {
       try {
@@ -164,11 +165,11 @@ class GeoTiffController {
     try {
       layerStore.addLayer(layer);
     } catch (IllegalArgumentException e) {
-      deleteRecursively(outputDir);
+      FileOps.deleteTreeQuietly(outputDir);
       return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
     } catch (IOException e) {
       LOGGER.error("Failed to persist layer '{}'.", name, e);
-      deleteRecursively(outputDir);
+      FileOps.deleteTreeQuietly(outputDir);
       return ResponseEntity.internalServerError().body("Failed to persist layer.");
     }
 
@@ -204,23 +205,5 @@ class GeoTiffController {
   private static List<String> parseCommaSeparated(@Nullable String raw) {
     if (raw == null || raw.isBlank()) return List.of();
     return Arrays.stream(raw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
-  }
-
-  private static void deleteRecursively(Path root) {
-    if (!Files.exists(root)) return;
-    try (var paths = Files.walk(root)) {
-      paths
-          .sorted(java.util.Comparator.reverseOrder())
-          .forEach(
-              p -> {
-                try {
-                  Files.delete(p);
-                } catch (IOException e) {
-                  LOGGER.warn("Failed to delete {}.", p, e);
-                }
-              });
-    } catch (IOException e) {
-      LOGGER.warn("Failed to walk {} for cleanup.", root, e);
-    }
   }
 }

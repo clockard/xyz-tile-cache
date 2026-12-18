@@ -25,6 +25,7 @@ import org.lockard.xyztilecache.model.GeocodeOptions;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.lockard.xyztilecache.store.PreloadStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -160,7 +161,7 @@ public class GeocoderBuildService {
             || name.startsWith("import-")
             || name.endsWith(".tmp")
             || staleIndex) {
-          GeocoderService.deleteTree(child);
+          FileOps.deleteTree(child);
         }
       }
     } catch (IOException e) {
@@ -519,7 +520,7 @@ public class GeocoderBuildService {
         throw e;
       }
       if (job.cancelled || store.find(id).isEmpty()) {
-        GeocoderService.deleteTree(indexDir);
+        FileOps.deleteTree(indexDir);
         return;
       }
       geocoder.activate(id, indexDir);
@@ -562,7 +563,7 @@ public class GeocoderBuildService {
       for (Path p : new Path[] {work, indexDir}) {
         if (p == null) continue;
         try {
-          GeocoderService.deleteTree(p);
+          FileOps.deleteTree(p);
         } catch (IOException e) {
           LOGGER.debug("Could not delete {}: {}", p, e.getMessage());
         }

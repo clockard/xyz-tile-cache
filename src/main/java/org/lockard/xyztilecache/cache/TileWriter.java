@@ -5,12 +5,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Comparator;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -84,8 +84,7 @@ public class TileWriter {
       return;
     }
     try {
-      long freeBytes =
-          Files.getFileStore(Paths.get(configuration.getBaseTileDirectory())).getUsableSpace();
+      long freeBytes = FileOps.usableSpace(Paths.get(configuration.getBaseTileDirectory()));
       if (freeBytes < configuration.getMinFreeDiskBytes()) {
         LOGGER.warn(
             "Free disk space ({} MB) is below minimum ({} MB). Tile will not be stored.",
@@ -129,22 +128,7 @@ public class TileWriter {
       return;
     }
     Path layerDir = Paths.get(configuration.getBaseTileDirectory(), event.layerName());
-    if (Files.exists(layerDir)) {
-      try (var paths = Files.walk(layerDir)) {
-        paths
-            .sorted(Comparator.reverseOrder())
-            .forEach(
-                p -> {
-                  try {
-                    Files.delete(p);
-                  } catch (IOException e) {
-                    LOGGER.warn("Failed to delete {}", p, e);
-                  }
-                });
-      } catch (IOException e) {
-        LOGGER.warn("Failed to delete layer tile dir for {}", event.layerName(), e);
-      }
-    }
+    FileOps.deleteTreeQuietly(layerDir);
     if (event.kind() == LayerChangedEvent.Kind.UPDATED_SOURCE) {
       inventory.recordReset(event.layerName());
     } else {

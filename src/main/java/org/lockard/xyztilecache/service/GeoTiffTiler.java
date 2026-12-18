@@ -13,6 +13,7 @@ import org.lockard.xyztilecache.elevation.DemDetector;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.elevation.DemRasterCutter;
 import org.lockard.xyztilecache.tools.ExternalTool;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -160,7 +161,7 @@ public class GeoTiffTiler {
         warpLevel(safeInput, work, extent, z, z == maxZoom, safeOutput, encoding);
       }
     } finally {
-      deleteTree(work);
+      FileOps.deleteTreeQuietly(work);
     }
     return summarize(safeOutput).withSourceResolution(groundResolution);
   }
@@ -304,14 +305,6 @@ public class GeoTiffTiler {
       throw new IOException("%s exited %d.".formatted(label, result.exit()));
     }
     return result.output();
-  }
-
-  private static void deleteTree(Path dir) {
-    try (var paths = Files.walk(dir)) {
-      paths.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-    } catch (IOException e) {
-      LOGGER.warn("Failed to clean up {}.", dir, e);
-    }
   }
 
   private boolean isAllByte(Path input) throws IOException, InterruptedException {

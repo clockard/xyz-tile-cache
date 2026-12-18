@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.store.TileInventoryStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -58,7 +59,7 @@ public class PmtilesTileCache {
 
   public void store(int z, int x, int y, TileResult result) {
     try {
-      long freeBytes = Files.getFileStore(existingAncestor(cacheDir)).getUsableSpace();
+      long freeBytes = FileOps.usableSpace(cacheDir);
       if (freeBytes < xyzConfig.getMinFreeDiskBytes()) {
         LOGGER.warn(
             "Free disk space ({} MB) below minimum; vector tile {}/{}/{} not cached.",
@@ -90,14 +91,6 @@ public class PmtilesTileCache {
         .resolve(String.valueOf(z))
         .resolve(String.valueOf(x))
         .resolve(y + "." + tileType.get().extension());
-  }
-
-  private static Path existingAncestor(Path path) {
-    Path p = path.toAbsolutePath();
-    while (p != null && !Files.exists(p)) {
-      p = p.getParent();
-    }
-    return p != null ? p : path.getRoot();
   }
 
   private boolean isGzip(byte[] data) {
