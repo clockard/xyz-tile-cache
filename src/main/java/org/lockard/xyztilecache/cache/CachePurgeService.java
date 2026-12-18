@@ -23,11 +23,10 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerChangedEvent;
+import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -59,7 +58,7 @@ public class CachePurgeService {
 
   private final XyzConfiguration configuration;
   private final TileInventoryStore inventory;
-  private final ApplicationEventPublisher events;
+  private final LayerStore layerStore;
   private final MeterRegistry meterRegistry;
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
   private final Map<String, Job> jobs = new ConcurrentHashMap<>();
@@ -67,11 +66,11 @@ public class CachePurgeService {
   public CachePurgeService(
       XyzConfiguration configuration,
       TileInventoryStore inventory,
-      ApplicationEventPublisher events,
+      LayerStore layerStore,
       MeterRegistry meterRegistry) {
     this.configuration = configuration;
     this.inventory = inventory;
-    this.events = events;
+    this.layerStore = layerStore;
     this.meterRegistry = meterRegistry;
   }
 
@@ -161,7 +160,7 @@ public class CachePurgeService {
       }
       // Memory caches (tiles, decoded DEM grids, meshes, rendered tiles) must not keep serving
       // what was purged.
-      events.publishEvent(new LayerChangedEvent(job.layerId, LayerChangedEvent.Kind.TILES_PURGED));
+      layerStore.contentChanged(job.layerId);
       LOGGER.info(
           "Purge {} of layer {}: {} tile(s), {} bytes deleted ({}).",
           job.id,

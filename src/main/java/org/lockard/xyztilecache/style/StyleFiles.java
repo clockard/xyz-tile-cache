@@ -18,6 +18,7 @@ import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -191,9 +192,11 @@ public class StyleFiles {
     }
   }
 
+  /** Any change may have replaced the layer's files: read them again on next use. */
   @EventListener
+  @Order(LayerChangedEvent.FORGETS_FILES)
   void onLayerChanged(LayerChangedEvent event) {
-    invalidate(event.layerName());
+    invalidate(event.layerId());
   }
 
   // ── File helpers ──────────────────────────────────────────────────────────

@@ -42,10 +42,10 @@ public class LayerRuntimeRegistry {
 
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    String id = event.layerName();
-    if (event.kind() == LayerChangedEvent.Kind.REMOVED) {
+    String id = event.layerId();
+    if (event.removed()) {
       states.keySet().removeIf(k -> StyleSource.ownerId(k).equals(id));
-    } else if (event.kind() == LayerChangedEvent.Kind.UPDATED_SOURCE) {
+    } else if (event.sourceChanged()) {
       // The block was earned by the old source; the new one is asked right away. Counters stay.
       states.forEach(
           (k, state) -> {

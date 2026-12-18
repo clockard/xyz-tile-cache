@@ -3,6 +3,7 @@ package org.lockard.xyztilecache;
 import java.util.List;
 import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.StyleLayer;
@@ -50,6 +51,31 @@ public final class TestLayers {
 
   public static PmtilesLayer vectorPmtiles(String id, String urlTemplate) {
     return pmtilesLayer(id, id, urlTemplate, null, 22, 0, 0, List.of(), List.of());
+  }
+
+  // ── Layer change events, for calling a listener directly ──────────────────
+
+  /** An XYZ layer {@code id} was added. */
+  public static LayerChangedEvent added(String id) {
+    return LayerChangedEvent.added(xyz(id, "http://old.example/{z}/{x}/{y}.png"));
+  }
+
+  /** The XYZ layer {@code id} was removed. */
+  public static LayerChangedEvent removed(String id) {
+    return LayerChangedEvent.removed(xyz(id, "http://old.example/{z}/{x}/{y}.png"));
+  }
+
+  /** The XYZ layer {@code id} got another URL. */
+  public static LayerChangedEvent sourceChanged(String id) {
+    return LayerChangedEvent.updated(
+        xyz(id, "http://old.example/{z}/{x}/{y}.png"),
+        xyz(id, "http://new.example/{z}/{x}/{y}.png"));
+  }
+
+  /** The XYZ layer {@code id} was edited without changing its source. */
+  public static LayerChangedEvent metadataChanged(String id) {
+    XyzLayer layer = xyz(id, "http://old.example/{z}/{x}/{y}.png");
+    return LayerChangedEvent.updated(layer, layer);
   }
 
   /** A {@link LayerProps} pre-populated for the simplest XYZ case used by Spring-bound tests. */

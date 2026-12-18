@@ -87,17 +87,17 @@ public class RasterTileHandler {
     return TileFormat.sniffImage(data).orElse(TileFormat.PNG).contentType();
   }
 
-  /** Tiles of a removed or re-sourced layer (and of its STYLE sub-sources) leave memory. */
+  /** Tiles of a layer whose content changed (and of its STYLE sub-sources) leave memory. */
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA) {
+    if (!event.contentChanged()) {
       return;
     }
     // A STYLE layer's sub-source tiles are keyed "{layerId}/sources/{dir}".
-    String subSources = event.layerName() + StyleSource.SEPARATOR;
+    String subSources = event.layerId() + StyleSource.SEPARATOR;
     tileCache
         .asMap()
         .keySet()
-        .removeIf(t -> t.layerId().equals(event.layerName()) || t.layerId().startsWith(subSources));
+        .removeIf(t -> t.layerId().equals(event.layerId()) || t.layerId().startsWith(subSources));
   }
 }

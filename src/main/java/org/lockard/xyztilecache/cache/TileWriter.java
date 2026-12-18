@@ -76,15 +76,14 @@ public class TileWriter {
    */
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() != LayerChangedEvent.Kind.REMOVED
-        && event.kind() != LayerChangedEvent.Kind.UPDATED_SOURCE) {
+    if (!event.filesObsolete()) {
       return;
     }
-    FileOps.deleteTreeQuietly(storage.layerDir(event.layerName()));
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_SOURCE) {
-      inventory.recordReset(event.layerName());
+    FileOps.deleteTreeQuietly(storage.layerDir(event.layerId()));
+    if (event.removed()) {
+      inventory.recordRemoved(event.layerId());
     } else {
-      inventory.recordRemoved(event.layerName());
+      inventory.recordReset(event.layerId());
     }
   }
 

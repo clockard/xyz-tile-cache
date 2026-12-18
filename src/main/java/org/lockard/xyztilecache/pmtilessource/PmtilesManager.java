@@ -231,19 +231,21 @@ public class PmtilesManager {
     }
   }
 
+  /**
+   * Closes what is open of a layer whose content changed and opens what is there now: the archives
+   * in a PMTiles layer's directory, the PMTiles sources in a STYLE layer's manifest.
+   */
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA
-        || event.kind() == LayerChangedEvent.Kind.TILES_PURGED) {
+    if (!event.contentChanged()) {
       return;
     }
-    String layerId = event.layerName();
-    closeLayer(layerId);
-    // A STYLE layer's sources are reopened by StyleLayerService once its new files are in place.
-    closeStyleSources(layerId);
-    Layer layer = layerStore.getLayers().get(layerId);
-    if (layer != null && layer.sourceType() == Layer.SourceType.PMTILES) {
-      initLayer(layer);
+    closeLayer(event.layerId());
+    closeStyleSources(event.layerId());
+    if (event.after() instanceof StyleLayer style) {
+      openStyleSources(style);
+    } else if (event.after() != null && event.after().sourceType() == Layer.SourceType.PMTILES) {
+      initLayer(event.after());
     }
   }
 

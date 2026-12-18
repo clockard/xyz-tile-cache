@@ -80,13 +80,13 @@ public class LayerStore extends JsonFileStore<Layer> {
           this.layers.put(id, layer);
         });
     logger.info("Added layer '{}'.", id);
-    eventPublisher.publishEvent(new LayerChangedEvent(id, LayerChangedEvent.Kind.ADDED));
+    eventPublisher.publishEvent(LayerChangedEvent.added(layer));
   }
 
   public void updateLayer(String id, Layer layer) throws IOException {
     Layer reidentified = layer.withId(id);
     validateLayer(reidentified);
-    LayerChangedEvent.Kind[] kindHolder = new LayerChangedEvent.Kind[1];
+    Layer[] before = new Layer[1];
     withLockedReloadAndWrite(
         () -> {
           Layer existing = this.layers.get(id);
@@ -94,24 +94,33 @@ public class LayerStore extends JsonFileStore<Layer> {
             throw new NoSuchElementException("Layer '" + id + "' not found.");
           }
           this.layers.put(id, reidentified);
-          kindHolder[0] =
-              sameSource(existing, reidentified)
-                  ? LayerChangedEvent.Kind.UPDATED_METADATA
-                  : LayerChangedEvent.Kind.UPDATED_SOURCE;
+          before[0] = existing;
         });
     logger.info("Updated layer '{}'.", id);
-    eventPublisher.publishEvent(new LayerChangedEvent(id, kindHolder[0]));
+    eventPublisher.publishEvent(LayerChangedEvent.updated(before[0], reidentified));
   }
 
   public void removeLayer(String id) throws IOException {
+    Layer[] removed = new Layer[1];
     withLockedReloadAndWrite(
         () -> {
-          if (this.layers.remove(id) == null) {
+          removed[0] = this.layers.remove(id);
+          if (removed[0] == null) {
             throw new NoSuchElementException("Layer '" + id + "' not found.");
           }
         });
     logger.info("Removed layer '{}'.", id);
-    eventPublisher.publishEvent(new LayerChangedEvent(id, LayerChangedEvent.Kind.REMOVED));
+    eventPublisher.publishEvent(LayerChangedEvent.removed(removed[0]));
+  }
+
+  /**
+   * Announces that the layer's files changed while its definition did not (tiles purged or
+   * imported, a style re-imported, an archive added), so that everything held in memory of them is
+   * dropped and read again. Does nothing for an unknown layer.
+   */
+  public void contentChanged(String id) {
+    getLayer(id)
+        .ifPresent(layer -> eventPublisher.publishEvent(LayerChangedEvent.contentChanged(layer)));
   }
 
   // ── JsonFileStore hooks ───────────────────────────────────────────────────
@@ -156,11 +165,9 @@ public class LayerStore extends JsonFileStore<Layer> {
         (name, old) -> {
           Layer updated = this.layers.get(name);
           if (updated == null) {
-            eventPublisher.publishEvent(
-                new LayerChangedEvent(name, LayerChangedEvent.Kind.REMOVED));
+            eventPublisher.publishEvent(LayerChangedEvent.removed(old).remotely());
           } else if (!sameSource(old, updated)) {
-            eventPublisher.publishEvent(
-                new LayerChangedEvent(name, LayerChangedEvent.Kind.UPDATED_SOURCE));
+            eventPublisher.publishEvent(LayerChangedEvent.updated(old, updated).remotely());
           }
         });
   }

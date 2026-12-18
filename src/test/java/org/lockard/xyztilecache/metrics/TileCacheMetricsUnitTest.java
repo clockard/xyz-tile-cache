@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -90,18 +89,18 @@ class TileCacheMetricsUnitTest {
   void onLayerChanged_addedRegistersGauges_removedUnregisters() {
     LayerRuntimeState newState = runtime.state("new");
 
-    metrics.onLayerChanged(new LayerChangedEvent("new", LayerChangedEvent.Kind.ADDED));
+    metrics.onLayerChanged(TestLayers.added("new"));
     assertThat(registry.find(TileCacheMetrics.CACHED_TILES).tag("layer", "new").gauge())
         .isNotNull();
 
-    metrics.onLayerChanged(new LayerChangedEvent("new", LayerChangedEvent.Kind.REMOVED));
+    metrics.onLayerChanged(TestLayers.removed("new"));
     assertThat(registry.find(TileCacheMetrics.CACHED_TILES).tag("layer", "new").gauge()).isNull();
   }
 
   @Test
   void onLayerChanged_updateKeepsExistingGauges() {
-    metrics.onLayerChanged(new LayerChangedEvent("osm", LayerChangedEvent.Kind.UPDATED_SOURCE));
-    metrics.onLayerChanged(new LayerChangedEvent("osm", LayerChangedEvent.Kind.UPDATED_METADATA));
+    metrics.onLayerChanged(TestLayers.sourceChanged("osm"));
+    metrics.onLayerChanged(TestLayers.metadataChanged("osm"));
 
     assertThat(registry.find(TileCacheMetrics.CACHED_TILES).tag("layer", "osm").gauge())
         .isNotNull();
