@@ -202,12 +202,6 @@ public class TileRenderer {
     evict(event.layerId());
   }
 
-  /** Nor those of a layer whose style was re-imported. */
-  @EventListener
-  void onStyleRefreshed(StyleRefreshedEvent event) {
-    evict(event.layerId());
-  }
-
   private void evict(String layerId) {
     runtime.resetRenderState(layerId);
     if (memoryCache == null) return;

@@ -104,7 +104,7 @@ public class PmtilesManager {
   // directory.
 
   /** (Re)opens the PMTiles sources of a STYLE layer from its manifest. */
-  public void openStyleSources(StyleLayer layer) {
+  private void openStyleSources(StyleLayer layer) {
     closeStyleSources(layer.effectiveId());
     if (styleFiles == null) return;
     styleFiles
@@ -119,12 +119,6 @@ public class PmtilesManager {
     ids.addAll(localReaders.keySet());
     ids.addAll(remoteReaders.keySet());
     ids.stream().filter(id -> id.startsWith(prefix)).forEach(this::closeLayer);
-  }
-
-  /** A STYLE layer's PMTiles sub-source, as a PMTiles layer under its composite id. */
-  private Optional<Layer> styleSourceLayer(String compositeId) {
-    if (StyleSource.parseCompositeId(compositeId).isEmpty()) return Optional.empty();
-    return resolver.resolve(compositeId).filter(l -> l.sourceType() == Layer.SourceType.PMTILES);
   }
 
   public void initLayer(Layer layer) {
@@ -195,40 +189,6 @@ public class PmtilesManager {
     }
 
     return Optional.empty();
-  }
-
-  public void notifyFileAvailable(Path filePath) {
-    String pathStr = filePath.toAbsolutePath().normalize().toString();
-    layerStore.getLayers().values().stream()
-        .filter(l -> l.sourceType() == Layer.SourceType.PMTILES)
-        .filter(l -> pathStr.equals(l.urlTemplate()))
-        .forEach(
-            l -> {
-              closeLayer(l.effectiveId());
-              initLayer(l);
-            });
-
-    Path parent = filePath.getParent();
-    if (parent != null) {
-      String layerId = parent.getFileName().toString();
-      Layer layer = layerStore.getLayers().get(layerId);
-      if (layer != null && layer.sourceType() == Layer.SourceType.PMTILES) {
-        closeLayer(layerId);
-        initLayer(layer);
-      }
-      // An archive arriving in a STYLE layer's sources/{dir}/ directory.
-      Path base = Path.of(xyzConfig.getBaseTileDirectory()).toAbsolutePath().normalize();
-      Path abs = parent.toAbsolutePath().normalize();
-      if (abs.startsWith(base) && !abs.equals(base)) {
-        String rel = base.relativize(abs).toString().replace('\\', '/');
-        styleSourceLayer(rel)
-            .ifPresent(
-                l -> {
-                  closeLayer(l.effectiveId());
-                  initLayer(l);
-                });
-      }
-    }
   }
 
   /**

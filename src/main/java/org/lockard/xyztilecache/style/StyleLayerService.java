@@ -1,6 +1,5 @@
 package org.lockard.xyztilecache.style;
 
-import com.github.benmanes.caffeine.cache.LoadingCache;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,7 +16,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -25,7 +23,6 @@ import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -46,9 +43,7 @@ public class StyleLayerService {
   private final StyleFiles files;
   private final StyleImporter importer;
   private final ObjectMapper mapper;
-  private final LoadingCache<Tile, byte[]> tileCache;
   private final PmtilesManager pmtilesManager;
-  private final ApplicationEventPublisher events;
 
   /**
    * One lock per layer id: create, update, refresh and the startup import all delete and move files
@@ -62,11 +57,7 @@ public class StyleLayerService {
       StyleFiles files,
       StyleImporter importer,
       ObjectMapper mapper,
-      LoadingCache<Tile, byte[]> tileCache,
-      PmtilesManager pmtilesManager,
-      ApplicationEventPublisher events) {
-    this.events = events;
-    this.tileCache = tileCache;
+      PmtilesManager pmtilesManager) {
     this.pmtilesManager = pmtilesManager;
     this.configuration = configuration;
     this.layerStore = layerStore;
@@ -144,7 +135,8 @@ public class StyleLayerService {
     }
     Path staging = stage(updated);
     try {
-      // A changed source wipes the layer's directory (TileWriter), then the new style moves in.
+      // The update is a source change: the old style's files are deleted and its sources closed
+      // (see LayerChangedEvent). Then the new style moves in and is announced.
       layerStore.updateLayer(id, updated);
       install(id, staging);
     } finally {
@@ -182,7 +174,8 @@ public class StyleLayerService {
       for (StyleSource s : fresh.allSources()) {
         if (s.urlTemplate().equals(oldTemplates.get(s.dir()))) keep.add(s.dir());
       }
-      // Replace everything except the kept sources' tiles (and archives).
+      // Replace everything except the kept sources' tiles (and archives). Archives are closed
+      // first: some are about to be deleted.
       pmtilesManager.closeStyleSources(id);
       for (String name :
           List.of(
@@ -203,19 +196,9 @@ public class StyleLayerService {
         }
       }
       StyleFiles.moveContents(staging, layerDir);
-      files.invalidate(id);
-      pmtilesManager.openStyleSources(layer);
-      // Tiles of re-imported (changed or removed) sources must not be served from memory either.
-      String prefix = id + StyleSource.SEPARATOR;
-      tileCache
-          .asMap()
-          .keySet()
-          .removeIf(
-              t ->
-                  t.layerId().startsWith(prefix)
-                      && !keep.contains(t.layerId().substring(prefix.length())));
-      // Nor tiles rendered from the old style.
-      events.publishEvent(new StyleRefreshedEvent(id));
+      // Everything held in memory of the old files goes, on every instance: the manifest, tiles
+      // of the sources, rendered tiles; the style's PMTiles sources are opened again.
+      layerStore.contentChanged(id);
       return fresh;
     } finally {
       FileOps.deleteTree(staging);
@@ -266,15 +249,12 @@ public class StyleLayerService {
   }
 
   /**
-   * Moves a staged import into the layer's directory, replacing same-named entries, and opens the
-   * style's PMTiles sources.
+   * Moves a staged import into the layer's directory, replacing same-named entries, and announces
+   * the new files (which opens the style's PMTiles sources).
    */
   private void install(String id, Path staging) throws IOException {
     StyleFiles.moveContents(staging, files.layerDir(id));
-    files.invalidate(id);
-    if (layerStore.getLayers().get(id) instanceof StyleLayer layer) {
-      pmtilesManager.openStyleSources(layer);
-    }
+    layerStore.contentChanged(id);
   }
 
   private StyleManifest readStagedManifest(Path staging) throws IOException {

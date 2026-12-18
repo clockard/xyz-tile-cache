@@ -22,7 +22,6 @@ import org.lockard.xyztilecache.model.ImportSummary;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileFormat;
-import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -55,30 +54,24 @@ public class ZipPackageReader {
       Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.pmtiles");
 
   private final XyzConfiguration configuration;
-  private final PmtilesManager pmtilesManager;
   private final LayerStore layerStore;
   private final ObjectMapper objectMapper;
   private final LayerAccessService layerAccessService;
   private final TileInventoryStore inventory;
   private final StyleFiles styleFiles;
   private final StyleAssets styleAssets;
-  private final ProtomapsFlavors flavors;
 
   public ZipPackageReader(
       XyzConfiguration configuration,
-      PmtilesManager pmtilesManager,
       LayerStore layerStore,
       ObjectMapper objectMapper,
       LayerAccessService layerAccessService,
       TileInventoryStore inventory,
       StyleFiles styleFiles,
-      StyleAssets styleAssets,
-      ProtomapsFlavors flavors) {
+      StyleAssets styleAssets) {
     this.styleFiles = styleFiles;
     this.styleAssets = styleAssets;
-    this.flavors = flavors;
     this.configuration = configuration;
-    this.pmtilesManager = pmtilesManager;
     this.layerStore = layerStore;
     this.objectMapper = objectMapper;
     this.layerAccessService = layerAccessService;
@@ -158,8 +151,8 @@ public class ZipPackageReader {
     // than touching the inventory per tile. Reported in a finally block because an aborted import
     // (size cap, denied layer) still leaves the files it already wrote on disk.
     Map<String, long[]> written = new HashMap<>();
-    Set<String> styleLayersTouched = new HashSet<>();
-    Set<String> flavorLayersTouched = new HashSet<>();
+    // Layers that received files: announced once each when the import ends.
+    Set<String> layersTouched = new HashSet<>();
     // Per STYLE layer, decided at its first style entry: may this package write the style's own
     // files? Deciding per entry would flip to "no" as soon as the package's manifest lands, and
     // skip the entries after it (style.json sorts after style-manifest.json).
@@ -218,7 +211,7 @@ public class ZipPackageReader {
               styleWritable.computeIfAbsent(
                   layerId, id -> added.contains(id) || styleFiles.manifest(id).isEmpty());
           long bytes = importStyleEntry(zis, layerId, layerDir, tail, writable, budget, baseDir);
-          styleLayersTouched.add(layerId);
+          layersTouched.add(layerId);
           if (bytes >= 0) {
             // An archive holds many tiles in one file: bytes only, like PMTILES layers.
             boolean tile = tail.startsWith(StyleFiles.SOURCES + "/") && !tail.endsWith(".pmtiles");
@@ -234,12 +227,13 @@ public class ZipPackageReader {
           long previous = TileInventoryStore.sizeOrMissing(flavorTarget);
           long bytes = copyEntry(zis, flavorTarget, baseDir, budget);
           accumulate(written, layerId, 0, bytes - Math.max(previous, 0));
-          flavorLayersTouched.add(layerId);
+          layersTouched.add(layerId);
         } else if (TILE_TAIL.matcher(tail).matches()) {
           Files.createDirectories(target.getParent());
           long previous = TileInventoryStore.sizeOrMissing(target);
           long bytes = copyEntry(zis, target, baseDir, budget);
           accumulate(written, layerId, previous < 0 ? 1 : 0, bytes - Math.max(previous, 0));
+          layersTouched.add(layerId);
           tilesWritten++;
         } else if (tail.endsWith(".pmtiles")) {
           if (!SAFE_PMTILES_NAME.matcher(tail).matches()) {
@@ -260,7 +254,7 @@ public class ZipPackageReader {
           // A pmtiles archive is one file holding many tiles: its bytes count toward the layer's
           // disk usage, but it is not a tile in the count.
           accumulate(written, layerId, 0, bytes);
-          pmtilesManager.notifyFileAvailable(pmtilesTarget);
+          layersTouched.add(layerId);
           pmtilesImported++;
         }
       }
@@ -273,14 +267,9 @@ public class ZipPackageReader {
         sessions.values().forEach(PackageSection.ImportSession::abort);
       }
       written.forEach((id, delta) -> inventory.recordWrite(id, delta[0], delta[1]));
-      // A detection marker may have arrived: detect the flavors again.
-      flavorLayersTouched.forEach(flavors::forget);
-      // Archives and manifests may have arrived: reopen the STYLE layers' PMTiles sources.
-      for (String id : styleLayersTouched) {
-        if (layerStore.getLayers().get(id) instanceof StyleLayer style) {
-          pmtilesManager.openStyleSources(style);
-        }
-      }
+      // Tiles, archives, styles and markers may have arrived, also in an import that failed
+      // half-way: memory copies of the old files go and archives are opened, on every instance.
+      layersTouched.forEach(layerStore::contentChanged);
     }
 
     return new ImportSummary(added, skipped, tilesWritten, pmtilesImported, sectionsImported);
