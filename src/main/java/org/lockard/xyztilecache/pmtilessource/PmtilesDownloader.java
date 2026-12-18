@@ -1,9 +1,12 @@
 package org.lockard.xyztilecache.pmtilessource;
 
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.lockard.xyztilecache.config.XyzConfiguration;
@@ -30,6 +33,14 @@ public class PmtilesDownloader {
 
   private final AtomicBoolean downloadInProgress = new AtomicBoolean(false);
 
+  /**
+   * Extracts run on their own thread: they block for as long as the download takes, which on the
+   * common pool (one or two threads in a small container) would stall everything else using it.
+   */
+  private final ExecutorService executor =
+      Executors.newSingleThreadExecutor(
+          Thread.ofPlatform().name("pmtiles-extract").daemon().factory());
+
   /** The download currently running, so a delete can kill its external process. */
   private final AtomicReference<RunningDownload> running = new AtomicReference<>();
 
@@ -42,6 +53,15 @@ public class PmtilesDownloader {
     this.xyzConfig = xyzConfig;
     this.pmtilesManager = pmtilesManager;
     this.inventory = inventory;
+  }
+
+  @PreDestroy
+  void shutdown() {
+    RunningDownload current = running.get();
+    if (current != null) {
+      current.cancel();
+    }
+    executor.shutdownNow();
   }
 
   public boolean isDownloadInProgress() {
@@ -93,7 +113,8 @@ public class PmtilesDownloader {
             running.compareAndSet(current, null);
             downloadInProgress.set(false);
           }
-        });
+        },
+        executor);
   }
 
   /** Runs the extract, throwing {@link DownloadFailedException} if it does not produce a file. */

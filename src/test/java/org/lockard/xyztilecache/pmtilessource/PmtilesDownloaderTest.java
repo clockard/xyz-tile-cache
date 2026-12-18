@@ -209,6 +209,27 @@ class PmtilesDownloaderTest {
   }
 
   @Test
+  void startDownload_runsOnItsOwnThreadNotTheCommonPool() throws Exception {
+    PmtilesManager manager = mock(PmtilesManager.class);
+    Layer l = layer("https://example.com/tiles.pmtiles", 5);
+    java.util.concurrent.atomic.AtomicReference<Thread> ranOn =
+        new java.util.concurrent.atomic.AtomicReference<>();
+
+    PmtilesDownloader downloader =
+        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+          @Override
+          protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
+            ranOn.set(Thread.currentThread());
+            return new ProcessBuilder("true");
+          }
+        };
+
+    failure(downloader.startDownload(preload(-1, -1, 1, 1, 5), l));
+    assertThat(ranOn.get().getName()).isEqualTo("pmtiles-extract");
+    assertThat(ranOn.get()).isNotInstanceOf(java.util.concurrent.ForkJoinWorkerThread.class);
+  }
+
+  @Test
   void startDownload_afterCompletion_flagIsFalse() throws Exception {
     PmtilesManager manager = mock(PmtilesManager.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
