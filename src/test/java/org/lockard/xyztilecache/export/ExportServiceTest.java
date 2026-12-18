@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.export;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,7 +23,7 @@ import org.lockard.xyztilecache.model.ExportStatus;
 class ExportServiceTest {
 
   private XyzConfiguration configuration;
-  private ImportExportService importExportService;
+  private ZipPackageWriter zipWriter;
   private MutableClock clock;
   private ExportService service;
 
@@ -31,11 +31,11 @@ class ExportServiceTest {
   void setUp() {
     configuration = new XyzConfiguration();
     configuration.setExportRetentionMinutes(60);
-    importExportService = mock(ImportExportService.class);
+    zipWriter = mock(ZipPackageWriter.class);
     clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
     service =
         new ExportService(
-            importExportService,
+            zipWriter,
             org.mockito.Mockito.mock(org.lockard.xyztilecache.export.TileArchiveExporter.class),
             configuration,
             clock);
@@ -45,12 +45,12 @@ class ExportServiceTest {
   void submit_returnsStatus_withExpiresAt() throws Exception {
     doAnswer(
             inv -> {
-              OutputStream out = inv.getArgument(4);
+              OutputStream out = inv.getArgument(5);
               out.write(new byte[] {1, 2, 3});
               return null;
             })
-        .when(importExportService)
-        .streamExport(anyList(), any(), any(), any(), any(OutputStream.class));
+        .when(zipWriter)
+        .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
 
@@ -64,12 +64,12 @@ class ExportServiceTest {
   void sweepExpired_removesDoneJobsPastRetention_andDeletesTempFile() throws Exception {
     doAnswer(
             inv -> {
-              OutputStream out = inv.getArgument(4);
+              OutputStream out = inv.getArgument(5);
               out.write(new byte[] {1});
               return null;
             })
-        .when(importExportService)
-        .streamExport(anyList(), any(), any(), any(), any(OutputStream.class));
+        .when(zipWriter)
+        .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
     awaitStatus(status.id(), ExportStatus.DONE);
@@ -95,8 +95,8 @@ class ExportServiceTest {
             inv -> {
               throw new IOException("boom");
             })
-        .when(importExportService)
-        .streamExport(anyList(), any(), any(), any(), any(OutputStream.class));
+        .when(zipWriter)
+        .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
     awaitStatus(status.id(), ExportStatus.FAILED);
@@ -114,12 +114,12 @@ class ExportServiceTest {
   void shutdown_deletesRemainingTempFiles() throws Exception {
     doAnswer(
             inv -> {
-              OutputStream out = inv.getArgument(4);
+              OutputStream out = inv.getArgument(5);
               out.write(new byte[] {1});
               return null;
             })
-        .when(importExportService)
-        .streamExport(anyList(), any(), any(), any(), any(OutputStream.class));
+        .when(zipWriter)
+        .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
     awaitStatus(status.id(), ExportStatus.DONE);

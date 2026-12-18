@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.export;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -8,8 +8,8 @@ import org.springframework.security.core.Authentication;
 
 /**
  * Extra content of a tile package that is not a layer, under its own top-level directory (e.g.
- * {@code _geocoder/}). {@link ImportExportService} hands such entries to the section's import
- * session, with the same size and disk-space guardrails as tiles.
+ * {@code _geocoder/}). {@link ZipPackageReader} hands such entries to the section's import session,
+ * with the same size and disk-space guardrails as tiles.
  */
 public interface PackageSection {
 

@@ -1,11 +1,8 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.export;
 
-import java.awt.Point;
-import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -14,33 +11,26 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import java.util.zip.ZipOutputStream;
-import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.LayerConfig;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.ImportSummary;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileFormat;
+import org.lockard.xyztilecache.service.LayerAccessService;
+import org.lockard.xyztilecache.service.PmtilesManager;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.style.ProtomapsFlavors;
 import org.lockard.xyztilecache.style.StyleAssets;
 import org.lockard.xyztilecache.style.StyleFiles;
-import org.lockard.xyztilecache.style.StyleManifest;
 import org.lockard.xyztilecache.style.StyleSource;
-import org.lockard.xyztilecache.tools.ExternalTool;
 import org.lockard.xyztilecache.tools.FileOps;
-import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
@@ -51,22 +41,18 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Streams layer tiles into a zip for download and ingests an uploaded zip back into the cache. Each
- * layer is laid out as {@code <layerId>/layer.json} plus tile files. Raster layers use {@code
- * <layerId>/<z>/<x>/<y>.png}; PMTILES layers use {@code <layerId>/<name>.pmtiles} for pmtiles files
- * and {@code <layerId>/<z>/<x>/<y>.pbf} for individually cached tiles.
+ * Imports a zip package (the format {@link ZipPackageWriter} writes) into the cache: new layers are
+ * registered, files are written with path checks, a size budget and the free-space floor.
  */
 @Service
-public class ImportExportService {
+public class ZipPackageReader {
 
-  private static final Logger LOGGER = LoggerFactory.getLogger(ImportExportService.class);
+  private static final Logger LOGGER = LoggerFactory.getLogger(ZipPackageReader.class);
   private static final Pattern SAFE_LAYER_ID = LayerStore.SAFE_LAYER_ID;
   private static final Pattern TILE_TAIL =
       Pattern.compile("\\d+/\\d+/\\d+\\.(" + TileFormat.FILE_EXTENSION_PATTERN + ")");
   private static final Pattern SAFE_PMTILES_NAME =
       Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.pmtiles");
-  private static final Pattern CACHED_ANY_TILE = Pattern.compile("\\d+/\\d+/\\d+\\.[a-z]+");
-  private static final Set<String> XYZ_TILE_EXTS = TileFormat.FILE_EXTENSIONS;
 
   private final XyzConfiguration configuration;
   private final PmtilesManager pmtilesManager;
@@ -78,7 +64,7 @@ public class ImportExportService {
   private final StyleAssets styleAssets;
   private final ProtomapsFlavors flavors;
 
-  public ImportExportService(
+  public ZipPackageReader(
       XyzConfiguration configuration,
       PmtilesManager pmtilesManager,
       LayerStore layerStore,
@@ -99,398 +85,6 @@ public class ImportExportService {
     this.inventory = inventory;
   }
 
-  /**
-   * Writes a zip containing each layer's {@code layer.json} and tile files. For raster layers, tile
-   * files are {@code <layerId>/<z>/<x>/<y>.png}. For PMTILES layers, pmtiles files are included as
-   * {@code <layerId>/<name>.pmtiles} and individually cached tiles as {@code
-   * <layerId>/<z>/<x>/<y>.pbf}. If {@code bbox} is null, all files are included in full; if {@code
-   * bbox} is non-null, the {@code pmtiles extract} CLI is used to produce a bbox-cropped pmtiles
-   * file (skipped with a warning if the CLI is unavailable or fails), and cached tile selection is
-   * filtered to the bbox.
-   */
-  public void streamExport(
-      List<Layer> layers, BoundingBox bbox, Integer minZoom, Integer maxZoom, OutputStream out)
-      throws IOException {
-    streamExport(layers, bbox, minZoom, maxZoom, List.of(), out);
-  }
-
-  /** As {@link #streamExport(List, BoundingBox, Integer, Integer, OutputStream)}, plus extras. */
-  public void streamExport(
-      List<Layer> layers,
-      BoundingBox bbox,
-      Integer minZoom,
-      Integer maxZoom,
-      List<PackageSection.Export> extras,
-      OutputStream out)
-      throws IOException {
-    Path baseDir = Paths.get(configuration.getBaseTileDirectory()).toAbsolutePath().normalize();
-    try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(out))) {
-      for (Layer layer : layers) {
-        String layerId = layer.effectiveId();
-        Path layerDir = baseDir.resolve(layerId).normalize();
-
-        ZipEntry meta = new ZipEntry(layerId + "/layer.json");
-        zos.putNextEntry(meta);
-        try {
-          zos.write(objectMapper.writeValueAsBytes(layer));
-        } catch (JacksonException e) {
-          throw new IOException(e.getMessage(), e);
-        }
-        zos.closeEntry();
-
-        if (!Files.isDirectory(layerDir)) {
-          continue;
-        }
-
-        if (layer.sourceType() == Layer.SourceType.PMTILES) {
-          addPmtilesLayer(zos, layerId, layerDir, bbox, minZoom, maxZoom, layer);
-        } else if (layer instanceof StyleLayer style) {
-          addStyleLayer(zos, style, layerDir, bbox, minZoom, maxZoom);
-        } else if (bbox == null) {
-          addAllRasterTiles(zos, layerId, layerDir);
-        } else {
-          int effectiveMax = Math.min(layer.maxZoom(), bbox.getMaxZoom());
-          if (maxZoom != null) {
-            effectiveMax = Math.min(effectiveMax, maxZoom);
-          }
-          int start = minZoom != null ? Math.max(0, minZoom) : 0;
-          addRasterBboxTilesFromDir(zos, layerDir, layerId + "/", bbox, start, effectiveMax);
-        }
-      }
-      for (PackageSection.Export extra : extras) {
-        extra.write(zos);
-      }
-    }
-  }
-
-  /**
-   * A STYLE layer exports every style file (style, manifest, glyphs, sprites, data) whatever the
-   * bbox or zoom, plus each sub-source's cached tiles: all of them without a bbox, else those in
-   * the bbox within the source's own zoom range and the requested one.
-   */
-  private void addStyleLayer(
-      ZipOutputStream zos,
-      StyleLayer layer,
-      Path layerDir,
-      BoundingBox bbox,
-      Integer minZoom,
-      Integer maxZoom)
-      throws IOException {
-    String layerId = layer.effectiveId();
-    Path sourcesDir = layerDir.resolve(StyleFiles.SOURCES);
-    completeStyleGlyphs(layerId, layerDir);
-    try (var paths = Files.walk(layerDir)) {
-      for (Path p : paths.filter(Files::isRegularFile).sorted().toList()) {
-        if (p.startsWith(sourcesDir) && bbox != null) continue;
-        String rel = layerDir.relativize(p).toString().replace('\\', '/');
-        if (rel.endsWith(".tmp") || rel.contains("/.") || rel.startsWith(".")) continue;
-        writeEntry(zos, layerId + "/" + rel, p);
-      }
-    }
-    if (bbox == null) return;
-    Optional<StyleManifest> manifest = styleFiles.manifest(layerId);
-    if (manifest.isEmpty()) return;
-    for (StyleSource source : manifest.get().allSources()) {
-      Layer tileLayer = source.toTileLayer(layer);
-      Path sourceDir = sourcesDir.resolve(source.dir());
-      if (!Files.isDirectory(sourceDir)) continue;
-      if (source.isPmtiles()) {
-        // Same as a PMTILES layer: archives cropped to the bbox, plus cached tiles in it.
-        addPmtilesLayer(zos, tileLayer.effectiveId(), sourceDir, bbox, minZoom, maxZoom, tileLayer);
-        continue;
-      }
-      int end = Math.min(tileLayer.maxZoom(), bbox.getMaxZoom());
-      if (maxZoom != null) end = Math.min(end, maxZoom);
-      int start =
-          Math.max(tileLayer.effectiveMinZoom(), minZoom != null ? Math.max(0, minZoom) : 0);
-      addRasterBboxTilesFromDir(
-          zos,
-          sourcesDir.resolve(source.dir()),
-          layerId + "/" + StyleFiles.SOURCES + "/" + source.dir() + "/",
-          bbox,
-          start,
-          end);
-    }
-  }
-
-  /**
-   * An export may be imported by an offline instance, which can only draw labels from glyphs in the
-   * package: fill in (online) the ranges that were never requested here, for the default style and
-   * every variant with glyphs of its own.
-   */
-  private void completeStyleGlyphs(String layerId, Path layerDir) {
-    Optional<StyleManifest> manifest = styleFiles.manifest(layerId);
-    if (manifest.isEmpty()) return;
-    try {
-      styleAssets.completeGlyphs(layerDir, manifest.get());
-      for (var e : manifest.get().variants().entrySet()) {
-        StyleManifest v = e.getValue();
-        if (v.glyphsUrl() != null && !v.glyphsUrl().equals(manifest.get().glyphsUrl())) {
-          styleAssets.completeGlyphs(StyleFiles.variantIn(layerDir, e.getKey()), v);
-        }
-      }
-    } catch (IOException | RuntimeException e) {
-      LOGGER.warn(
-          "Could not complete glyphs of layer '{}' for export: {}", layerId, e.getMessage());
-    }
-  }
-
-  /**
-   * A PMTiles basemap layer's Protomaps flavors need their glyphs (completed online first, like a
-   * STYLE layer's) and the detection marker, which keeps the flavors available on an instance that
-   * has only cached tiles and cannot read the archive's metadata. Sprites are in the jar.
-   */
-  private void addFlavorFiles(ZipOutputStream zos, Layer layer, Path layerDir) throws IOException {
-    if (flavors.flavors(layer).isEmpty()) return;
-    String layerId = layer.effectiveId();
-    try {
-      styleAssets.completeGlyphs(layerDir, flavors.manifest());
-    } catch (IOException | RuntimeException e) {
-      LOGGER.warn(
-          "Could not complete glyphs of layer '{}' for export: {}", layerId, e.getMessage());
-    }
-    Path marker = layerDir.resolve(ProtomapsFlavors.MARKER);
-    if (Files.exists(marker)) writeEntry(zos, layerId + "/" + ProtomapsFlavors.MARKER, marker);
-    Path fonts = layerDir.resolve(StyleFiles.FONTS);
-    if (!Files.isDirectory(fonts)) return;
-    try (var paths = Files.walk(fonts)) {
-      for (Path p : paths.filter(Files::isRegularFile).sorted().toList()) {
-        String rel = layerDir.relativize(p).toString().replace('\\', '/');
-        if (rel.endsWith(".tmp") || rel.contains("/.")) continue;
-        writeEntry(zos, layerId + "/" + rel, p);
-      }
-    }
-  }
-
-  private void addPmtilesLayer(
-      ZipOutputStream zos,
-      String layerId,
-      Path layerDir,
-      BoundingBox bbox,
-      Integer minZoom,
-      Integer maxZoom,
-      Layer layer)
-      throws IOException {
-    addFlavorFiles(zos, layer, layerDir);
-    List<Path> pmtilesFiles;
-    try (Stream<Path> files = Files.list(layerDir)) {
-      pmtilesFiles = files.filter(p -> p.getFileName().toString().endsWith(".pmtiles")).toList();
-    }
-
-    if (bbox == null) {
-      for (Path p : pmtilesFiles) {
-        writeEntry(zos, layerId + "/" + p.getFileName().toString(), p);
-      }
-      String cachedExt = "." + pmtilesManager.cachedTileExtension(layerId);
-      try (var paths = Files.walk(layerDir)) {
-        paths
-            .filter(Files::isRegularFile)
-            .filter(p -> p.getFileName().toString().endsWith(cachedExt))
-            .forEach(
-                p -> {
-                  String rel = layerDir.relativize(p).toString().replace('\\', '/');
-                  // Only {z}/{x}/{y} tiles: the flavors' glyphs (fonts/) are .pbf too.
-                  if (!CACHED_ANY_TILE.matcher(rel).matches()) return;
-                  try {
-                    writeEntry(zos, layerId + "/" + rel, p);
-                  } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                  }
-                });
-      } catch (UncheckedIOException e) {
-        throw e.getCause();
-      }
-    } else {
-      int effectiveMax = Math.min(layer.maxZoom(), bbox.getMaxZoom());
-      if (maxZoom != null) effectiveMax = Math.min(effectiveMax, maxZoom);
-      int start = minZoom != null ? Math.max(0, minZoom) : 0;
-
-      for (Path pmtilesPath : pmtilesFiles) {
-        extractAndAddPmtiles(zos, layerId, pmtilesPath, bbox, start, effectiveMax);
-      }
-
-      // Individually cached tiles use the archive's own extension, which is .pbf only when the
-      // archive holds vector tiles.
-      addBboxTilesFromDir(
-          zos,
-          layerDir,
-          layerId + "/",
-          "." + pmtilesManager.cachedTileExtension(layerId),
-          bbox,
-          start,
-          effectiveMax);
-    }
-  }
-
-  private void extractAndAddPmtiles(
-      ZipOutputStream zos,
-      String layerId,
-      Path pmtilesPath,
-      BoundingBox bbox,
-      int minZoom,
-      int maxZoom)
-      throws IOException {
-    Path tmpDir = Files.createTempDirectory("xyz-pmtiles-export-");
-    Path tmpFile = tmpDir.resolve(pmtilesPath.getFileName());
-    try {
-      ExternalTool.Result result =
-          ExternalTool.run(
-              PmtilesCli.extract(
-                  pmtilesPath.toAbsolutePath().toString(), tmpFile, bbox, minZoom, maxZoom),
-              "pmtiles extract",
-              p -> {},
-              ExternalTool.TAIL_LINES);
-      if (result.ok() && Files.exists(tmpFile)) {
-        writeEntry(zos, layerId + "/" + pmtilesPath.getFileName().toString(), tmpFile);
-      } else {
-        LOGGER.warn(
-            "pmtiles extract for '{}' failed (exit {}): {}",
-            pmtilesPath.getFileName(),
-            result.exit(),
-            result.text());
-      }
-    } catch (ExternalTool.ToolUnavailableException e) {
-      LOGGER.warn(
-          "Could not start pmtiles extract for '{}': {}",
-          pmtilesPath.getFileName(),
-          e.getMessage());
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    } finally {
-      try {
-        Files.deleteIfExists(tmpFile);
-      } catch (IOException ignored) {
-      }
-      try {
-        Files.deleteIfExists(tmpDir);
-      } catch (IOException ignored) {
-      }
-    }
-  }
-
-  private void addAllRasterTiles(ZipOutputStream zos, String layerId, Path layerDir)
-      throws IOException {
-    try (var paths = Files.walk(layerDir)) {
-      paths
-          .filter(Files::isRegularFile)
-          .filter(p -> XYZ_TILE_EXTS.contains(fileExtension(p.getFileName().toString())))
-          .forEach(
-              p -> {
-                String rel = layerDir.relativize(p).toString().replace('\\', '/');
-                try {
-                  writeEntry(zos, layerId + "/" + rel, p);
-                } catch (IOException e) {
-                  throw new UncheckedIOException(e);
-                }
-              });
-    } catch (UncheckedIOException e) {
-      throw e.getCause();
-    }
-  }
-
-  private static String fileExtension(String fileName) {
-    int dot = fileName.lastIndexOf('.');
-    return dot < 0 ? "" : fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
-  }
-
-  private void addRasterBboxTilesFromDir(
-      ZipOutputStream zos, Path tileDir, String entryPrefix, BoundingBox bbox, int startZ, int endZ)
-      throws IOException {
-    for (int z = startZ; z <= endZ; z++) {
-      Path zDir = tileDir.resolve(Integer.toString(z));
-      if (!Files.isDirectory(zDir)) continue;
-      Point ul = XyzUtil.getTileNumber(bbox.getNorth(), bbox.getWest(), z);
-      int xMin = ul.x;
-      int xMax = XyzUtil.getTileNumber(bbox.getNorth(), bbox.getEast(), z).x;
-      int yMin = ul.y;
-      int yMax = XyzUtil.getTileNumber(bbox.getSouth(), bbox.getWest(), z).y;
-      List<Path> xDirs;
-      try (Stream<Path> s = Files.list(zDir)) {
-        xDirs = s.filter(Files::isDirectory).toList();
-      }
-      for (Path xDir : xDirs) {
-        int x;
-        try {
-          x = Integer.parseInt(xDir.getFileName().toString());
-        } catch (NumberFormatException e) {
-          continue;
-        }
-        if (x < xMin || x > xMax) continue;
-        List<Path> yFiles;
-        try (Stream<Path> s = Files.list(xDir)) {
-          yFiles =
-              s.filter(Files::isRegularFile)
-                  .filter(p -> XYZ_TILE_EXTS.contains(fileExtension(p.getFileName().toString())))
-                  .toList();
-        }
-        for (Path yFile : yFiles) {
-          String fname = yFile.getFileName().toString();
-          int dot = fname.lastIndexOf('.');
-          if (dot <= 0) continue;
-          int y;
-          try {
-            y = Integer.parseInt(fname.substring(0, dot));
-          } catch (NumberFormatException e) {
-            continue;
-          }
-          if (y < yMin || y > yMax) continue;
-          writeEntry(zos, entryPrefix + z + "/" + x + "/" + fname, yFile);
-        }
-      }
-    }
-  }
-
-  private void addBboxTilesFromDir(
-      ZipOutputStream zos,
-      Path tileDir,
-      String entryPrefix,
-      String ext,
-      BoundingBox bbox,
-      int startZ,
-      int endZ)
-      throws IOException {
-    for (int z = startZ; z <= endZ; z++) {
-      Path zDir = tileDir.resolve(Integer.toString(z));
-      if (!Files.isDirectory(zDir)) continue;
-      Point ul = XyzUtil.getTileNumber(bbox.getNorth(), bbox.getWest(), z);
-      int xMin = ul.x;
-      int xMax = XyzUtil.getTileNumber(bbox.getNorth(), bbox.getEast(), z).x;
-      int yMin = ul.y;
-      int yMax = XyzUtil.getTileNumber(bbox.getSouth(), bbox.getWest(), z).y;
-      List<Path> xDirs;
-      try (Stream<Path> s = Files.list(zDir)) {
-        xDirs = s.filter(Files::isDirectory).toList();
-      }
-      for (Path xDir : xDirs) {
-        int x;
-        try {
-          x = Integer.parseInt(xDir.getFileName().toString());
-        } catch (NumberFormatException e) {
-          continue;
-        }
-        if (x < xMin || x > xMax) continue;
-        List<Path> yFiles;
-        try (Stream<Path> s = Files.list(xDir)) {
-          yFiles =
-              s.filter(Files::isRegularFile)
-                  .filter(p -> p.getFileName().toString().endsWith(ext))
-                  .toList();
-        }
-        for (Path yFile : yFiles) {
-          String fname = yFile.getFileName().toString();
-          int y;
-          try {
-            y = Integer.parseInt(fname.substring(0, fname.length() - ext.length()));
-          } catch (NumberFormatException e) {
-            continue;
-          }
-          if (y < yMin || y > yMax) continue;
-          writeEntry(zos, entryPrefix + z + "/" + x + "/" + y + ext, yFile);
-        }
-      }
-    }
-  }
-
   private List<PackageSection> packageSections = List.of();
 
   /** Non-layer package content (geocoder areas, ...). */
@@ -504,13 +98,6 @@ public class ImportExportService {
       if (entryName.startsWith(section.directory() + "/")) return section;
     }
     return null;
-  }
-
-  private static void writeEntry(ZipOutputStream zos, String entryName, Path file)
-      throws IOException {
-    zos.putNextEntry(new ZipEntry(entryName));
-    Files.copy(file, zos);
-    zos.closeEntry();
   }
 
   /**
@@ -552,7 +139,7 @@ public class ImportExportService {
   }
 
   /**
-   * Ingests a zip in the same shape produced by {@link #streamExport}. For each top-level layer
+   * Ingests a zip in the same shape produced by {@link ZipPackageWriter}. For each top-level layer
    * directory: {@code layer.json} is registered with the {@link LayerStore} only if no layer with
    * that id exists; raster tile files ({@code .png}) and pmtiles files ({@code .pmtiles}) overwrite
    * any existing files on disk. Path traversal attempts are rejected.
