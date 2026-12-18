@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.style;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,8 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
-import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
+import org.lockard.xyztilecache.service.PmtilesManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;

@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.style;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.lockard.xyztilecache.model.StyleManifest;
-import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileSourceInfo;
 import tools.jackson.databind.JsonNode;

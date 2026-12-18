@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.model;
+package org.lockard.xyztilecache.style;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;

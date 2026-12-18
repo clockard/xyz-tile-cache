@@ -3,9 +3,9 @@ package org.lockard.xyztilecache.cache;
 import java.util.Optional;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.StyleSource;
-import org.lockard.xyztilecache.service.StyleFiles;
 import org.lockard.xyztilecache.store.LayerStore;
+import org.lockard.xyztilecache.style.StyleFiles;
+import org.lockard.xyztilecache.style.StyleSource;
 import org.springframework.stereotype.Component;
 
 /**

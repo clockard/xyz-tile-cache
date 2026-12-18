@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.handler;
+package org.lockard.xyztilecache.style;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -16,15 +16,13 @@ import java.util.Optional;
 import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
-import org.lockard.xyztilecache.model.StyleManifest;
-import org.lockard.xyztilecache.model.StyleRefreshedEvent;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
-import org.lockard.xyztilecache.service.StyleRewriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;

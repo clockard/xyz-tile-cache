@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.style;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,7 +13,6 @@ import java.util.stream.Stream;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;

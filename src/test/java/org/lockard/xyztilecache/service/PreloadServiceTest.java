@@ -31,6 +31,7 @@ import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
+import org.lockard.xyztilecache.style.StyleFiles;
 import org.mockito.ArgumentCaptor;
 
 class PreloadServiceTest {
@@ -102,13 +103,13 @@ class PreloadServiceTest {
         TestLayers.styleLayer(
             "s", "S", "https://x/style.json", null, 0, 0, null, 0, 0, 0, null, null);
     var manifest =
-        new org.lockard.xyztilecache.model.StyleManifest(
+        new org.lockard.xyztilecache.style.StyleManifest(
             Map.of(
                 "pm",
-                new org.lockard.xyztilecache.model.StyleSource(
+                new org.lockard.xyztilecache.style.StyleSource(
                     "pm", "https://x/a.pmtiles", null, 14, null, "pmtiles"),
                 "x",
-                new org.lockard.xyztilecache.model.StyleSource(
+                new org.lockard.xyztilecache.style.StyleSource(
                     "x", "https://x/{z}/{x}/{y}.png", null, 10, null)),
             Map.of(),
             null,

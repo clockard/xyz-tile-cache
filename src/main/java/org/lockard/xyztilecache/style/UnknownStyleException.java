@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.handler;
+package org.lockard.xyztilecache.style;
 
 import java.util.Collection;
 
