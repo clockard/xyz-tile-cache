@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 
 class LayerTest {
 
@@ -59,7 +60,7 @@ class LayerTest {
   @Test
   void doesUrlHaveTime_trueWhenUrlTemplateContainsTimePlaceholder() {
     Layer layer =
-        new XyzLayer(
+        TestLayers.xyzLayer(
             "t",
             "t",
             "https://example.com/{time}/{z}/{x}/{y}.png",
@@ -77,7 +78,7 @@ class LayerTest {
   @Test
   void doesUrlHaveTime_trueWhenWmtsTimeEnabled() {
     Layer layer =
-        new WmtsKvpLayer(
+        TestLayers.wmtsKvpLayer(
             "t",
             "t",
             "https://example.com/wmts",
@@ -100,7 +101,7 @@ class LayerTest {
   @Test
   void doesUrlHaveTime_falseWhenNoTimePlaceholderAndWmtsTimeDisabled() {
     Layer layer =
-        new XyzLayer(
+        TestLayers.xyzLayer(
             "t",
             "t",
             "https://example.com/{z}/{x}/{y}.png",

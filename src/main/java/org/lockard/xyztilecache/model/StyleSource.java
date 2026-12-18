@@ -86,7 +86,9 @@ public record StyleSource(
           0,
           parent.tileExpirationMinutes(),
           parent.allowedUsers(),
-          parent.allowedGroups());
+          parent.allowedGroups(),
+          null,
+          null);
     }
     return new XyzLayer(
         id,

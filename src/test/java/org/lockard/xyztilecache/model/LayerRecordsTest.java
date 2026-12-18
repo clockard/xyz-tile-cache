@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 
 class LayerRecordsTest {
 
@@ -49,7 +50,7 @@ class LayerRecordsTest {
   @Test
   void wmtsRestLayer_buildsUrlWithTileMatrixSubstitution() {
     WmtsRestLayer layer =
-        new WmtsRestLayer(
+        TestLayers.wmtsRestLayer(
             "r",
             "r",
             "https://s/{TileMatrix}/{TileRow}/{TileCol}",
@@ -67,7 +68,8 @@ class LayerRecordsTest {
   @Test
   void wmtsRestLayer_sourceTypeIsWmtsRest() {
     WmtsRestLayer layer =
-        new WmtsRestLayer("r", "r", "u", null, 1, 0, 0, List.of(), List.of(), Map.of(), null);
+        TestLayers.wmtsRestLayer(
+            "r", "r", "u", null, 1, 0, 0, List.of(), List.of(), Map.of(), null);
     assertThat(layer.sourceType()).isEqualTo(Layer.SourceType.WMTS_REST);
     assertThat(layer.withId("x").id()).isEqualTo("x");
   }
@@ -77,7 +79,7 @@ class LayerRecordsTest {
   @Test
   void wmtsKvpLayer_buildsKvpUrl() {
     WmtsKvpLayer layer =
-        new WmtsKvpLayer(
+        TestLayers.wmtsKvpLayer(
             "k",
             "k",
             "https://s/wmts",
@@ -106,7 +108,7 @@ class LayerRecordsTest {
   @Test
   void wmtsKvpLayer_appendsTimeWhenEnabled() {
     WmtsKvpLayer layer =
-        new WmtsKvpLayer(
+        TestLayers.wmtsKvpLayer(
             "k",
             "k",
             "https://s/wmts",
@@ -144,7 +146,7 @@ class LayerRecordsTest {
 
   @Test
   void localLayer_propertiesAndWithId() {
-    LocalLayer layer = new LocalLayer("l", "L", "att", 5, 0, 60, List.of("u"), List.of("g"));
+    LocalLayer layer = TestLayers.localLayer("l", "L", "att", 5, 0, 60, List.of("u"), List.of("g"));
     assertThat(layer.sourceType()).isEqualTo(Layer.SourceType.LOCAL);
     assertThat(layer.urlTemplate()).isNull();
     assertThat(layer.tileFileExtension()).isEqualTo("png");
@@ -157,7 +159,7 @@ class LayerRecordsTest {
   @Test
   void vectorPmtilesLayer_propertiesAndWithId() {
     PmtilesLayer layer =
-        new PmtilesLayer("v", "V", "f.pmtiles", null, 10, 0, 0, List.of(), List.of());
+        TestLayers.pmtilesLayer("v", "V", "f.pmtiles", null, 10, 0, 0, List.of(), List.of());
     assertThat(layer.sourceType()).isEqualTo(Layer.SourceType.PMTILES);
     assertThat(layer.tileFileExtension()).isEqualTo("pbf");
     assertThat(layer.isPublic()).isTrue();
@@ -181,12 +183,12 @@ class LayerRecordsTest {
   // ── helpers ────────────────────────────────────────────────────────────────
 
   private static XyzLayer newXyz(String id, String url, String timeFormat) {
-    return new XyzLayer(
+    return TestLayers.xyzLayer(
         id, "a-name", url, null, 22, 0, 0, List.of(), List.of(), Map.of(), timeFormat);
   }
 
   private static WmtsKvpLayer wmtsKvpFor(String wmtsFormat) {
-    return new WmtsKvpLayer(
+    return TestLayers.wmtsKvpLayer(
         "k",
         "k",
         "https://s/wmts",

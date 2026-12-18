@@ -10,11 +10,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
-import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import tools.jackson.databind.DeserializationFeature;
@@ -32,7 +32,7 @@ class TileWriterTest {
   @BeforeEach
   void setUp() throws Exception {
     layer =
-        new XyzLayer(
+        TestLayers.xyzLayer(
             "test",
             "test",
             "https://example.com/{z}/{x}/{y}.png",

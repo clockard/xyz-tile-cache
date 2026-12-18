@@ -9,6 +9,7 @@ import com.github.benmanes.caffeine.cache.LoadingCache;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileResult;
@@ -18,7 +19,7 @@ class RasterTileHandlerTest {
   // ── toResult ──────────────────────────────────────────────────────────────
 
   private static Layer layerWithUrl(String url) {
-    return new org.lockard.xyztilecache.model.XyzLayer(
+    return TestLayers.xyzLayer(
         "v",
         "v",
         url,
@@ -202,7 +203,7 @@ class RasterTileHandlerTest {
   }
 
   private static Layer testLayer() {
-    return new org.lockard.xyztilecache.model.XyzLayer(
+    return TestLayers.xyzLayer(
         "test",
         "test",
         "http://example.com/{z}/{x}/{y}.png",

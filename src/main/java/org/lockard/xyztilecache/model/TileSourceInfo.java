@@ -37,53 +37,9 @@ public record TileSourceInfo(
     vectorLayers = vectorLayers == null ? null : List.copyOf(vectorLayers);
   }
 
-  public TileSourceInfo(
-      Integer minZoom,
-      Integer tileSize,
-      String encoding,
-      String scheme,
-      List<Double> bounds,
-      List<Map<String, Object>> vectorLayers) {
-    this(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, null);
-  }
-
-  public TileSourceInfo(
-      Integer minZoom,
-      Integer tileSize,
-      String encoding,
-      String scheme,
-      List<Double> bounds,
-      List<Map<String, Object>> vectorLayers,
-      String format) {
-    this(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, format, null);
-  }
-
   @JsonIgnore
   public boolean isTms() {
     return "tms".equalsIgnoreCase(scheme);
-  }
-
-  /** Null when every field is null, so layers without metadata keep their old JSON shape. */
-  public static TileSourceInfo orNull(
-      Integer minZoom,
-      Integer tileSize,
-      String encoding,
-      String scheme,
-      List<Double> bounds,
-      List<Map<String, Object>> vectorLayers) {
-    return orNull(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, null);
-  }
-
-  /** Null when every field is null, so layers without metadata keep their old JSON shape. */
-  public static TileSourceInfo orNull(
-      Integer minZoom,
-      Integer tileSize,
-      String encoding,
-      String scheme,
-      List<Double> bounds,
-      List<Map<String, Object>> vectorLayers,
-      String format) {
-    return orNull(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, format, null);
   }
 
   /** Null when every field is null, so layers without metadata keep their old JSON shape. */

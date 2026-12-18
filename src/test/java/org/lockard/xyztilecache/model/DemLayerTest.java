@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -17,7 +18,7 @@ class DemLayerTest {
   @Test
   void xyzEncodingComesFromSourceInfo() {
     XyzLayer layer =
-        new XyzLayer(
+        TestLayers.xyzLayer(
             "t",
             "t",
             "https://x/{z}/{x}/{y}.png",
@@ -29,22 +30,23 @@ class DemLayerTest {
             List.of(),
             Map.of(),
             null,
-            new TileSourceInfo(null, null, "terrarium", null, null, null));
+            TestLayers.tileSourceInfo(null, null, "terrarium", null, null, null));
     assertThat(layer.demEncoding()).contains(DemEncoding.TERRARIUM);
     assertThat(layer.withId("u").demEncoding()).contains(DemEncoding.TERRARIUM);
   }
 
   @Test
   void imageryLayersAreNotDems() {
-    assertThat(new LocalLayer("a", "a", null, 5, 0, 0, null, null).demEncoding()).isEmpty();
-    assertThat(new PmtilesLayer("a", "a", "u", null, 5, 0, 0, null, null).demEncoding()).isEmpty();
+    assertThat(TestLayers.localLayer("a", "a", null, 5, 0, 0, null, null).demEncoding()).isEmpty();
+    assertThat(TestLayers.pmtilesLayer("a", "a", "u", null, 5, 0, 0, null, null).demEncoding())
+        .isEmpty();
   }
 
   @Test
   void localAndPmtilesEncodingRoundTripThroughJson() {
-    Layer local = new LocalLayer("dem", "dem", null, 12, 0, 0, null, null, "mapbox");
+    Layer local = TestLayers.localLayer("dem", "dem", null, 12, 0, 0, null, null, "mapbox");
     Layer pm =
-        new PmtilesLayer(
+        TestLayers.pmtilesLayer(
             "pm", "pm", "https://h/a.pmtiles", null, 12, 0, 0, null, null, "terrarium");
     for (Layer layer : List.of(local, pm)) {
       String json = mapper.writeValueAsString(layer);
@@ -57,7 +59,8 @@ class DemLayerTest {
 
   @Test
   void encodingOmittedFromJsonWhenAbsent() {
-    String json = mapper.writeValueAsString(new LocalLayer("a", "a", null, 5, 0, 0, null, null));
+    String json =
+        mapper.writeValueAsString(TestLayers.localLayer("a", "a", null, 5, 0, 0, null, null));
     assertThat(json).doesNotContain("encoding").doesNotContain("demEncoding");
   }
 
@@ -69,7 +72,7 @@ class DemLayerTest {
         new PmtilesLayer(
             "p", "p", "https://h/a.pmtiles", null, 12, 0, 0, null, null, "mapbox", range);
     Layer xyz =
-        new XyzLayer(
+        TestLayers.xyzLayer(
             "x",
             "x",
             "https://h/{z}/{x}/{y}.png",
@@ -91,7 +94,7 @@ class DemLayerTest {
     }
     assertThat(
             mapper.writeValueAsString(
-                new LocalLayer("a", "a", null, 5, 0, 0, null, null, "terrarium")))
+                TestLayers.localLayer("a", "a", null, 5, 0, 0, null, null, "terrarium")))
         .doesNotContain("sourceResolution");
   }
 

@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.LayerProps;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
@@ -98,7 +99,7 @@ class PreloadServiceTest {
   @Test
   void submit_styleLayer_extractsItsPmtilesSourceIntoTheSourceDirectory() throws Exception {
     var style =
-        new org.lockard.xyztilecache.model.StyleLayer(
+        TestLayers.styleLayer(
             "s", "S", "https://x/style.json", null, 0, 0, null, 0, 0, 0, null, null);
     var manifest =
         new org.lockard.xyztilecache.model.StyleManifest(

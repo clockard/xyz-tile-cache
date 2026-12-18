@@ -26,8 +26,6 @@ public record WmtsKvpLayer(
     @JsonProperty("timeFormat") String timeFormat,
     @JsonProperty("policy") LayerPolicy policy)
     implements Layer {
-  // Every component is annotated explicitly: Jackson 3 links a record component to its
-  // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
 
   public WmtsKvpLayer {
     policy = LayerPolicy.orNull(policy);
@@ -40,44 +38,6 @@ public record WmtsKvpLayer(
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
     headers = headers == null ? Map.of() : Map.copyOf(headers);
-  }
-
-  /** Layer without a {@link LayerPolicy}. */
-  public WmtsKvpLayer(
-      String id,
-      String name,
-      String urlTemplate,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups,
-      Map<String, String> headers,
-      String wmtsLayerName,
-      String wmtsTileMatrixSet,
-      String wmtsStyle,
-      String wmtsFormat,
-      boolean wmtsTime,
-      String timeFormat) {
-    this(
-        id,
-        name,
-        urlTemplate,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        headers,
-        wmtsLayerName,
-        wmtsTileMatrixSet,
-        wmtsStyle,
-        wmtsFormat,
-        wmtsTime,
-        timeFormat,
-        null);
   }
 
   @Override

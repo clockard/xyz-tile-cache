@@ -21,8 +21,6 @@ public record WmtsRestLayer(
     @JsonProperty("timeFormat") String timeFormat,
     @JsonProperty("policy") LayerPolicy policy)
     implements Layer {
-  // Every component is annotated explicitly: Jackson 3 links a record component to its
-  // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
 
   public WmtsRestLayer {
     policy = LayerPolicy.orNull(policy);
@@ -32,34 +30,6 @@ public record WmtsRestLayer(
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
     headers = headers == null ? Map.of() : Map.copyOf(headers);
-  }
-
-  /** Layer without a {@link LayerPolicy}. */
-  public WmtsRestLayer(
-      String id,
-      String name,
-      String urlTemplate,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups,
-      Map<String, String> headers,
-      String timeFormat) {
-    this(
-        id,
-        name,
-        urlTemplate,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        headers,
-        timeFormat,
-        null);
   }
 
   @Override

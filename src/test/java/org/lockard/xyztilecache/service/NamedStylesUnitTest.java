@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.handler.TileRenderer;
 import org.lockard.xyztilecache.handler.UnknownStyleException;
 import org.lockard.xyztilecache.model.StyleLayer;
@@ -19,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 class NamedStylesUnitTest {
 
   static StyleLayer layer(Map<String, String> styles) {
-    return new StyleLayer(
+    return TestLayers.styleLayer(
         "s",
         "S",
         "https://h/style.json",

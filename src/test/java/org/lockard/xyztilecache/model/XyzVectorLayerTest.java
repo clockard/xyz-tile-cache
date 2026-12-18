@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -14,7 +15,8 @@ class XyzVectorLayerTest {
       JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build();
 
   private static XyzLayer layer(String url, TileSourceInfo info) {
-    return new XyzLayer("v", "v", url, null, 15, 0, 0, List.of(), List.of(), Map.of(), null, info);
+    return TestLayers.xyzLayer(
+        "v", "v", url, null, 15, 0, 0, List.of(), List.of(), Map.of(), null, info);
   }
 
   @Test
@@ -28,13 +30,13 @@ class XyzVectorLayerTest {
   @Test
   void minZoom_comesFromSourceInfo() {
     assertThat(layer("u.pbf", null).effectiveMinZoom()).isZero();
-    var info = new TileSourceInfo(4, null, null, null, null, null);
+    var info = TestLayers.tileSourceInfo(4, null, null, null, null, null);
     assertThat(layer("u.pbf", info).effectiveMinZoom()).isEqualTo(4);
   }
 
   @Test
   void tmsScheme_flipsYInUpstreamUrl() {
-    var info = new TileSourceInfo(null, null, null, "tms", null, null);
+    var info = TestLayers.tileSourceInfo(null, null, null, "tms", null, null);
     // z=3: 8 rows, so XYZ y=1 is TMS y=6.
     assertThat(layer("https://x/{z}/{x}/{y}.pbf", info).buildUrl(3, 2, 1, null))
         .isEqualTo("https://x/3/2/6.pbf");
@@ -43,7 +45,7 @@ class XyzVectorLayerTest {
   @Test
   void json_roundTripsSourceInfo() throws Exception {
     var info =
-        new TileSourceInfo(
+        TestLayers.tileSourceInfo(
             4,
             512,
             "terrarium",
@@ -66,7 +68,7 @@ class XyzVectorLayerTest {
 
   @Test
   void orNull_returnsNullWhenEmpty() {
-    assertThat(TileSourceInfo.orNull(null, null, null, null, null, null)).isNull();
-    assertThat(TileSourceInfo.orNull(null, 512, null, null, null, null)).isNotNull();
+    assertThat(TileSourceInfo.orNull(null, null, null, null, null, null, null, null)).isNull();
+    assertThat(TileSourceInfo.orNull(null, 512, null, null, null, null, null, null)).isNotNull();
   }
 }

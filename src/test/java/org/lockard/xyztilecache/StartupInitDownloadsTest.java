@@ -65,7 +65,7 @@ class StartupInitDownloadsTest {
   }
 
   private static PmtilesLayer pmtiles(String id) {
-    return new PmtilesLayer(
+    return TestLayers.pmtilesLayer(
         id, id, "https://example.invalid/" + id + ".pmtiles", null, 10, 2, 0, null, null);
   }
 }

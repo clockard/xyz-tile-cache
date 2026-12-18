@@ -823,7 +823,8 @@ public class StyleLayerService {
             null,
             List.of(header.minLon(), header.minLat(), header.maxLon(), header.maxLat()),
             null,
-            tileType.extension());
+            tileType.extension(),
+            null);
     return Optional.of(
         new PlannedSource(
             name,
@@ -1016,7 +1017,8 @@ public class StyleLayerService {
             bounds,
             vectorLayers,
             // Vector tiles must be stored and served as MVT even when the URL has no .pbf suffix.
-            vectorSource && !"pbf".equals(TileFormat.extensionOfUrl(template)) ? "pbf" : null);
+            vectorSource && !"pbf".equals(TileFormat.extensionOfUrl(template)) ? "pbf" : null,
+            null);
     int max = maxZoom != null && maxZoom > 0 ? maxZoom : 22;
     return Optional.of(new PlannedSource(name, template, attribution, max, info, null));
   }

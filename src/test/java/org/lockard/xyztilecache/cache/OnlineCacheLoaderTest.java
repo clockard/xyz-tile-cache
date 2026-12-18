@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.Tile;
@@ -67,7 +68,8 @@ class OnlineCacheLoaderTest {
   }
 
   private static LocalLayer localLayer() {
-    return new LocalLayer("local-layer", "local-layer", null, 22, 0, 0, List.of(), List.of());
+    return TestLayers.localLayer(
+        "local-layer", "local-layer", null, 22, 0, 0, List.of(), List.of());
   }
 
   @Test

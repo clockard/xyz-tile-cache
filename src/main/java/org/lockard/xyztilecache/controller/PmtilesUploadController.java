@@ -114,7 +114,8 @@ class PmtilesUploadController {
             parseCommaSeparated(allowedUsersRaw),
             parseCommaSeparated(allowedGroupsRaw),
             // An elevation archive exported by this cache (or Mapterhorn) names its encoding.
-            encodingOf(installed));
+            encodingOf(installed),
+            null);
 
     try {
       layerStore.addLayer(layer);

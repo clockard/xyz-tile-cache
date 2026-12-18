@@ -6,9 +6,9 @@ import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleSource;
-import org.lockard.xyztilecache.model.TileSourceInfo;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -31,7 +31,8 @@ class StyleRewriterTest {
         "https://up/" + dir + "/{z}/{x}/{y}." + ext,
         "© Open Waters",
         max,
-        new TileSourceInfo(min, null, null, null, List.of(-180.0, -85.0, 180.0, 85.0), null));
+        TestLayers.tileSourceInfo(
+            min, null, null, null, List.of(-180.0, -85.0, 180.0, 85.0), null));
   }
 
   private static StyleManifest manifest(

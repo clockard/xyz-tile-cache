@@ -5,6 +5,9 @@ import java.util.Map;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileSourceInfo;
+import org.lockard.xyztilecache.model.WmsLayer;
 import org.lockard.xyztilecache.model.WmtsKvpLayer;
 import org.lockard.xyztilecache.model.WmtsRestLayer;
 import org.lockard.xyztilecache.model.XyzLayer;
@@ -14,16 +17,15 @@ public final class TestLayers {
   private TestLayers() {}
 
   public static XyzLayer xyz(String id, String urlTemplate) {
-    return new XyzLayer(id, id, urlTemplate, null, 22, 0, 0, List.of(), List.of(), Map.of(), null);
+    return xyzLayer(id, id, urlTemplate, null, 22, 0, 0, List.of(), List.of(), Map.of(), null);
   }
 
   public static WmtsRestLayer wmtsRest(String id, String urlTemplate) {
-    return new WmtsRestLayer(
-        id, id, urlTemplate, null, 22, 0, 0, List.of(), List.of(), Map.of(), null);
+    return wmtsRestLayer(id, id, urlTemplate, null, 22, 0, 0, List.of(), List.of(), Map.of(), null);
   }
 
   public static WmtsKvpLayer wmtsKvp(String id, String urlTemplate) {
-    return new WmtsKvpLayer(
+    return wmtsKvpLayer(
         id,
         id,
         urlTemplate,
@@ -43,11 +45,11 @@ public final class TestLayers {
   }
 
   public static LocalLayer local(String id) {
-    return new LocalLayer(id, id, null, 22, 0, 0, List.of(), List.of());
+    return localLayer(id, id, null, 22, 0, 0, List.of(), List.of());
   }
 
   public static PmtilesLayer vectorPmtiles(String id, String urlTemplate) {
-    return new PmtilesLayer(id, id, urlTemplate, null, 22, 0, 0, List.of(), List.of());
+    return pmtilesLayer(id, id, urlTemplate, null, 22, 0, 0, List.of(), List.of());
   }
 
   /** A {@link LayerProps} pre-populated for the simplest XYZ case used by Spring-bound tests. */
@@ -78,5 +80,413 @@ public final class TestLayers {
       org.lockard.xyztilecache.config.XyzConfiguration configuration,
       java.util.List<? extends org.lockard.xyztilecache.model.Layer> layers) {
     configuration.setLayers(asConfig(layers));
+  }
+
+  // ── The records' old shorter constructors ──────────────────────────────
+
+  public static XyzLayer xyzLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      Map<String, String> headers,
+      String timeFormat,
+      TileSourceInfo sourceInfo) {
+    return new XyzLayer(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        headers,
+        timeFormat,
+        sourceInfo,
+        null);
+  }
+
+  public static XyzLayer xyzLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      Map<String, String> headers,
+      String timeFormat) {
+    return xyzLayer(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        headers,
+        timeFormat,
+        null);
+  }
+
+  public static LocalLayer localLayer(
+      String id,
+      String name,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups) {
+    return localLayer(
+        id,
+        name,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        null);
+  }
+
+  public static LocalLayer localLayer(
+      String id,
+      String name,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      String encoding) {
+    return new LocalLayer(
+        id,
+        name,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        encoding,
+        null);
+  }
+
+  public static PmtilesLayer pmtilesLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups) {
+    return pmtilesLayer(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        null);
+  }
+
+  public static PmtilesLayer pmtilesLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      String encoding) {
+    return new PmtilesLayer(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        encoding,
+        null);
+  }
+
+  public static StyleLayer styleLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String format,
+      int tileSize,
+      int scale,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      List<String> excludedSources,
+      List<String> excludedLayers,
+      Map<String, String> styles) {
+    return new StyleLayer(
+        id,
+        name,
+        urlTemplate,
+        format,
+        tileSize,
+        scale,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        excludedSources,
+        excludedLayers,
+        styles,
+        null);
+  }
+
+  public static StyleLayer styleLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String format,
+      int tileSize,
+      int scale,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      List<String> excludedSources,
+      List<String> excludedLayers) {
+    return styleLayer(
+        id,
+        name,
+        urlTemplate,
+        format,
+        tileSize,
+        scale,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        excludedSources,
+        excludedLayers,
+        null);
+  }
+
+  public static StyleLayer styleLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String format,
+      int tileSize,
+      int scale,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      List<String> excludedSources) {
+    return styleLayer(
+        id,
+        name,
+        urlTemplate,
+        format,
+        tileSize,
+        scale,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        excludedSources,
+        null);
+  }
+
+  public static StyleLayer styleLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String format,
+      int tileSize,
+      int scale,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups) {
+    return styleLayer(
+        id,
+        name,
+        urlTemplate,
+        format,
+        tileSize,
+        scale,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        null,
+        null);
+  }
+
+  public static WmsLayer wmsLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      Map<String, String> headers,
+      String wmsLayers,
+      String wmsStyles,
+      String wmsFormat,
+      String wmsVersion,
+      boolean wmsTransparent,
+      int wmsTileSize,
+      boolean wmsTime,
+      Map<String, String> wmsExtraParams,
+      String timeFormat) {
+    return new WmsLayer(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        headers,
+        wmsLayers,
+        wmsStyles,
+        wmsFormat,
+        wmsVersion,
+        wmsTransparent,
+        wmsTileSize,
+        wmsTime,
+        wmsExtraParams,
+        timeFormat,
+        null);
+  }
+
+  public static WmtsKvpLayer wmtsKvpLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      Map<String, String> headers,
+      String wmtsLayerName,
+      String wmtsTileMatrixSet,
+      String wmtsStyle,
+      String wmtsFormat,
+      boolean wmtsTime,
+      String timeFormat) {
+    return new WmtsKvpLayer(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        headers,
+        wmtsLayerName,
+        wmtsTileMatrixSet,
+        wmtsStyle,
+        wmtsFormat,
+        wmtsTime,
+        timeFormat,
+        null);
+  }
+
+  public static WmtsRestLayer wmtsRestLayer(
+      String id,
+      String name,
+      String urlTemplate,
+      String attribution,
+      int maxZoom,
+      int initZoom,
+      int tileExpirationMinutes,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      Map<String, String> headers,
+      String timeFormat) {
+    return new WmtsRestLayer(
+        id,
+        name,
+        urlTemplate,
+        attribution,
+        maxZoom,
+        initZoom,
+        tileExpirationMinutes,
+        allowedUsers,
+        allowedGroups,
+        headers,
+        timeFormat,
+        null);
+  }
+
+  public static TileSourceInfo tileSourceInfo(
+      Integer minZoom,
+      Integer tileSize,
+      String encoding,
+      String scheme,
+      List<Double> bounds,
+      List<Map<String, Object>> vectorLayers) {
+    return tileSourceInfo(minZoom, tileSize, encoding, scheme, bounds, vectorLayers, null);
+  }
+
+  public static TileSourceInfo tileSourceInfo(
+      Integer minZoom,
+      Integer tileSize,
+      String encoding,
+      String scheme,
+      List<Double> bounds,
+      List<Map<String, Object>> vectorLayers,
+      String format) {
+    return new TileSourceInfo(
+        minZoom, tileSize, encoding, scheme, bounds, vectorLayers, format, null);
   }
 }

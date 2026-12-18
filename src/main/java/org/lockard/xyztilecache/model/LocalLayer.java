@@ -22,58 +22,10 @@ public record LocalLayer(
     @JsonProperty("encoding") String encoding,
     @JsonProperty("sourceResolution") ResolutionRange sourceResolution)
     implements Layer {
-  // Every component is annotated explicitly: Jackson 3 links a record component to its
-  // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
 
   public LocalLayer {
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
-  }
-
-  /** Imagery layer (no elevation encoding). */
-  public LocalLayer(
-      String id,
-      String name,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups) {
-    this(
-        id,
-        name,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        null);
-  }
-
-  /** Without a recorded source resolution. */
-  public LocalLayer(
-      String id,
-      String name,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups,
-      String encoding) {
-    this(
-        id,
-        name,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        encoding,
-        null);
   }
 
   @Override

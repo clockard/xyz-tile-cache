@@ -39,7 +39,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.service.StyleFiles;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -552,7 +551,7 @@ class StyleLayerTests {
   @Test
   void layerWithoutImportedStyle_is503() throws Exception {
     layerStore.addLayer(
-        new StyleLayer("pending", "P", styleUrl(""), null, 0, 0, null, 0, 0, 0, null, null));
+        TestLayers.styleLayer("pending", "P", styleUrl(""), null, 0, 0, null, 0, 0, 0, null, null));
     mvc.perform(get("/tilesZXY/pending/1/1/1.png")).andExpect(status().isServiceUnavailable());
     mvc.perform(get("/layers/pending/style.json")).andExpect(status().isServiceUnavailable());
   }
