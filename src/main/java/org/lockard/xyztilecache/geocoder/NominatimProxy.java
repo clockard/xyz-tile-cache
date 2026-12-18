@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.service.LayerAccessService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -132,9 +133,7 @@ public class NominatimProxy {
   public boolean allowedFor(Authentication auth) {
     if (!enabled()) return false;
     if (settings.isAnonymous()) return true;
-    return auth != null
-        && auth.isAuthenticated()
-        && !"anonymousUser".equals(String.valueOf(auth.getPrincipal()));
+    return !LayerAccessService.isAnonymous(auth);
   }
 
   /**

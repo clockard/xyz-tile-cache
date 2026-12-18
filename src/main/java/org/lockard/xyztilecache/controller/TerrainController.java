@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.concurrent.TimeUnit;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.XyzConfiguration;
@@ -20,8 +21,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -64,11 +63,7 @@ class TerrainController {
       value = "/layers/{id}/terrain/layer.json",
       produces = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<?> layerJson(@PathVariable("id") String id) {
-    Layer layer = layerStore.getLayers().get(id);
-    ResponseEntity<?> denied = check(layer);
-    if (denied != null) {
-      return denied;
-    }
+    Layer layer = demLayer(id);
     int maxZoom = TerrainService.maxZoom(layer);
     List<List<Map<String, Integer>>> available = new ArrayList<>();
     for (int z = 0; z <= maxZoom; z++) {
@@ -101,11 +96,7 @@ class TerrainController {
       @PathVariable("x") int x,
       @PathVariable("y") int tmsY,
       @RequestHeader(value = HttpHeaders.ACCEPT, required = false) String accept) {
-    Layer layer = layerStore.getLayers().get(id);
-    ResponseEntity<?> denied = check(layer);
-    if (denied != null) {
-      return denied;
-    }
+    Layer layer = demLayer(id);
     int n = 1 << Math.clamp(z, 0, 30);
     if (z < 0 || z > TerrainService.maxZoom(layer) || x < 0 || tmsY < 0 || x >= n || tmsY >= n) {
       return ResponseEntity.notFound().build();
@@ -115,6 +106,7 @@ class TerrainController {
     try {
       body = terrain.gzippedTile(layer, z, x, n - 1 - tmsY, normals);
     } catch (IOException e) {
+      // The DEM tiles behind the mesh come from a source; failing them is a gateway error.
       LOGGER.warn("Terrain tile {}/{}/{} of {} failed: {}", z, x, tmsY, id, e.getMessage());
       return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
     }
@@ -131,18 +123,13 @@ class TerrainController {
         .body(body);
   }
 
-  /** 404 for unknown or non-DEM layers, 401/403 when the caller may not read it; else null. */
-  private ResponseEntity<?> check(Layer layer) {
+  /** The DEM layer {@code id}, if the caller may read it: 404 for unknown or non-DEM layers. */
+  private Layer demLayer(String id) {
+    Layer layer = layerStore.getLayers().get(id);
     if (layer == null || layer.demEncoding().isEmpty()) {
-      return ResponseEntity.notFound().build();
+      throw new NoSuchElementException();
     }
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (!access.canRead(layer, auth)) {
-      if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-      }
-      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-    }
-    return null;
+    access.requireRead(layer);
+    return layer;
   }
 }

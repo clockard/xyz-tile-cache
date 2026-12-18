@@ -7,8 +7,10 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.security.Roles;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 
@@ -29,6 +31,21 @@ public class LayerAccessService {
 
   public boolean canRead(Layer layer, Authentication auth) {
     return checkAccess(layer.isPublic(), layer.allowedUsers(), layer.allowedGroups(), auth);
+  }
+
+  /**
+   * Throws {@link AccessDeniedException} unless the current caller may read {@code layer}; answered
+   * with 401 for anonymous callers and 403 otherwise.
+   */
+  public void requireRead(Layer layer) {
+    if (!canRead(layer, currentAuthentication())) {
+      throw new AccessDeniedException("Access denied to layer " + layer.effectiveId());
+    }
+  }
+
+  /** The caller of the current request (may be anonymous or null). */
+  public static Authentication currentAuthentication() {
+    return SecurityContextHolder.getContext().getAuthentication();
   }
 
   /** Read check for anything carrying a user/group ACL (empty lists = public). */
@@ -76,7 +93,12 @@ public class LayerAccessService {
     return false;
   }
 
-  private boolean isAuthenticated(Authentication auth) {
+  /** No caller, or Spring Security's anonymous user. */
+  public static boolean isAnonymous(Authentication auth) {
+    return !isAuthenticated(auth);
+  }
+
+  private static boolean isAuthenticated(Authentication auth) {
     return auth != null
         && auth.isAuthenticated()
         && !"anonymousUser".equals(String.valueOf(auth.getPrincipal()));
