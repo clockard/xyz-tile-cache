@@ -3,15 +3,12 @@ package org.lockard.xyztilecache.service;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.NoSuchElementException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
-import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.ExternalTool;
@@ -27,7 +24,6 @@ public class PmtilesDownloader {
 
   private final XyzConfiguration xyzConfig;
   private final PmtilesManager pmtilesManager;
-  private final PreloadStore preloadStore;
   private final TileInventoryStore inventory;
   private final PmtilesSourceUrls sourceUrls;
 
@@ -39,13 +35,11 @@ public class PmtilesDownloader {
   public PmtilesDownloader(
       XyzConfiguration xyzConfig,
       PmtilesManager pmtilesManager,
-      PreloadStore preloadStore,
       TileInventoryStore inventory,
       PmtilesSourceUrls sourceUrls) {
     this.sourceUrls = sourceUrls;
     this.xyzConfig = xyzConfig;
     this.pmtilesManager = pmtilesManager;
-    this.preloadStore = preloadStore;
     this.inventory = inventory;
   }
 
@@ -74,19 +68,12 @@ public class PmtilesDownloader {
     return preloadName.replaceAll("[^a-zA-Z0-9_\\-.]", "_") + ".pmtiles";
   }
 
-  /** Starts a download that owns the preload's status from RUNNING through to DONE / FAILED. */
-  public CompletableFuture<Void> startDownload(Preload preload, Layer layer) {
-    return startDownload(preload, layer, true);
-  }
-
   /**
-   * @param ownsTerminalStatus whether this download decides the preload's final status. False when
-   *     the preload also has a raster pass running: that job is only finished once both halves are,
-   *     so the outcome is reported through the returned future — which completes exceptionally on
-   *     failure — and the caller marks the preload DONE or FAILED.
+   * Starts extracting {@code layer}'s archive for {@code preload}'s bbox. The outcome is reported
+   * only through the returned future, which completes exceptionally on failure; the caller ({@link
+   * PreloadService}) owns the preload's status.
    */
-  public CompletableFuture<Void> startDownload(
-      Preload preload, Layer layer, boolean ownsTerminalStatus) {
+  public CompletableFuture<Void> startDownload(Preload preload, Layer layer) {
     if (!downloadInProgress.compareAndSet(false, true)) {
       throw new IllegalStateException("A PMTiles download is already in progress");
     }
@@ -98,16 +85,9 @@ public class PmtilesDownloader {
         () -> {
           try {
             doDownload(preload, layer, current);
-            if (ownsTerminalStatus) {
-              markDone(preload);
-            }
           } catch (RuntimeException e) {
-            // Safety net: an unexpected error must never leave the preload stuck RUNNING.
             LOGGER.error("PMTiles download failed for preload '{}'", preload.getId(), e);
-            if (!ownsTerminalStatus) {
-              throw e;
-            }
-            markFailed(preload, e.getMessage());
+            throw e;
           } finally {
             running.compareAndSet(current, null);
             downloadInProgress.set(false);
@@ -131,8 +111,6 @@ public class PmtilesDownloader {
     } catch (IOException e) {
       throw new DownloadFailedException("Could not create download directory: " + e.getMessage());
     }
-
-    markRunning(preload);
 
     // A re-run under the same preload name replaces an archive already counted, and every failure
     // path below deletes whatever is at outputPath. Both are byte deltas against this size.
@@ -243,33 +221,6 @@ public class PmtilesDownloader {
   static class DownloadFailedException extends RuntimeException {
     DownloadFailedException(String message) {
       super(message);
-    }
-  }
-
-  private void markRunning(Preload preload) {
-    updateStatus(preload, JobStatus.RUNNING, null);
-  }
-
-  private void markDone(Preload preload) {
-    updateStatus(preload, JobStatus.DONE, null);
-  }
-
-  private void markFailed(Preload preload, String message) {
-    updateStatus(preload, JobStatus.FAILED, message);
-  }
-
-  private void updateStatus(Preload preload, JobStatus status, String errorMessage) {
-    preload.markStatus(status, errorMessage);
-    try {
-      preloadStore.update(preload);
-    } catch (IOException e) {
-      LOGGER.warn(
-          "Failed to persist preload status {} for '{}': {}",
-          status,
-          preload.getId(),
-          e.getMessage());
-    } catch (NoSuchElementException e) {
-      LOGGER.debug("Preload '{}' no longer present; skipping status update", preload.getId());
     }
   }
 

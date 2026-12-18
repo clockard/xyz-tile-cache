@@ -3,7 +3,6 @@ package org.lockard.xyztilecache.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -54,7 +53,7 @@ class PreloadServiceTest {
     styleFiles = mock(StyleFiles.class);
     // Default: the download finishes immediately and successfully. Tests that care about the
     // vector half's timing or outcome override this with their own future.
-    when(pmtilesDownloader.startDownload(any(), any(), anyBoolean()))
+    when(pmtilesDownloader.startDownload(any(), any()))
         .thenReturn(CompletableFuture.completedFuture(null));
     service =
         new PreloadService(
@@ -132,8 +131,7 @@ class PreloadServiceTest {
                 l ->
                     l.effectiveId().equals("s/sources/pm")
                         && l.sourceType() == Layer.SourceType.PMTILES
-                        && l.urlTemplate().equals("https://x/a.pmtiles")),
-            eq(false));
+                        && l.urlTemplate().equals("https://x/a.pmtiles")));
   }
 
   // ── vector layer validation ────────────────────────────────────────────────
@@ -236,7 +234,7 @@ class PreloadServiceTest {
     Preload result = service.submit("t", bbox(), 5, Set.of("vec"), null, null);
     assertThat(result).isNotNull();
     // ownsTerminalStatus=false: the service marks the preload DONE/FAILED once every half reports.
-    verify(pmtilesDownloader).startDownload(any(), eq(vec), eq(false));
+    verify(pmtilesDownloader).startDownload(any(), eq(vec));
   }
 
   @Test
@@ -363,7 +361,7 @@ class PreloadServiceTest {
     when(layerStore.getLayers()).thenReturn(Map.of("test", raster, "vec", vec));
     when(tileCache.get(any())).thenReturn(new byte[] {1});
     CompletableFuture<Void> download = new CompletableFuture<>();
-    when(pmtilesDownloader.startDownload(any(), eq(vec), eq(false))).thenReturn(download);
+    when(pmtilesDownloader.startDownload(any(), eq(vec))).thenReturn(download);
 
     Preload result = service.submit("t", bbox(), 0, Set.of("test", "vec"), null, null);
 
@@ -381,7 +379,7 @@ class PreloadServiceTest {
     Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("test", raster, "vec", vec));
     when(tileCache.get(any())).thenReturn(new byte[] {1});
-    when(pmtilesDownloader.startDownload(any(), eq(vec), eq(false)))
+    when(pmtilesDownloader.startDownload(any(), eq(vec)))
         .thenReturn(
             CompletableFuture.failedFuture(new IllegalStateException("pmtiles extract failed")));
 
@@ -402,7 +400,7 @@ class PreloadServiceTest {
     when(tileCache.get(any())).thenReturn(new byte[] {1});
     // Racy path: nothing was downloading at validation time, but something is by the time the
     // download is actually started.
-    when(pmtilesDownloader.startDownload(any(), eq(vec), eq(false)))
+    when(pmtilesDownloader.startDownload(any(), eq(vec)))
         .thenThrow(new IllegalStateException("A PMTiles download is already in progress"));
 
     assertThatThrownBy(() -> service.submit("t", bbox(), 0, Set.of("test", "vec"), null, null))
@@ -521,7 +519,7 @@ class PreloadServiceTest {
     Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
     CompletableFuture<Void> download = new CompletableFuture<>();
-    when(pmtilesDownloader.startDownload(any(), eq(vec), eq(false))).thenReturn(download);
+    when(pmtilesDownloader.startDownload(any(), eq(vec))).thenReturn(download);
 
     Preload result = service.submit("t", bbox(), 5, Set.of("vec"), null, null);
 
