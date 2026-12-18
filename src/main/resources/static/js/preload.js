@@ -4,54 +4,33 @@
 
 // ── Draw interaction ──────────────────────────────────────────────────────────
 
+function startDraw() {
+  drawBox((bbox) => {
+    setDrawButton(false);
+    pendingBbox = bbox;
+    showPreloadModal();
+  });
+  setDrawButton(true);
+}
+
+function cancelDraw() {
+  cancelBoxDraw();
+  drawSource.clear();
+  setDrawButton(false);
+}
+
+function setDrawButton(active) {
+  drawActive = active;
+  drawBtn.textContent = active ? 'Cancel Draw' : 'Draw Preload';
+  drawBtn.classList.toggle('active', active);
+}
+
 function toggleDraw() {
   if (drawActive) {
     cancelDraw();
   } else {
     startDraw();
   }
-}
-
-function startDraw() {
-  drawSource.clear();
-
-  drawInteraction = new ol.interaction.Draw({
-    source: drawSource,
-    type: 'Circle',
-    geometryFunction: ol.interaction.Draw.createBox()
-  });
-
-  drawInteraction.on('drawend', onDrawEnd);
-  map.addInteraction(drawInteraction);
-  drawActive = true;
-  drawBtn.textContent = 'Cancel Draw';
-  drawBtn.classList.add('active');
-}
-
-function cancelDraw() {
-  if (drawInteraction) {
-    map.removeInteraction(drawInteraction);
-    drawInteraction = null;
-  }
-  drawSource.clear();
-  drawActive = false;
-  drawBtn.textContent = 'Draw Preload';
-  drawBtn.classList.remove('active');
-}
-
-function onDrawEnd(event) {
-  map.removeInteraction(drawInteraction);
-  drawInteraction = null;
-  drawActive = false;
-  drawBtn.textContent = 'Draw Preload';
-  drawBtn.classList.remove('active');
-
-  const extent = event.feature.getGeometry().getExtent();
-  const [west, south] = ol.proj.toLonLat([extent[0], extent[1]]);
-  const [east, north] = ol.proj.toLonLat([extent[2], extent[3]]);
-
-  pendingBbox = { north, south, east, west };
-  showPreloadModal();
 }
 
 // ── Preload modal ─────────────────────────────────────────────────────────────
@@ -332,10 +311,7 @@ async function submitPreload() {
       openDownloadsPanel();
       return;
     }
-    if (resp.status === 409) showToast('A preload is already in progress', 'warning');
-    else if (resp.status === 401 || resp.status === 403) showToast('Login required (admin role)', 'error');
-    else if (resp.status === 503) showToast('Download directory not configured on server', 'error');
-    else showToast(`Preload failed (${resp.status})`, 'error');
+    showToast(await errorMessage(resp, 'Preload'), resp.status === 409 ? 'warning' : 'error');
   } catch (e) {
     showToast('Network error submitting preload', 'error');
   }

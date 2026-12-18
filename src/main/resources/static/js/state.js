@@ -7,7 +7,6 @@
 
 let map;
 let activeLayer = null;
-let drawInteraction = null;
 let drawSource = null;
 let highlightSource = null;
 let drawActive = false;
@@ -19,7 +18,6 @@ let currentDownloads = [];
 // so the 5s downloads poll can re-render underneath a pending confirmation without losing it.
 let preloadDeleteConfirm = null;
 let pendingExportBbox = null;
-let exportDrawInteraction = null;
 
 // ── Auth state ────────────────────────────────────────────────────────────────
 
@@ -144,4 +142,28 @@ function showToast(message, type) {
     toast.classList.add('fade-out');
     setTimeout(() => toast.remove(), 300);
   }, 2700);
+}
+
+/**
+ * What to tell the user about a failed response: 401 and 403 by meaning, otherwise the server's
+ * own message (plain text, or {"error": ...}), else "<what> failed (<status>)".
+ */
+async function errorMessage(resp, what = 'Request') {
+  if (resp.status === 401) return 'Sign in required';
+  if (resp.status === 403) return 'Admin role required';
+  let text = '';
+  try {
+    text = (await resp.text()).trim();
+  } catch (e) {
+    text = '';
+  }
+  if (text.startsWith('{')) {
+    try {
+      const body = JSON.parse(text);
+      text = body.error || body.message || '';
+    } catch (e) {
+      // not JSON after all: show it as it is
+    }
+  }
+  return text || `${what} failed (${resp.status})`;
 }

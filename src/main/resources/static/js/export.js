@@ -15,7 +15,7 @@ function showExportModal() {
 
 function hideExportModal() {
   exportOverlay.classList.add('hidden');
-  cancelExportDrawInteraction();
+  cancelBoxDraw();
   // Clear the drawn box from the map and reset the pending selection so the
   // export bbox doesn't linger after the dialog closes.
   pendingExportBbox = null;
@@ -59,36 +59,6 @@ function clearExportBbox() {
   pendingExportBbox = null;
   drawSource.clear();
   renderExportBbox();
-}
-
-function startExportDraw() {
-  cancelExportDrawInteraction();
-  drawSource.clear();
-  exportOverlay.classList.add('hidden');
-  exportDrawInteraction = new ol.interaction.Draw({
-    source: drawSource,
-    type: 'Circle',
-    geometryFunction: ol.interaction.Draw.createBox()
-  });
-  exportDrawInteraction.on('drawend', onExportDrawEnd);
-  map.addInteraction(exportDrawInteraction);
-}
-
-function cancelExportDrawInteraction() {
-  if (exportDrawInteraction) {
-    map.removeInteraction(exportDrawInteraction);
-    exportDrawInteraction = null;
-  }
-}
-
-function onExportDrawEnd(event) {
-  cancelExportDrawInteraction();
-  const extent = event.feature.getGeometry().getExtent();
-  const [west, south] = ol.proj.toLonLat([extent[0], extent[1]]);
-  const [east, north] = ol.proj.toLonLat([extent[2], extent[3]]);
-  pendingExportBbox = { north, south, east, west };
-  renderExportBbox();
-  exportOverlay.classList.remove('hidden');
 }
 
 async function submitExport() {
@@ -140,4 +110,13 @@ async function submitExport() {
   } finally {
     submitBtn.disabled = false;
   }
+}
+
+function startExportDraw() {
+  exportOverlay.classList.add('hidden');
+  drawBox((bbox) => {
+    pendingExportBbox = bbox;
+    renderExportBbox();
+    exportOverlay.classList.remove('hidden');
+  });
 }

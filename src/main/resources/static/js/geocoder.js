@@ -441,7 +441,7 @@ async function onAreaAction(e) {
     showToast(resp.ok ? 'Geocoder area deleted' : `Delete failed (${resp.status})`, resp.ok ? 'success' : 'error');
   } else if (btn.dataset.action === 'build') {
     const resp = await authFetch(apiPath(`/geocoder/areas/${encodeURIComponent(id)}/build`), { method: 'POST' });
-    showToast(resp.ok ? 'Rebuilding' : await errorText(resp), resp.ok ? 'success' : 'error');
+    showToast(resp.ok ? 'Rebuilding' : await errorMessage(resp), resp.ok ? 'success' : 'error');
   }
   loadAreas();
   refreshGeocoderAvailability();
@@ -461,7 +461,7 @@ async function addArea() {
       body: JSON.stringify(areaRequest()),
     });
     if (!resp.ok) {
-      showToast(await errorText(resp), 'error');
+      showToast(await errorMessage(resp), 'error');
       return;
     }
     const area = await resp.json();
@@ -469,7 +469,7 @@ async function addArea() {
       const form = new FormData();
       form.append('file', gcFile.files[0]);
       const up = await authFetch(apiPath(`/geocoder/areas/${encodeURIComponent(area.id)}/upload`), { method: 'POST', body: form });
-      if (!up.ok) showToast(await errorText(up), 'error');
+      if (!up.ok) showToast(await errorMessage(up), 'error');
     }
     if (area.preloadId) {
       showToast('Downloading the data; indexing starts when it finishes', 'success');
@@ -486,11 +486,3 @@ async function addArea() {
   }
 }
 
-async function errorText(resp) {
-  try {
-    const body = await resp.json();
-    return body.error || `Request failed (${resp.status})`;
-  } catch (e) {
-    return `Request failed (${resp.status})`;
-  }
-}
