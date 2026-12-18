@@ -33,6 +33,8 @@ import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
+import org.lockard.xyztilecache.tools.ExternalTool;
+import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
@@ -326,51 +328,29 @@ public class ImportExportService {
     Path tmpDir = Files.createTempDirectory("xyz-pmtiles-export-");
     Path tmpFile = tmpDir.resolve(pmtilesPath.getFileName());
     try {
-      String bboxArg =
-          String.format(
-              Locale.US,
-              "%f,%f,%f,%f",
-              bbox.getWest(),
-              bbox.getSouth(),
-              bbox.getEast(),
-              bbox.getNorth());
-      List<String> cmd = new ArrayList<>();
-      cmd.add("pmtiles");
-      cmd.add("extract");
-      cmd.add(pmtilesPath.toAbsolutePath().toString());
-      cmd.add(tmpFile.toAbsolutePath().toString());
-      cmd.add("--bbox=" + bboxArg);
-      cmd.add("--maxzoom=" + maxZoom);
-      if (minZoom > 0) cmd.add("--minzoom=" + minZoom);
-
-      Process proc;
-      try {
-        proc = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-      } catch (IOException e) {
-        LOGGER.warn(
-            "Could not start pmtiles extract for '{}': {}",
-            pmtilesPath.getFileName(),
-            e.getMessage());
-        return;
-      }
-      String output = new String(proc.getInputStream().readAllBytes());
-      int exit;
-      try {
-        exit = proc.waitFor();
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        proc.destroy();
-        return;
-      }
-      if (exit == 0 && Files.exists(tmpFile)) {
+      ExternalTool.Result result =
+          ExternalTool.run(
+              PmtilesCli.extract(
+                  pmtilesPath.toAbsolutePath().toString(), tmpFile, bbox, minZoom, maxZoom),
+              "pmtiles extract",
+              p -> {},
+              ExternalTool.TAIL_LINES);
+      if (result.ok() && Files.exists(tmpFile)) {
         writeEntry(zos, layerId + "/" + pmtilesPath.getFileName().toString(), tmpFile);
       } else {
         LOGGER.warn(
             "pmtiles extract for '{}' failed (exit {}): {}",
             pmtilesPath.getFileName(),
-            exit,
-            output.trim());
+            result.exit(),
+            result.text());
       }
+    } catch (ExternalTool.ToolUnavailableException e) {
+      LOGGER.warn(
+          "Could not start pmtiles extract for '{}': {}",
+          pmtilesPath.getFileName(),
+          e.getMessage());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     } finally {
       try {
         Files.deleteIfExists(tmpFile);

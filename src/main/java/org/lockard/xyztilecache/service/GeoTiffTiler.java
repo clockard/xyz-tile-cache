@@ -1,13 +1,9 @@
 package org.lockard.xyztilecache.service;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.OptionalInt;
@@ -16,6 +12,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.DemDetector;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.elevation.DemRasterCutter;
+import org.lockard.xyztilecache.tools.ExternalTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -140,7 +137,7 @@ public class GeoTiffTiler {
     double groundResolution;
     try {
       Path vrt = work.resolve("mercator.vrt");
-      runOrThrow(
+      ExternalTool.runOrThrow(
           List.of(
               warpCommand,
               "-t_srs",
@@ -260,7 +257,7 @@ public class GeoTiffTiler {
               .formatted(z, width, height));
     }
     Path raster = work.resolve("z" + z + ".bil");
-    runOrThrow(
+    ExternalTool.runOrThrow(
         List.of(
             warpCommand,
             "-t_srs",
@@ -296,27 +293,17 @@ public class GeoTiffTiler {
     Files.deleteIfExists(header);
   }
 
+  /** Stdout of a GDAL command (stderr dropped), without writing .aux.xml sidecars. */
   private static List<String> capture(List<String> cmd, String label)
       throws IOException, InterruptedException {
-    LOGGER.debug("Running {}.", String.join(" ", cmd));
     ProcessBuilder pb = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD);
     // No .aux.xml sidecars (gdalinfo -approx_stats would otherwise write one next to the input).
     pb.environment().put("GDAL_PAM_ENABLED", "NO");
-    Process process = pb.start();
-    List<String> lines = new ArrayList<>();
-    try (BufferedReader reader =
-        new BufferedReader(
-            new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-      String line;
-      while ((line = reader.readLine()) != null) {
-        lines.add(line);
-      }
+    ExternalTool.Result result = ExternalTool.run(pb, label, p -> {}, Integer.MAX_VALUE);
+    if (!result.ok()) {
+      throw new IOException("%s exited %d.".formatted(label, result.exit()));
     }
-    int exit = process.waitFor();
-    if (exit != 0) {
-      throw new IOException("%s exited %d.".formatted(label, exit));
-    }
-    return lines;
+    return result.output();
   }
 
   private static void deleteTree(Path dir) {
@@ -328,24 +315,10 @@ public class GeoTiffTiler {
   }
 
   private boolean isAllByte(Path input) throws IOException, InterruptedException {
-    List<String> cmd = List.of(infoCommand, input.toAbsolutePath().normalize().toString());
-    LOGGER.debug("Running {}.", String.join(" ", cmd));
-    ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
-    Process process = pb.start();
-    List<String> lines = new ArrayList<>();
-    try (BufferedReader reader =
-        new BufferedReader(
-            new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-      String line;
-      while ((line = reader.readLine()) != null) {
-        lines.add(line);
-      }
-    }
-    int exit = process.waitFor();
-    if (exit != 0) {
-      throw new IOException(
-          "gdalinfo exited %d. Output: %s".formatted(exit, String.join("\n", lines)));
-    }
+    List<String> lines =
+        ExternalTool.runOrThrow(
+                List.of(infoCommand, input.toAbsolutePath().normalize().toString()), "gdalinfo")
+            .output();
     boolean sawBand = false;
     for (String line : lines) {
       if (line.startsWith("Band ")) {
@@ -370,7 +343,7 @@ public class GeoTiffTiler {
             input.toAbsolutePath().normalize().toString(),
             vrt.toAbsolutePath().normalize().toString());
     LOGGER.info("Running {}.", String.join(" ", cmd));
-    runOrThrow(cmd, "gdal_translate");
+    ExternalTool.runOrThrow(cmd, "gdal_translate");
   }
 
   private void runGdal2Tiles(Path input, Path outputDir) throws IOException, InterruptedException {
@@ -386,7 +359,7 @@ public class GeoTiffTiler {
             input.toAbsolutePath().normalize().toString(),
             safeOutput.toString());
     LOGGER.info("Running {}.", String.join(" ", cmd));
-    runOrThrow(cmd, "gdal2tiles.py");
+    ExternalTool.runOrThrow(cmd, "gdal2tiles.py");
   }
 
   private Path validateTrustedOutputPath(Path outputDir) {
@@ -397,30 +370,6 @@ public class GeoTiffTiler {
           "Output path is outside configured base directory: " + safeOutput);
     }
     return safeOutput;
-  }
-
-  private static void runOrThrow(List<String> cmd, String label)
-      throws IOException, InterruptedException {
-    ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
-    Process process = pb.start();
-    List<String> tail = new ArrayList<>();
-    try (BufferedReader reader =
-        new BufferedReader(
-            new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-      String line;
-      while ((line = reader.readLine()) != null) {
-        LOGGER.debug("{}: {}", label, line);
-        tail.add(line);
-        if (tail.size() > 50) {
-          tail.removeFirst();
-        }
-      }
-    }
-    int exit = process.waitFor();
-    if (exit != 0) {
-      throw new IOException(
-          "%s exited %d. Output: %s".formatted(label, exit, String.join("\n", tail)));
-    }
   }
 
   public static Result summarize(Path outputDir) throws IOException {

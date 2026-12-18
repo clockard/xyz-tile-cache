@@ -17,6 +17,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.tools.PmtilesCli;
 
 class PmtilesDownloaderTest {
 
@@ -494,7 +495,7 @@ class PmtilesDownloaderTest {
 
   @Test
   void requireValidBoundingBox_null_throws() {
-    assertThatThrownBy(() -> PmtilesDownloader.requireValidBoundingBox(null))
+    assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("required");
   }
@@ -506,7 +507,7 @@ class PmtilesDownloaderTest {
     bbox.setSouth(-90);
     bbox.setEast(180);
     bbox.setNorth(90);
-    assertThatThrownBy(() -> PmtilesDownloader.requireValidBoundingBox(bbox))
+    assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(bbox))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("non-finite");
   }
@@ -518,7 +519,7 @@ class PmtilesDownloaderTest {
     bbox.setSouth(-10);
     bbox.setEast(10);
     bbox.setNorth(10);
-    assertThatThrownBy(() -> PmtilesDownloader.requireValidBoundingBox(bbox))
+    assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(bbox))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");
   }
@@ -530,7 +531,7 @@ class PmtilesDownloaderTest {
     bbox.setSouth(5);
     bbox.setEast(10);
     bbox.setNorth(5);
-    assertThatThrownBy(() -> PmtilesDownloader.requireValidBoundingBox(bbox))
+    assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(bbox))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");
   }
@@ -542,7 +543,7 @@ class PmtilesDownloaderTest {
     bbox.setSouth(-90);
     bbox.setEast(180);
     bbox.setNorth(90);
-    assertThatThrownBy(() -> PmtilesDownloader.requireValidBoundingBox(bbox))
+    assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(bbox))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");
   }
@@ -551,14 +552,14 @@ class PmtilesDownloaderTest {
 
   @Test
   void requireValidMaxZoom_negative_throws() {
-    assertThatThrownBy(() -> PmtilesDownloader.requireValidMaxZoom(-1))
+    assertThatThrownBy(() -> PmtilesCli.requireValidMaxZoom(-1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");
   }
 
   @Test
   void requireValidMaxZoom_over22_throws() {
-    assertThatThrownBy(() -> PmtilesDownloader.requireValidMaxZoom(23))
+    assertThatThrownBy(() -> PmtilesCli.requireValidMaxZoom(23))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");
   }
@@ -567,14 +568,14 @@ class PmtilesDownloaderTest {
 
   @Test
   void safePathArg_unsafeChars_throws() {
-    assertThatThrownBy(() -> PmtilesDownloader.safePathArg(Path.of("/tmp/evil file")))
+    assertThatThrownBy(() -> PmtilesCli.safePathArg(Path.of("/tmp/evil file")))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("unsafe");
   }
 
   @Test
   void safePathArg_safePath_returnsSame() {
-    String safe = PmtilesDownloader.safePathArg(Path.of("/tmp/tiles/region.pmtiles"));
+    String safe = PmtilesCli.safePathArg(Path.of("/tmp/tiles/region.pmtiles"));
     assertThat(safe).isEqualTo("/tmp/tiles/region.pmtiles");
   }
 }

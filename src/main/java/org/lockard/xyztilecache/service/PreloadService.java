@@ -35,6 +35,7 @@ import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
+import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -174,8 +175,8 @@ public class PreloadService {
       }
       // Fail fast on input the pmtiles extract would reject; validating here (before the preload
       // is persisted) keeps a doomed download from ever showing up as RUNNING.
-      PmtilesDownloader.requireValidBoundingBox(boundingBox);
-      PmtilesDownloader.requireValidMaxZoom(maxZoom);
+      PmtilesCli.requireValidBoundingBox(boundingBox);
+      PmtilesCli.requireValidMaxZoom(maxZoom);
     }
 
     Preload preload = new Preload();
