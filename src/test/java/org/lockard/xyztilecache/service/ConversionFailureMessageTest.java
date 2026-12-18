@@ -8,6 +8,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.export.MbtilesConverter;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -39,7 +40,7 @@ class ConversionFailureMessageTest {
   private String messageFor(String cliOutput) throws Exception {
     PmtilesUploadService service =
         serviceWithConverter(
-            new MbtilesConverter("unused") {
+            new MbtilesConverter() {
               @Override
               public void convert(Path mbtiles, Path output) throws java.io.IOException {
                 throw new java.io.IOException(cliOutput);
