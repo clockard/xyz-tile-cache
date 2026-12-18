@@ -250,7 +250,7 @@ class StylePreloadExportTests {
     // Recreate the layer without importing its style (as a YAML layer on an offline box).
     mvc.perform(delete("/layers/exp").with(admin())).andExpect(status().isNoContent());
     layerStore.addLayer(
-        new org.lockard.xyztilecache.model.StyleLayer(
+        TestLayers.styleLayer(
             "exp",
             "exp",
             wireMock.baseUrl() + "/s/style.json",

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 
 class WmsLayerTest {
 
@@ -13,7 +14,7 @@ class WmsLayerTest {
   }
 
   private static WmsLayer layer(String url, String version, Map<String, String> extraParams) {
-    return new WmsLayer(
+    return TestLayers.wmsLayer(
         "wms",
         "WMS",
         url,
@@ -163,7 +164,7 @@ class WmsLayerTest {
     assertThat(param(noTime.buildUrl(3, 1, 2, "2026-08-22T00:00:00Z"), "TIME")).isNull();
 
     WmsLayer withTime =
-        new WmsLayer(
+        TestLayers.wmsLayer(
             "wms",
             "WMS",
             "https://example.com/wms",
@@ -193,7 +194,7 @@ class WmsLayerTest {
   @Test
   void compactConstructor_appliesDefaultsForOmittedFields() {
     WmsLayer sparse =
-        new WmsLayer(
+        TestLayers.wmsLayer(
             "wms",
             "WMS",
             "https://example.com/wms",
@@ -228,7 +229,7 @@ class WmsLayerTest {
     assertThat(layer("https://example.com/wms").tileFileExtension()).isEqualTo("png");
 
     WmsLayer jpeg =
-        new WmsLayer(
+        TestLayers.wmsLayer(
             "wms",
             "WMS",
             "https://example.com/wms",

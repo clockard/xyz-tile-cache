@@ -174,7 +174,7 @@ class LayerStoreTest {
     updated.setMaxZoom(10);
     layerStore.updateLayer("base", updated.toLayer());
 
-    assertThat(layerStore.getLayers().get("base").getMaxZoom()).isEqualTo(10);
+    assertThat(layerStore.getLayers().get("base").maxZoom()).isEqualTo(10);
     assertThat(tempDir.resolve("layers.json")).content().contains("base");
   }
 

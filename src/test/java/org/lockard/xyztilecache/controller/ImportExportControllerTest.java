@@ -462,7 +462,7 @@ class ImportExportControllerTest {
         .andExpect(jsonPath("$.tilesWritten").value(1));
 
     assertThat(layerStore.getLayer("imported-fresh")).isPresent();
-    assertThat(layerStore.getLayer("imported-fresh").get().getMaxZoom()).isEqualTo(7);
+    assertThat(layerStore.getLayer("imported-fresh").get().maxZoom()).isEqualTo(7);
     Path tile = Paths.get(tileDir.getAbsolutePath(), "imported-fresh", "3", "4", "5.png");
     assertThat(Files.readAllBytes(tile)).containsExactly(10, 11);
   }
@@ -555,7 +555,7 @@ class ImportExportControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layersAdded[0]").value("imported-by-dirname"));
     assertThat(layerStore.getLayer("imported-by-dirname")).isPresent();
-    assertThat(layerStore.getLayer("imported-by-dirname").get().getName())
+    assertThat(layerStore.getLayer("imported-by-dirname").get().name())
         .isEqualTo("imported-by-dirname");
   }
 
@@ -687,7 +687,7 @@ class ImportExportControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layersAdded[0]").value("dir-name"));
     assertThat(layerStore.getLayer("dir-name")).isPresent();
-    assertThat(layerStore.getLayer("dir-name").get().getName()).isEqualTo("original-name");
+    assertThat(layerStore.getLayer("dir-name").get().name()).isEqualTo("original-name");
   }
 
   // ── VECTOR_PMTILES bbox and cached tile export ────────────────────────────

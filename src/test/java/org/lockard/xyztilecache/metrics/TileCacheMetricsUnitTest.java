@@ -9,10 +9,10 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
-import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 
@@ -32,7 +32,7 @@ class TileCacheMetricsUnitTest {
     layerStore = mock(LayerStore.class);
 
     Layer osm =
-        new XyzLayer(
+        TestLayers.xyzLayer(
             "osm",
             "osm",
             "https://example.com/{z}/{x}/{y}.png",

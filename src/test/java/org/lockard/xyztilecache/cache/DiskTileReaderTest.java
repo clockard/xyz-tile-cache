@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.XyzLayer;
@@ -54,7 +55,7 @@ class DiskTileReaderTest {
   }
 
   private static XyzLayer layer(int expirationMinutes) {
-    return new XyzLayer(
+    return TestLayers.xyzLayer(
         "test", "test", null, null, 22, 0, expirationMinutes, List.of(), List.of(), Map.of(), null);
   }
 

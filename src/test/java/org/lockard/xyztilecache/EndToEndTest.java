@@ -142,7 +142,7 @@ class EndToEndTest {
             new HttpEntity<>(update, jsonAdminHeaders()),
             Layer.class);
     assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(updated.getBody().getMaxZoom()).isEqualTo(12);
+    assertThat(updated.getBody().maxZoom()).isEqualTo(12);
 
     // Delete
     ResponseEntity<Void> deleted =

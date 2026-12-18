@@ -15,7 +15,6 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleSource;
-import org.lockard.xyztilecache.model.TileSourceInfo;
 import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.service.StyleFiles;
@@ -39,7 +38,9 @@ class StyleLayerUnitTest {
 
   @Test
   void defaultsAndValidation() {
-    var l = new StyleLayer("s", "S", "https://x/style.json", null, 0, 0, null, 0, 0, 0, null, null);
+    var l =
+        TestLayers.styleLayer(
+            "s", "S", "https://x/style.json", null, 0, 0, null, 0, 0, 0, null, null);
     assertThat(l.format()).isEqualTo("png");
     assertThat(l.tileSize()).isEqualTo(256);
     assertThat(l.scale()).isEqualTo(1);
@@ -47,16 +48,20 @@ class StyleLayerUnitTest {
     assertThat(l.tileFileExtension()).isEqualTo("png");
     assertThat(l.sourceType()).isEqualTo(Layer.SourceType.STYLE);
     assertThat(l.withId("q").id()).isEqualTo("q");
-    assertThat(new StyleLayer("s", "S", "u", "jpeg", 512, 2, null, 0, 0, 0, null, null).format())
+    assertThat(
+            TestLayers.styleLayer("s", "S", "u", "jpeg", 512, 2, null, 0, 0, 0, null, null)
+                .format())
         .isEqualTo("jpg");
-    assertThatThrownBy(() -> new StyleLayer("s", "S", "u", "gif", 0, 0, null, 0, 0, 0, null, null))
+    assertThatThrownBy(
+            () -> TestLayers.styleLayer("s", "S", "u", "gif", 0, 0, null, 0, 0, 0, null, null))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
   void subSourcesExpireLikeTheirStyleLayer() {
     var parent =
-        new StyleLayer("s", "S", "https://x/style.json", null, 0, 0, null, 0, 0, 90, null, null);
+        TestLayers.styleLayer(
+            "s", "S", "https://x/style.json", null, 0, 0, null, 0, 0, 90, null, null);
     var xyz = new StyleSource("v", "https://x/{z}/{x}/{y}.pbf", null, 14, null);
     var pmtiles = new StyleSource("p", "https://x/a.pmtiles", null, 14, null, StyleSource.PMTILES);
     assertThat(xyz.toTileLayer(parent).tileExpirationMinutes()).isEqualTo(90);
@@ -66,7 +71,7 @@ class StyleLayerUnitTest {
   @Test
   void jsonRoundTrip() throws Exception {
     var l =
-        new StyleLayer(
+        TestLayers.styleLayer(
             "s",
             "S",
             "https://x/s.json?view=topo",
@@ -86,7 +91,7 @@ class StyleLayerUnitTest {
   @Test
   void excludedSources_roundTripAndDecideReimport() throws Exception {
     var a =
-        new StyleLayer(
+        TestLayers.styleLayer(
             "s",
             "S",
             "https://x/s.json",
@@ -103,7 +108,7 @@ class StyleLayerUnitTest {
     Layer read = MAPPER.readValue(MAPPER.writeValueAsString(a), Layer.class);
     assertThat(read).isEqualTo(a);
     var reordered =
-        new StyleLayer(
+        TestLayers.styleLayer(
             "s",
             "Renamed",
             "https://x/s.json",
@@ -118,19 +123,20 @@ class StyleLayerUnitTest {
             null,
             List.of("dem", "osm"));
     assertThat(a.sameStyleAs(reordered)).isTrue();
-    var fewer = new StyleLayer("s", "S", "https://x/s.json", null, 0, 0, null, 0, 0, 0, null, null);
+    var fewer =
+        TestLayers.styleLayer("s", "S", "https://x/s.json", null, 0, 0, null, 0, 0, 0, null, null);
     assertThat(fewer.excludedSources()).isEmpty();
     assertThat(a.sameStyleAs(fewer)).isFalse();
     assertThat(fewer.sameStyleAs(fewer.withId("t"))).isTrue();
     var otherUrl =
-        new StyleLayer("s", "S", "https://x/t.json", null, 0, 0, null, 0, 0, 0, null, null);
+        TestLayers.styleLayer("s", "S", "https://x/t.json", null, 0, 0, null, 0, 0, 0, null, null);
     assertThat(fewer.sameStyleAs(otherUrl)).isFalse();
   }
 
   @Test
   void excludedLayers_roundTrip_andDoNotForceReimport() throws Exception {
     var l =
-        new StyleLayer(
+        TestLayers.styleLayer(
             "s",
             "S",
             "https://x/s.json",
@@ -147,7 +153,7 @@ class StyleLayerUnitTest {
             List.of("background", "land_area"));
     assertThat(MAPPER.readValue(MAPPER.writeValueAsString(l), Layer.class)).isEqualTo(l);
     var withoutLayers =
-        new StyleLayer(
+        TestLayers.styleLayer(
             "s", "S", "https://x/s.json", null, 0, 0, null, 0, 0, 0, null, null, List.of("osm"));
     assertThat(withoutLayers.excludedLayers()).isEmpty();
     // Layers are left out when the style is served: no re-import needed.
@@ -195,9 +201,9 @@ class StyleLayerUnitTest {
     LayerStore store = mock(LayerStore.class);
     StyleFiles files = mock(StyleFiles.class);
     var parent =
-        new StyleLayer(
+        TestLayers.styleLayer(
             "chart", "Chart", "u", null, 0, 0, null, 0, 0, 0, List.of("alice"), List.of());
-    var info = new TileSourceInfo(4, null, null, null, null, null, "pbf");
+    var info = TestLayers.tileSourceInfo(4, null, null, null, null, null, "pbf");
     var manifest =
         new StyleManifest(
             Map.of(

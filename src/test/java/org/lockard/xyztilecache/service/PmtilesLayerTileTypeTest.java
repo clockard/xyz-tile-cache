@@ -8,9 +8,9 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -77,12 +77,13 @@ class PmtilesLayerTileTypeTest {
   }
 
   private Layer pmtilesLayer(String id) {
-    return new PmtilesLayer(id, id, null, null, 14, 0, 0, List.of(), List.of());
+    return TestLayers.pmtilesLayer(id, id, null, null, 14, 0, 0, List.of(), List.of());
   }
 
   /** A layer whose configured source is a local archive at {@code sourcePath}. */
   private Layer pmtilesLayer(String id, Path sourcePath) {
-    return new PmtilesLayer(id, id, sourcePath.toString(), null, 14, 0, 0, List.of(), List.of());
+    return TestLayers.pmtilesLayer(
+        id, id, sourcePath.toString(), null, 14, 0, 0, List.of(), List.of());
   }
 
   @Test

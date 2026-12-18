@@ -23,64 +23,12 @@ public record PmtilesLayer(
     @JsonProperty("encoding") String encoding,
     @JsonProperty("sourceResolution") ResolutionRange sourceResolution)
     implements Layer {
-  // Every component is annotated explicitly: Jackson 3 links a record component to its
-  // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
 
   public PmtilesLayer {
     // JSON API callers may omit maxZoom (primitive default 0), which would 404 every z>0 tile.
     if (maxZoom <= 0) maxZoom = 15;
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
-  }
-
-  /** Archive without an elevation encoding. */
-  public PmtilesLayer(
-      String id,
-      String name,
-      String urlTemplate,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups) {
-    this(
-        id,
-        name,
-        urlTemplate,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        null);
-  }
-
-  /** Without a recorded source resolution. */
-  public PmtilesLayer(
-      String id,
-      String name,
-      String urlTemplate,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups,
-      String encoding) {
-    this(
-        id,
-        name,
-        urlTemplate,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        encoding,
-        null);
   }
 
   @Override

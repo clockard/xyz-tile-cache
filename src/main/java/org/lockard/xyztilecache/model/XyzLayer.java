@@ -26,8 +26,6 @@ public record XyzLayer(
     @JsonProperty("sourceInfo") TileSourceInfo sourceInfo,
     @JsonProperty("policy") LayerPolicy policy)
     implements Layer {
-  // Every component is annotated explicitly: Jackson 3 links a record component to its
-  // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
 
   public XyzLayer {
     policy = LayerPolicy.orNull(policy);
@@ -37,64 +35,6 @@ public record XyzLayer(
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);
     allowedGroups = allowedGroups == null ? List.of() : List.copyOf(allowedGroups);
     headers = headers == null ? Map.of() : Map.copyOf(headers);
-  }
-
-  /** Layer without a {@link LayerPolicy}. */
-  public XyzLayer(
-      String id,
-      String name,
-      String urlTemplate,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups,
-      Map<String, String> headers,
-      String timeFormat,
-      TileSourceInfo sourceInfo) {
-    this(
-        id,
-        name,
-        urlTemplate,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        headers,
-        timeFormat,
-        sourceInfo,
-        null);
-  }
-
-  /** Layer without TileJSON metadata (the shape used before vector XYZ sources). */
-  public XyzLayer(
-      String id,
-      String name,
-      String urlTemplate,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups,
-      Map<String, String> headers,
-      String timeFormat) {
-    this(
-        id,
-        name,
-        urlTemplate,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        headers,
-        timeFormat,
-        null);
   }
 
   @Override

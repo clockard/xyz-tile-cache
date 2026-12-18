@@ -24,13 +24,13 @@ import org.lockard.xyztilecache.handler.TileSourceHandler;
 import org.lockard.xyztilecache.handler.TileSourceHandlerRegistry;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
-import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.TileResult;
 
 class DemTileServiceTest {
 
   private final TileSourceHandler handler = mock(TileSourceHandler.class);
-  private final Layer dem = new LocalLayer("dem", "dem", null, 3, 0, 0, null, null, "terrarium");
+  private final Layer dem =
+      TestLayers.localLayer("dem", "dem", null, 3, 0, 0, null, null, "terrarium");
   private DemTileService service;
 
   @BeforeEach
@@ -78,7 +78,7 @@ class DemTileServiceTest {
   @Test
   void transientFailuresOfOnlineLayersAreErrorsNotHoles() throws IOException {
     Layer online =
-        new org.lockard.xyztilecache.model.XyzLayer(
+        TestLayers.xyzLayer(
             "on",
             "on",
             "https://h/{z}/{x}/{y}.png",
@@ -90,8 +90,7 @@ class DemTileServiceTest {
             null,
             null,
             null,
-            new org.lockard.xyztilecache.model.TileSourceInfo(
-                null, null, "terrarium", null, null, null));
+            TestLayers.tileSourceInfo(null, null, "terrarium", null, null, null));
     when(handler.sourceTypes()).thenReturn(Set.of(Layer.SourceType.LOCAL, Layer.SourceType.XYZ));
     service =
         new DemTileService(new TileSourceHandlerRegistry(List.of(handler)), new XyzConfiguration());

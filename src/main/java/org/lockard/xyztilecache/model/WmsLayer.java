@@ -46,8 +46,6 @@ public record WmsLayer(
     @JsonProperty("timeFormat") String timeFormat,
     @JsonProperty("policy") LayerPolicy policy)
     implements Layer {
-  // Every component is annotated explicitly: Jackson 3 links a record component to its
-  // @JsonIgnore'd legacy alias getter in Layer (getId() etc.) and would drop it on read.
 
   private static final String CRS = "EPSG:3857";
   private static final String VERSION_1_1_1 = "1.1.1";
@@ -66,50 +64,6 @@ public record WmsLayer(
     headers = headers == null ? Map.of() : Map.copyOf(headers);
     // Sorted so a generated URL is stable across runs, which keeps tests and logs readable.
     wmsExtraParams = wmsExtraParams == null ? Map.of() : Map.copyOf(new TreeMap<>(wmsExtraParams));
-  }
-
-  /** Layer without a {@link LayerPolicy}. */
-  public WmsLayer(
-      String id,
-      String name,
-      String urlTemplate,
-      String attribution,
-      int maxZoom,
-      int initZoom,
-      int tileExpirationMinutes,
-      List<String> allowedUsers,
-      List<String> allowedGroups,
-      Map<String, String> headers,
-      String wmsLayers,
-      String wmsStyles,
-      String wmsFormat,
-      String wmsVersion,
-      boolean wmsTransparent,
-      int wmsTileSize,
-      boolean wmsTime,
-      Map<String, String> wmsExtraParams,
-      String timeFormat) {
-    this(
-        id,
-        name,
-        urlTemplate,
-        attribution,
-        maxZoom,
-        initZoom,
-        tileExpirationMinutes,
-        allowedUsers,
-        allowedGroups,
-        headers,
-        wmsLayers,
-        wmsStyles,
-        wmsFormat,
-        wmsVersion,
-        wmsTransparent,
-        wmsTileSize,
-        wmsTime,
-        wmsExtraParams,
-        timeFormat,
-        null);
   }
 
   @Override

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.geocoder.GeocoderArea.GeoBox;
@@ -432,7 +433,7 @@ class GeocoderBuildServiceTest {
   @Test
   void indexesWorldDownloads() throws Exception {
     org.lockard.xyztilecache.model.Layer layer =
-        new org.lockard.xyztilecache.model.PmtilesLayer(
+        TestLayers.pmtilesLayer(
             "protomaps",
             "Protomaps",
             "https://example.com/{date}.pmtiles",
