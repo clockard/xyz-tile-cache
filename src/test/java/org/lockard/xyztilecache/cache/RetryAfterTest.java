@@ -22,7 +22,7 @@ class RetryAfterTest {
 
   @Test
   void limiterSpacesReservations() {
-    UpstreamThrottle.Limiter limiter = new UpstreamThrottle.Limiter(10);
+    RateLimiter limiter = RateLimiter.perSecond(10);
     assertThat(limiter.reserve(0)).isZero();
     // The next slot is ~100 ms away: refused within 10 ms, granted within a second.
     assertThat(limiter.reserve(Duration.ofMillis(10).toNanos())).isEqualTo(-1);

@@ -21,7 +21,10 @@ class NominatimProxyTest {
   NominatimProxy proxy(XyzConfiguration config) {
     config.setBaseTileDirectory(dir.toString());
     GeocoderService geocoder = new GeocoderService(config, null, new LayerAccessService(config));
-    return new NominatimProxy(config, new UpstreamThrottle(config), geocoder);
+    return new NominatimProxy(
+        config,
+        new org.lockard.xyztilecache.service.HttpFetcher(config, new UpstreamThrottle(config)),
+        geocoder);
   }
 
   @Test

@@ -3,11 +3,8 @@ package org.lockard.xyztilecache.service;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
-import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -34,7 +31,6 @@ import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
@@ -68,17 +64,18 @@ public class PmtilesManager {
   /** Null in unit tests that need no STYLE layers. */
   private final StyleFiles styleFiles;
 
-  public PmtilesManager(
-      LayerStore layerStore, XyzConfiguration xyzConfig, TileInventoryStore inventory) {
-    this(layerStore, xyzConfig, inventory, null);
-  }
+  private final HttpFetcher http;
+  private final PmtilesSourceUrls sourceUrls;
 
-  @Autowired
   public PmtilesManager(
       LayerStore layerStore,
       XyzConfiguration xyzConfig,
       TileInventoryStore inventory,
-      StyleFiles styleFiles) {
+      StyleFiles styleFiles,
+      HttpFetcher http,
+      PmtilesSourceUrls sourceUrls) {
+    this.http = http;
+    this.sourceUrls = sourceUrls;
     this.layerStore = layerStore;
     this.xyzConfig = xyzConfig;
     this.inventory = inventory;
@@ -403,17 +400,13 @@ public class PmtilesManager {
 
   private void openRemoteReader(String layerId, String sourceUrl) {
     if (sourceUrl == null || sourceUrl.isBlank()) return;
-    HttpClient httpClient =
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.of(xyzConfig.getTileTimeoutSeconds(), ChronoUnit.SECONDS))
-            .build();
     // Resolved lazily: a {date} template is probed for the newest published build on first use,
     // not at startup.
     RemotePmtilesReader reader =
         new RemotePmtilesReader(
-            () -> PmtilesDownloader.resolveSourceUrl(sourceUrl),
-            httpClient,
+            () -> sourceUrls.resolve(sourceUrl),
+            http.client(),
+            http.userAgent(),
             xyzConfig.getTileTimeoutSeconds());
     remoteReaders.put(layerId, reader);
     LOGGER.info("Opened remote PMTiles reader for layer '{}': {}", layerId, sourceUrl);

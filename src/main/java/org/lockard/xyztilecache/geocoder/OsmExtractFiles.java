@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -12,11 +11,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import org.lockard.xyztilecache.cache.UpstreamThrottle;
+import org.lockard.xyztilecache.cache.RetryAfter;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.service.HttpFetcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -37,18 +36,13 @@ public class OsmExtractFiles {
 
   private final XyzConfiguration configuration;
   private final GeocoderService geocoder;
-  private final UpstreamThrottle throttle;
-  private final HttpClient http =
-      HttpClient.newBuilder()
-          .followRedirects(HttpClient.Redirect.NORMAL)
-          .connectTimeout(Duration.ofSeconds(30))
-          .build();
+  private final HttpFetcher http;
 
   public OsmExtractFiles(
-      XyzConfiguration configuration, GeocoderService geocoder, UpstreamThrottle throttle) {
+      XyzConfiguration configuration, GeocoderService geocoder, HttpFetcher http) {
     this.configuration = configuration;
     this.geocoder = geocoder;
-    this.throttle = throttle;
+    this.http = http;
   }
 
   /** The area's extract on disk, if any. */
@@ -123,7 +117,7 @@ public class OsmExtractFiles {
     try {
       for (int attempt = 1; ; attempt++) {
         HttpResponse<InputStream> response =
-            http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            http.client().send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream in = response.body()) {
           if (BUSY.contains(response.statusCode()) && attempt < ATTEMPTS) {
             long wait =
@@ -132,7 +126,8 @@ public class OsmExtractFiles {
                     response
                         .headers()
                         .firstValue("Retry-After")
-                        .map(OsmExtractFiles::seconds)
+                        .flatMap(RetryAfter::parse)
+                        .map(d -> Math.max(1, d.toSeconds()))
                         .orElse(10L * attempt));
             progress.update("server busy, retrying in " + wait + " s", attempt, ATTEMPTS);
             LOGGER.info(
@@ -167,20 +162,9 @@ public class OsmExtractFiles {
     }
   }
 
-  private static long seconds(String retryAfter) {
-    try {
-      return Math.max(1, Long.parseLong(retryAfter.trim()));
-    } catch (NumberFormatException e) {
-      return 10;
-    }
-  }
-
   /** A GET with the cache's User-Agent. */
   public HttpRequest get(String url) {
-    return HttpRequest.newBuilder(URI.create(url))
-        .GET()
-        .header("User-Agent", throttle.userAgent())
-        .build();
+    return http.request(URI.create(url)).GET().build();
   }
 
   /**

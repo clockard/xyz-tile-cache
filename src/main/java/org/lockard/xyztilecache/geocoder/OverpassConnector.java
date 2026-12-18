@@ -11,8 +11,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import org.lockard.xyztilecache.cache.UpstreamThrottle;
+import org.lockard.xyztilecache.cache.RateLimiter;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.service.HttpFetcher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,15 +28,14 @@ public class OverpassConnector implements SourceConnector {
 
   private final XyzConfiguration configuration;
   private final OsmExtractFiles files;
-  private final UpstreamThrottle throttle;
-  private final Object spacing = new Object();
-  private long lastQueryMillis;
+  private final HttpFetcher http;
+  private volatile RateLimiter spacing;
 
   public OverpassConnector(
-      XyzConfiguration configuration, OsmExtractFiles files, UpstreamThrottle throttle) {
+      XyzConfiguration configuration, OsmExtractFiles files, HttpFetcher http) {
     this.configuration = configuration;
     this.files = files;
-    this.throttle = throttle;
+    this.http = http;
   }
 
   private XyzConfiguration.Overpass settings() {
@@ -129,10 +129,8 @@ public class OverpassConnector implements SourceConnector {
   }
 
   private HttpRequest request(GeocoderArea.GeoBox bbox) {
-    String ua = settings().getUserAgent();
-    return HttpRequest.newBuilder(URI.create(settings().getUrl()))
+    return http.request(URI.create(settings().getUrl()), settings().getUserAgent())
         .timeout(Duration.ofSeconds(settings().getTimeoutSeconds() + 60L))
-        .header("User-Agent", ua == null || ua.isBlank() ? throttle.userAgent() : ua)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .POST(
             HttpRequest.BodyPublishers.ofString(
@@ -142,14 +140,17 @@ public class OverpassConnector implements SourceConnector {
 
   /** One query at a time, {@code minIntervalMs} apart, for the whole instance. */
   private void awaitTurn(BuildProgress progress) throws InterruptedException {
-    synchronized (spacing) {
-      long wait = lastQueryMillis + settings().getMinIntervalMs() - System.currentTimeMillis();
-      while (wait > 0) {
-        if (progress.cancelled()) throw new InterruptedException("Build cancelled.");
-        Thread.sleep(Math.min(wait, 200));
-        wait = lastQueryMillis + settings().getMinIntervalMs() - System.currentTimeMillis();
+    if (spacing == null) {
+      synchronized (this) {
+        if (spacing == null) {
+          spacing = RateLimiter.every(Duration.ofMillis(settings().getMinIntervalMs()));
+        }
       }
-      lastQueryMillis = System.currentTimeMillis();
+    }
+    long deadline = System.nanoTime() + spacing.reserve(Long.MAX_VALUE);
+    while (System.nanoTime() < deadline) {
+      if (progress.cancelled()) throw new InterruptedException("Build cancelled.");
+      Thread.sleep(Math.min(200, Math.max(1, (deadline - System.nanoTime()) / 1_000_000)));
     }
   }
 

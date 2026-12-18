@@ -28,6 +28,7 @@ public class RemotePmtilesReader {
 
   private volatile String url;
   private final HttpClient httpClient;
+  private final String userAgent;
   private final int timeoutSeconds;
 
   private volatile PmtilesHeader header;
@@ -38,19 +39,22 @@ public class RemotePmtilesReader {
   private volatile long lastInitAttemptMs = 0L;
   private volatile long nextBackoffMs = INITIAL_BACKOFF_MS;
 
-  public RemotePmtilesReader(String url, HttpClient httpClient, int timeoutSeconds) {
-    this(() -> url, httpClient, timeoutSeconds);
+  public RemotePmtilesReader(
+      String url, HttpClient httpClient, String userAgent, int timeoutSeconds) {
+    this(() -> url, httpClient, userAgent, timeoutSeconds);
   }
 
   /**
+   * @param userAgent sent with every range request (tile-usage policies ask clients to identify)
    * @param urlSource the archive URL, resolved lazily on first use (and on each retry), e.g. a
    *     {@code {date}} template resolved to the newest published build
    */
   public RemotePmtilesReader(
-      Supplier<String> urlSource, HttpClient httpClient, int timeoutSeconds) {
+      Supplier<String> urlSource, HttpClient httpClient, String userAgent, int timeoutSeconds) {
     this.urlSource = urlSource;
     this.url = null;
     this.httpClient = httpClient;
+    this.userAgent = userAgent;
     this.timeoutSeconds = timeoutSeconds;
     this.leafCache = Caffeine.newBuilder().maximumSize(64).build();
   }
@@ -186,6 +190,7 @@ public class RemotePmtilesReader {
     HttpRequest request =
         HttpRequest.newBuilder(URI.create(url))
             .header("Range", "bytes=" + offset + "-" + (offset + length - 1))
+            .header("User-Agent", userAgent)
             .GET()
             .timeout(Duration.of(timeoutSeconds, ChronoUnit.SECONDS))
             .build();

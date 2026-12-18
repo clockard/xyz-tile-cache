@@ -8,10 +8,10 @@ import java.time.format.DateTimeParseException;
 import java.util.Optional;
 
 /** Parses an HTTP {@code Retry-After} header: delay seconds, or an HTTP date. */
-final class RetryAfter {
+public final class RetryAfter {
   private RetryAfter() {}
 
-  static Optional<Duration> parse(String value) {
+  public static Optional<Duration> parse(String value) {
     return parse(value, Instant.now());
   }
 

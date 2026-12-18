@@ -57,6 +57,12 @@ class RemotePmtilesReaderTest {
     // z=0, x=0, y=0 is in test_fixture_1.pmtiles
     Optional<TileResult> result = reader.getTile(0, 0, 0);
     assertThat(result).isPresent();
+    // Range requests identify the cache, as tile-usage policies ask.
+    wireMock.verify(
+        com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(
+                com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching("/.*\\.pmtiles"))
+            .withHeader(
+                "User-Agent", com.github.tomakehurst.wiremock.client.WireMock.equalTo("xyz-test")));
     assertThat(result.get().data()).isNotEmpty();
   }
 
@@ -97,7 +103,8 @@ class RemotePmtilesReaderTest {
     // Port 1 is privileged and never open — connection refused → IOException in fetchRange
     // ensureInitialized catches it, leaves header null → getTile returns empty
     RemotePmtilesReader reader =
-        new RemotePmtilesReader("http://localhost:1/test.pmtiles", HttpClient.newHttpClient(), 2);
+        new RemotePmtilesReader(
+            "http://localhost:1/test.pmtiles", HttpClient.newHttpClient(), "xyz-test", 2);
     assertThat(reader.getTile(0, 0, 0)).isEmpty();
   }
 
@@ -117,7 +124,10 @@ class RemotePmtilesReaderTest {
         get(urlEqualTo("/recoverable.pmtiles")).willReturn(aResponse().withStatus(500)));
     RemotePmtilesReader reader =
         new RemotePmtilesReader(
-            wireMock.baseUrl() + "/recoverable.pmtiles", HttpClient.newHttpClient(), 10);
+            wireMock.baseUrl() + "/recoverable.pmtiles",
+            HttpClient.newHttpClient(),
+            "xyz-test",
+            10);
 
     // First call: init fails, header stays null
     assertThat(reader.getTile(0, 0, 0)).isEmpty();
@@ -139,7 +149,7 @@ class RemotePmtilesReaderTest {
     wireMock.stubFor(get(urlEqualTo("/locked.pmtiles")).willReturn(aResponse().withStatus(500)));
     RemotePmtilesReader reader =
         new RemotePmtilesReader(
-            wireMock.baseUrl() + "/locked.pmtiles", HttpClient.newHttpClient(), 10);
+            wireMock.baseUrl() + "/locked.pmtiles", HttpClient.newHttpClient(), "xyz-test", 10);
 
     assertThat(reader.getTile(0, 0, 0)).isEmpty();
     int requestsAfterFirst = wireMock.getAllServeEvents().size();
@@ -155,13 +165,19 @@ class RemotePmtilesReaderTest {
     // RemotePmtilesReader accepts both.
     RemotePmtilesReader reader =
         new RemotePmtilesReader(
-            wireMock.baseUrl() + "/test-200.pmtiles", HttpClient.newHttpClient(), 10);
+            wireMock.baseUrl() + "/test-200.pmtiles", HttpClient.newHttpClient(), "xyz-test", 10);
     Optional<TileResult> result = reader.getTile(0, 0, 0);
     assertThat(result).isPresent();
+    // Range requests identify the cache, as tile-usage policies ask.
+    wireMock.verify(
+        com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(
+                com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching("/.*\\.pmtiles"))
+            .withHeader(
+                "User-Agent", com.github.tomakehurst.wiremock.client.WireMock.equalTo("xyz-test")));
   }
 
   private RemotePmtilesReader newReader() {
     return new RemotePmtilesReader(
-        wireMock.baseUrl() + "/test.pmtiles", HttpClient.newHttpClient(), 10);
+        wireMock.baseUrl() + "/test.pmtiles", HttpClient.newHttpClient(), "xyz-test", 10);
   }
 }
