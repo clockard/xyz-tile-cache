@@ -13,6 +13,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.store.TileInventoryStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -107,7 +108,7 @@ public class PmtilesUploadService {
       PmtilesTileType layerType = requireSingleTileType(staged, existingType);
       return moveIntoLayer(layerId, staged, layerType);
     } finally {
-      deleteRecursively(staging);
+      FileOps.deleteTreeQuietly(staging);
     }
   }
 
@@ -266,7 +267,7 @@ public class PmtilesUploadService {
   private void requireDiskSpace() throws IOException {
     Path baseDir = Path.of(configuration.getBaseTileDirectory());
     Files.createDirectories(baseDir);
-    if (Files.getFileStore(baseDir).getUsableSpace() < configuration.getMinFreeDiskBytes()) {
+    if (FileOps.usableSpace(baseDir) < configuration.getMinFreeDiskBytes()) {
       throw new UploadRejectedException("Not enough free disk space to accept this upload.");
     }
   }
@@ -301,22 +302,5 @@ public class PmtilesUploadService {
       }
     }
     return java.util.Arrays.equals(head, magic);
-  }
-
-  private static void deleteRecursively(Path root) {
-    try (var paths = Files.walk(root)) {
-      paths
-          .sorted(java.util.Comparator.reverseOrder())
-          .forEach(
-              p -> {
-                try {
-                  Files.deleteIfExists(p);
-                } catch (IOException e) {
-                  LOGGER.debug("Could not delete staging file {}", p);
-                }
-              });
-    } catch (IOException e) {
-      LOGGER.warn("Could not clean staging directory {}", root, e);
-    }
   }
 }

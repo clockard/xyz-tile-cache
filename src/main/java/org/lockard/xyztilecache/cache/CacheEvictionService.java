@@ -19,6 +19,7 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -176,7 +177,7 @@ public class CacheEvictionService {
     if (!configuration.getCache().isEvictForFreeSpace()) return 0;
     long floor = configuration.getMinFreeDiskBytes();
     try {
-      long free = Files.getFileStore(baseDir()).getUsableSpace();
+      long free = FileOps.usableSpace(baseDir());
       if (free >= floor) return 0;
       return floor + floor / 10 - free;
     } catch (IOException e) {

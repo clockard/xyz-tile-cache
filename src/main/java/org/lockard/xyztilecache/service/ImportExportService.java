@@ -34,6 +34,7 @@ import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.tools.ExternalTool;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -516,7 +517,7 @@ public class ImportExportService {
    */
   private long copyEntry(InputStream in, Path target, Path baseDir, long[] budget)
       throws IOException {
-    long freeBytes = Files.getFileStore(baseDir).getUsableSpace();
+    long freeBytes = FileOps.usableSpace(baseDir);
     if (freeBytes < configuration.getMinFreeDiskBytes()) {
       throw new IOException("Insufficient free disk space to import; aborting.");
     }

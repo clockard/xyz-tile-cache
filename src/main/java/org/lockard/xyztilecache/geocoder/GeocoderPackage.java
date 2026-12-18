@@ -14,6 +14,7 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.service.PackageSection;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
@@ -193,7 +194,7 @@ public class GeocoderPackage implements PackageSection {
       try {
         GeocoderIndex.open(indexDir).close();
       } catch (IOException ex) {
-        GeocoderService.deleteTree(indexDir);
+        FileOps.deleteTree(indexDir);
         throw new IllegalArgumentException(
             "Geocoder area " + id + ": the packaged index is unreadable.");
       }
@@ -207,7 +208,7 @@ public class GeocoderPackage implements PackageSection {
     public void abort() {
       for (Path dir : staging.values()) {
         try {
-          GeocoderService.deleteTree(dir);
+          FileOps.deleteTree(dir);
         } catch (IOException e) {
           LOGGER.debug("Could not delete {}: {}", dir, e.getMessage());
         }

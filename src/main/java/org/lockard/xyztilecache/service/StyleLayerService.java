@@ -44,6 +44,7 @@ import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtiles.RemotePmtilesReader;
 import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
 import org.lockard.xyztilecache.store.LayerStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -155,7 +156,7 @@ public class StyleLayerService {
           throw e;
         }
       } finally {
-        StyleFiles.deleteRecursively(staging);
+        FileOps.deleteTree(staging);
       }
       return layer;
     } finally {
@@ -199,7 +200,7 @@ public class StyleLayerService {
       layerStore.updateLayer(id, updated);
       install(id, staging);
     } finally {
-      StyleFiles.deleteRecursively(staging);
+      FileOps.deleteTree(staging);
     }
     return updated;
   }
@@ -243,13 +244,13 @@ public class StyleLayerService {
               StyleFiles.SPRITE,
               StyleFiles.DATA,
               StyleFiles.STYLES)) {
-        StyleFiles.deleteRecursively(layerDir.resolve(name));
+        FileOps.deleteTree(layerDir.resolve(name));
       }
       Path sourcesDir = layerDir.resolve(StyleFiles.SOURCES);
       if (Files.isDirectory(sourcesDir)) {
         try (var dirs = Files.list(sourcesDir)) {
           for (Path d : dirs.toList()) {
-            if (!keep.contains(d.getFileName().toString())) StyleFiles.deleteRecursively(d);
+            if (!keep.contains(d.getFileName().toString())) FileOps.deleteTree(d);
           }
         }
       }
@@ -269,7 +270,7 @@ public class StyleLayerService {
       events.publishEvent(new StyleRefreshedEvent(id));
       return fresh;
     } finally {
-      StyleFiles.deleteRecursively(staging);
+      FileOps.deleteTree(staging);
     }
   }
 
@@ -303,7 +304,7 @@ public class StyleLayerService {
       try {
         install(id, staging);
       } finally {
-        StyleFiles.deleteRecursively(staging);
+        FileOps.deleteTree(staging);
       }
     } catch (Exception e) {
       LOGGER.error("Failed to import style for layer '{}': {}", id, e.getMessage());
@@ -512,7 +513,7 @@ public class StyleLayerService {
       importInto(layer, staging);
       return staging;
     } catch (IOException | RuntimeException e) {
-      StyleFiles.deleteRecursively(staging);
+      FileOps.deleteTree(staging);
       throw e;
     }
   }
@@ -835,8 +836,7 @@ public class StyleLayerService {
 
   private boolean hasFreeDiskSpace() {
     try {
-      long free =
-          Files.getFileStore(Paths.get(configuration.getBaseTileDirectory())).getUsableSpace();
+      long free = FileOps.usableSpace(Paths.get(configuration.getBaseTileDirectory()));
       if (free < configuration.getMinFreeDiskBytes()) {
         LOGGER.warn(
             "Free disk space ({} MB) is below minimum ({} MB). Glyphs will not be stored.",
