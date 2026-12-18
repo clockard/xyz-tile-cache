@@ -3,7 +3,7 @@
 // from the layer's TileJSON) or CesiumJS (quantized-mesh from /layers/{id}/terrain/). The libraries
 // are vendored (scripts/vendor-ui.sh) and only loaded the first time 3D is switched on.
 //
-// Uses app.js globals: map (OpenLayers), layerMap, layerSelect, styleSelect, elevationSelect, auth,
+// Uses js/*.js globals: map (OpenLayers), layerMap, layerSelect, styleSelect, elevationSelect, auth,
 // apiPath, authFetch, currentStyle, isPmtilesLayer, isDemLayer, layerStyles, showToast,
 // updateAttribution, scheduleElevationLookup, hideElevationReadout.
 

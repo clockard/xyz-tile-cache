@@ -1,7 +1,7 @@
 'use strict';
 
 // Place search (/nominatim/search), "What's here?" on right-click (/nominatim/reverse) and the
-// geocoder areas section of the layer manager (/geocoder/areas). Uses app.js globals: map,
+// geocoder areas section of the layer manager (/geocoder/areas). Uses js/*.js globals: map,
 // authFetch, apiPath, escapeHtml, showToast, isAdmin, layerMap, isPmtilesLayer, isRawDataLayer,
 // isDemLayer. Searches run on Enter only: Nominatim's usage policy forbids search-as-you-type
 // against its servers, and a local miss may be forwarded there.
@@ -57,7 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refreshGeocoderAvailability();
 });
 
-/** Called by app.js when the user logs in or out: what the caller can search may change. */
+/** Called by js/main.js and the panels when the user logs in or out: what the caller can search may change. */
 function geocoderOnAuthChange() {
   if (gcField) refreshGeocoderAvailability();
 }
@@ -258,7 +258,7 @@ function isGeocodableLayer(layer) {
   return !!layer && !!tiles && tiles.layers.includes(layer.id);
 }
 
-/** Called by app.js when the preload layer selection changes. */
+/** Called by js/main.js and the panels when the preload layer selection changes. */
 function geocoderRefreshPreloadRow(selectedKeys) {
   if (!gcPreloadRow) return;
   const candidates = selectedKeys.filter((k) => isGeocodableLayer(layerMap[k]));
@@ -281,7 +281,7 @@ function geocoderPreloadOption(selectedKeys) {
 
 // ── Layer manager: geocoder areas ───────────────────────────────────────────
 
-/** Called by app.js when the layer manager opens. */
+/** Called by js/main.js and the panels when the layer manager opens. */
 async function geocoderOnLayerManagerOpen() {
   if (!gcSection) return;
   gcSection.classList.toggle('hidden', !isAdmin());

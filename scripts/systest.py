@@ -114,7 +114,7 @@ try:
     ac = get("/auth/config").json()
     check(sec, "auth config is jwt with issuer", ac.get("mode") == "jwt" and ac.get("issuerUri"), str(ac))
     check(sec, "offline is false", get("/config/offline").json().get("offline") is False)
-    for p in ["/", "/app.js", "/view3d.js", "/toolbar.js", "/geocoder.js", "/vendor/manifest.json",
+    for p in ["/", "/js/main.js", "/js/view3d.js", "/js/toolbar.js", "/js/geocoder.js", "/vendor/manifest.json",
               "/vendor/cesium/Cesium.js", "/vendor/maplibre-gl/maplibre-gl.mjs", "/ol/ol.js"]:
         check(sec, f"GET {p} 200", get(p).status_code == 200)
     csp = get("/index.html").headers.get("Content-Security-Policy", "")
