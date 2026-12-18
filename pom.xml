@@ -114,6 +114,13 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- Browser tests of the web UI (tag "ui", run with -Pui). -->
+            <groupId>com.microsoft.playwright</groupId>
+            <artifactId>playwright</artifactId>
+            <version>1.64.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.wiremock</groupId>
             <artifactId>wiremock-standalone</artifactId>
             <version>3.13.2</version>
@@ -157,7 +164,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <excludedGroups>source-check</excludedGroups>
+                    <excludedGroups>source-check,ui</excludedGroups>
                     <systemPropertyVariables>
                         <spring.profiles.active>test</spring.profiles.active>
                     </systemPropertyVariables>
@@ -279,6 +286,26 @@
                         <artifactId>maven-surefire-plugin</artifactId>
                         <configuration combine.self="override">
                             <groups>source-check</groups>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <!-- Browser tests of the web UI: mvn verify -Pui. Needs Chromium, installed with
+                 mvn test-compile exec:java -Dexec.classpathScope=test
+                   -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install chromium" -->
+            <id>ui</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration combine.self="override">
+                            <groups>ui</groups>
+                            <systemPropertyVariables>
+                                <spring.profiles.active>test</spring.profiles.active>
+                            </systemPropertyVariables>
                         </configuration>
                     </plugin>
                 </plugins>
