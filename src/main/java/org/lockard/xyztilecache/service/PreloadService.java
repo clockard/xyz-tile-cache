@@ -183,7 +183,14 @@ public class PreloadService {
     Preload preload = new Preload();
     preload.setId(UUID.randomUUID().toString());
     preload.setName(displayName(name, boundingBox, maxZoom));
-    preload.setBoundingBox(boundingBox);
+    // A copy: the job's max zoom is set on it, and the caller's object stays as it was.
+    BoundingBox jobBox = new BoundingBox();
+    jobBox.setWest(boundingBox.getWest());
+    jobBox.setSouth(boundingBox.getSouth());
+    jobBox.setEast(boundingBox.getEast());
+    jobBox.setNorth(boundingBox.getNorth());
+    jobBox.setMaxZoom(maxZoom);
+    preload.setBoundingBox(jobBox);
     preload.setMaxZoom(maxZoom);
     preload.setLayers(List.copyOf(validLayers));
     preload.setCreatedAt(Instant.now());
@@ -201,11 +208,10 @@ public class PreloadService {
     cancelFlags.put(preload.getId(), cancelled);
 
     if (!rasterLayers.isEmpty()) {
-      boundingBox.setMaxZoom(maxZoom);
       // Register the counter before submitting so a status poll between submit and the first tile
       // fetch already reports a total rather than "unknown".
       progressById.put(preload.getId(), new ProgressCounter());
-      submitXyz(preload, rasterLayers, boundingBox, tracker, cancelled);
+      submitXyz(preload, rasterLayers, jobBox, tracker, cancelled);
     }
     if (pmtilesLayer != null) {
       startVectorDownload(preload, pmtilesLayer, tracker);
@@ -238,9 +244,10 @@ public class PreloadService {
   }
 
   private void startVectorDownload(Preload preload, Layer pmtilesLayer, JobTracker tracker) {
+    updateStatus(preload, JobStatus.RUNNING, null);
     try {
       pmtilesDownloader
-          .startDownload(preload, pmtilesLayer, false)
+          .startDownload(preload, pmtilesLayer)
           .whenComplete((ignored, error) -> tracker.partFinished(errorMessage(error)));
     } catch (RuntimeException e) {
       LOGGER.error("Failed to start vector download for preload {}", preload.getId(), e);
