@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.pmtiles.TestRangeResponseTransformer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -143,25 +144,21 @@ class PmtilesManagerTest {
   }
 
   @Test
-  void notifyFileAvailable_matchesUrlTemplate_reloadsReader() throws Exception {
-    Path dest = tileDir.toPath().resolve("notify-test.pmtiles");
-    Files.copy(fixturePath(), dest);
+  void onLayerChanged_contentChanged_opensTheArchivesNowInTheLayerDirectory() throws Exception {
+    Layer layer = TestLayers.vectorPmtiles("arrived", null);
+    manager.initLayer(layer);
+    assertThat(manager.getTile("arrived", 0, 0, 0)).isEmpty();
 
-    LayerProps layer = new LayerProps();
-    layer.setId("notify-test");
-    layer.setName("Notify Test");
-    layer.setSourceType(Layer.SourceType.PMTILES);
-    layer.setUrlTemplate(dest.toAbsolutePath().normalize().toString());
+    // An upload, an extract or an import leaves an archive in the layer's directory.
+    Path layerDir = tileDir.toPath().resolve("arrived");
+    Files.createDirectories(layerDir);
+    Files.copy(fixturePath(), layerDir.resolve("data.pmtiles"));
+    manager.onLayerChanged(LayerChangedEvent.updated(layer, layer));
+    assertThat(manager.getTile("arrived", 0, 0, 0)).as("after a metadata edit").isEmpty();
 
-    manager.initLayer(layer.toLayer());
-    assertThat(manager.getTile("notify-test", 0, 0, 0)).isPresent();
-
-    manager.closeLayer("notify-test");
-    assertThat(manager.getTile("notify-test", 0, 0, 0)).isEmpty();
-
-    manager.notifyFileAvailable(dest);
-    // No matching layer in store so still empty after notify
-    assertThat(manager.getTile("notify-test", 0, 0, 0)).isEmpty();
+    manager.onLayerChanged(LayerChangedEvent.contentChanged(layer));
+    assertThat(manager.getTile("arrived", 0, 0, 0)).isPresent();
+    manager.closeLayer("arrived");
   }
 
   @Test
@@ -236,22 +233,5 @@ class PmtilesManagerTest {
     // before remote and returns the pre-seeded tile.
     assertThat(manager.getTile(layerId, 0, 0, 0)).isPresent();
     manager.closeLayer(layerId);
-  }
-
-  @Test
-  void notifyFileAvailable_parentDirMatchesLayerInStore_reloadsReader() throws Exception {
-    // Copy fixture to a subdirectory named like a layer id
-    String layerId = "notify-parent-test";
-    Path layerDir = tileDir.toPath().resolve(layerId);
-    Files.createDirectories(layerDir);
-    Path dest = layerDir.resolve("data.pmtiles");
-    Files.copy(fixturePath(), dest);
-
-    // Register the layer in a temporary Spring context isn't feasible here, but
-    // we can verify the parent branch executes without error when no layer is found.
-    // The path exercises parent != null && layerId resolution.
-    manager.notifyFileAvailable(dest);
-    // No matching layer in store — manager stays consistent, returns empty.
-    assertThat(manager.getTile(layerId, 0, 0, 0)).isEmpty();
   }
 }

@@ -6,6 +6,7 @@ import static org.lockard.xyztilecache.TestAuth.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -506,6 +507,25 @@ class ImportExportControllerTest {
 
     assertThat(Files.readAllBytes(pub.resolve("4").resolve("4").resolve("4.png")))
         .containsExactly(99, 99);
+  }
+
+  /** H7 of the 2026-12 review: an imported tile replaces the copy held in memory. */
+  @Test
+  void importZip_tileAlreadyServed_isServedFromTheImportAfterwards() throws Exception {
+    Path pub = Paths.get(tileDir.getAbsolutePath(), "public-layer");
+    Files.createDirectories(pub.resolve("3").resolve("3"));
+    Files.write(pub.resolve("3").resolve("3").resolve("3.png"), new byte[] {1});
+    mvc.perform(get("/tilesZYX/public-layer/3/3/3.png"))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(new byte[] {1}));
+
+    byte[] zip = buildZip(Map.of("public-layer/3/3/3.png", new byte[] {99, 99}));
+    MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
+    mvc.perform(multipart("/import").file(file).with(admin())).andExpect(status().isOk());
+
+    mvc.perform(get("/tilesZYX/public-layer/3/3/3.png"))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(new byte[] {99, 99}));
   }
 
   @Test

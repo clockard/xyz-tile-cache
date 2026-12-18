@@ -147,7 +147,7 @@ class StylePmtilesSourceTests {
     Path archive = tileDir.toPath().resolve("pmstyle/sources/pm/extract.pmtiles");
     Files.createDirectories(archive.getParent());
     Files.write(archive, FIXTURE);
-    pmtilesManager.notifyFileAvailable(archive);
+    layerStore.contentChanged("pmstyle");
 
     wireMock.stubFor(WireMock.get("/a.pmtiles").willReturn(serverError()));
     wireMock.resetRequests();

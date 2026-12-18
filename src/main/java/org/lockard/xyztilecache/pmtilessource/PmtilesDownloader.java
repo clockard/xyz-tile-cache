@@ -13,6 +13,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.service.PreloadService;
+import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.ExternalTool;
@@ -27,7 +28,7 @@ public class PmtilesDownloader {
   private static final Logger LOGGER = LoggerFactory.getLogger(PmtilesDownloader.class);
 
   private final XyzConfiguration xyzConfig;
-  private final PmtilesManager pmtilesManager;
+  private final LayerStore layerStore;
   private final TileInventoryStore inventory;
   private final PmtilesSourceUrls sourceUrls;
 
@@ -46,12 +47,12 @@ public class PmtilesDownloader {
 
   public PmtilesDownloader(
       XyzConfiguration xyzConfig,
-      PmtilesManager pmtilesManager,
+      LayerStore layerStore,
       TileInventoryStore inventory,
       PmtilesSourceUrls sourceUrls) {
     this.sourceUrls = sourceUrls;
     this.xyzConfig = xyzConfig;
-    this.pmtilesManager = pmtilesManager;
+    this.layerStore = layerStore;
     this.inventory = inventory;
   }
 
@@ -189,8 +190,8 @@ public class PmtilesDownloader {
     } else {
       discardArchive(layerId, previousSize);
     }
-    pmtilesManager.closeLayer(layerId);
-    pmtilesManager.initLayer(layer);
+    // The new archive is opened, on every instance.
+    layerStore.contentChanged(StyleSource.ownerId(layerId));
   }
 
   /** Removes a deleted archive's bytes from the layer total, if it had been counted. */

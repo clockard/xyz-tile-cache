@@ -243,7 +243,9 @@ public class PmtilesUploadService {
           archive.bytes(),
           layerId);
     }
-    installed.forEach(a -> pmtilesManager.notifyFileAvailable(a.path()));
+    // Opens the new archives, here and on the other instances (nothing to do for a layer that is
+    // not registered yet: adding it opens them).
+    layerStore.contentChanged(layerId);
     return installed;
   }
 
@@ -354,7 +356,6 @@ public class PmtilesUploadService {
             encodingOf(installed),
             null);
     layerStore.addLayer(layer);
-    pmtilesManager.initLayer(layer);
     return installed;
   }
 

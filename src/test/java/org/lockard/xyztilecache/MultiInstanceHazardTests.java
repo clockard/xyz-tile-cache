@@ -102,6 +102,51 @@ class MultiInstanceHazardTests extends TwoInstanceTestBase {
             () -> b.mvc.perform(get("/tilesZYX/h2/0/0/0.mvt")).andExpect(status().isOk()));
   }
 
+  /** H12, for archives: an upload on one instance is opened by the others. */
+  @Test
+  void anArchiveAddedOnOneInstanceIsServedByTheOther() throws Exception {
+    Instance a = start();
+    Instance b = start();
+    a.mvc
+        .perform(
+            multipart("/layers/pmtiles")
+                .file(archive("first.pmtiles", 0))
+                .param("id", "grow")
+                .param("maxZoom", "4")
+                .with(admin()))
+        .andExpect(status().isCreated());
+    await()
+        .atMost(SOON)
+        .untilAsserted(
+            () -> b.mvc.perform(get("/tilesZYX/grow/0/0/0.mvt")).andExpect(status().isOk()));
+    b.mvc.perform(get("/tilesZYX/grow/1/0/0.mvt")).andExpect(status().isNoContent());
+
+    a.mvc
+        .perform(multipart("/layers/grow/pmtiles").file(archive("second.pmtiles", 1)).with(admin()))
+        .andExpect(status().is2xxSuccessful());
+
+    await()
+        .atMost(SOON)
+        .untilAsserted(
+            () -> b.mvc.perform(get("/tilesZYX/grow/1/0/0.mvt")).andExpect(status().isOk()));
+  }
+
+  /** An archive holding the one tile {@code zoom}/0/0. */
+  private MockMultipartFile archive(String name, int zoom) throws Exception {
+    Path file = baseDir.resolve("upload").resolve(name);
+    Files.createDirectories(file.getParent());
+    try (var w =
+        new org.lockard.xyztilecache.pmtiles.PmtilesWriter(
+            file, org.lockard.xyztilecache.pmtiles.PmtilesTileType.MVT, zoom)) {
+      w.addTile(zoom, 0, 0, "mvt-bytes".getBytes(StandardCharsets.UTF_8));
+      w.finish(
+          "{\"vector_layers\":[{\"id\":\"roads\"}]}".getBytes(StandardCharsets.UTF_8),
+          new double[] {-180, -85, 180, 85});
+    }
+    return new MockMultipartFile(
+        "files", name, "application/octet-stream", Files.readAllBytes(file));
+  }
+
   @Test
   @KnownHazard("H9, fixed in 2.2")
   void aStartingInstanceLeavesTheOthersRunningPreloadAlone() throws Exception {

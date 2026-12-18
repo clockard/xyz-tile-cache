@@ -17,6 +17,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.tools.PmtilesCli;
 
 class PmtilesDownloaderTest {
@@ -100,11 +101,11 @@ class PmtilesDownloaderTest {
 
   @Test
   void buildProcess_correctCliArgs() {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/planet.pmtiles", 12);
     Preload p = preload(-74.0, 40.5, -73.5, 41.0, 12);
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null));
+        new PmtilesDownloader(xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null));
     ProcessBuilder pb = downloader.buildProcess(p, l, tempDir.resolve("test.pmtiles"));
     assertThat(pb.command()).contains("pmtiles", "extract");
     assertThat(pb.command()).contains(l.urlTemplate());
@@ -114,11 +115,11 @@ class PmtilesDownloaderTest {
 
   @Test
   void buildProcess_bboxUsesUsDotSeparator() {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/planet.pmtiles", 14);
     Preload p = preload(-73.1234, 40.5678, -73.0, 41.0, 14);
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null));
+        new PmtilesDownloader(xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null));
     ProcessBuilder pb = downloader.buildProcess(p, l, tempDir.resolve("test.pmtiles"));
     String bboxArg = pb.command().stream().filter(a -> a.startsWith("--bbox=")).findFirst().get();
     assertThat(bboxArg).matches("--bbox=-?\\d+\\.\\d+,-?\\d+\\.\\d+,-?\\d+\\.\\d+,-?\\d+\\.\\d+");
@@ -128,11 +129,11 @@ class PmtilesDownloaderTest {
   void buildProcess_capsMaxZoomToLayerMaxZoom() {
     // A mixed raster+vector preload carries a single job maxZoom driven by the raster slider.
     // The vector extract must not be asked past the vector layer's own maxZoom.
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/planet.pmtiles", 15);
     Preload p = preload(-74.0, 40.5, -73.5, 41.0, 20); // slider set to 20 for the raster layers
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null));
+        new PmtilesDownloader(xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null));
     ProcessBuilder pb = downloader.buildProcess(p, l, tempDir.resolve("test.pmtiles"));
     assertThat(pb.command()).contains("--maxzoom=15");
     assertThat(pb.command()).doesNotContain("--maxzoom=20");
@@ -140,11 +141,11 @@ class PmtilesDownloaderTest {
 
   @Test
   void buildProcess_jobZoomBelowLayerMax_usesJobZoom() {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/planet.pmtiles", 15);
     Preload p = preload(-74.0, 40.5, -73.5, 41.0, 10);
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null));
+        new PmtilesDownloader(xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null));
     ProcessBuilder pb = downloader.buildProcess(p, l, tempDir.resolve("test.pmtiles"));
     assertThat(pb.command()).contains("--maxzoom=10");
   }
@@ -164,11 +165,11 @@ class PmtilesDownloaderTest {
 
   @Test
   void buildProcess_rejectsUnsafePath() {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
     Preload p = preload(-1, -1, 1, 1, 5);
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null));
+        new PmtilesDownloader(xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null));
     assertThatThrownBy(() -> downloader.buildProcess(p, l, Path.of("/tmp/evil;injected")))
         .isInstanceOf(IllegalArgumentException.class);
   }
@@ -177,14 +178,15 @@ class PmtilesDownloaderTest {
 
   @Test
   void startDownload_inProgress_flagIsTrue() {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
 
     java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
     java.util.concurrent.CountDownLatch proceed = new java.util.concurrent.CountDownLatch(1);
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             started.countDown();
@@ -210,13 +212,14 @@ class PmtilesDownloaderTest {
 
   @Test
   void startDownload_runsOnItsOwnThreadNotTheCommonPool() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
     java.util.concurrent.atomic.AtomicReference<Thread> ranOn =
         new java.util.concurrent.atomic.AtomicReference<>();
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             ranOn.set(Thread.currentThread());
@@ -231,11 +234,12 @@ class PmtilesDownloaderTest {
 
   @Test
   void startDownload_afterCompletion_flagIsFalse() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("true");
@@ -248,12 +252,12 @@ class PmtilesDownloaderTest {
 
   @Test
   void startDownload_success_reportsArchiveBytesToInventory() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
     org.lockard.xyztilecache.store.TileInventoryStore inventory = newInventory();
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, inventory, new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(xyzConfig(), layerStore, inventory, new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             // Stand in for the real extract: produce an archive of a known size at `out`.
@@ -266,16 +270,18 @@ class PmtilesDownloaderTest {
     // An archive is one file holding many tiles: bytes count, tile count does not.
     assertThat(inventory.bytes(l.effectiveId())).isEqualTo(8);
     assertThat(inventory.tiles(l.effectiveId())).isZero();
+    // The new archive is announced, which opens it on every instance.
+    verify(layerStore).contentChanged(l.effectiveId());
   }
 
   @Test
   void startDownload_failedProcess_reportsNothingToInventory() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
     org.lockard.xyztilecache.store.TileInventoryStore inventory = newInventory();
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, inventory, new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(xyzConfig(), layerStore, inventory, new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("false");
@@ -289,11 +295,12 @@ class PmtilesDownloaderTest {
 
   @Test
   void startDownload_failedProcess_doesNotCallManager() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("false");
@@ -301,16 +308,17 @@ class PmtilesDownloaderTest {
         };
 
     failure(downloader.startDownload(preload(-1, -1, 1, 1, 5), l));
-    verify(manager, never()).initLayer(any());
+    verify(layerStore, never()).contentChanged(any());
   }
 
   @Test
   void startDownload_flagReleasedAfterFailure() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("false");
@@ -323,11 +331,12 @@ class PmtilesDownloaderTest {
 
   @Test
   void startDownload_processStartFails_doesNotCallManagerAndReleasesFlag() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("__nonexistent_command_xyz_123456__");
@@ -336,18 +345,19 @@ class PmtilesDownloaderTest {
 
     failure(downloader.startDownload(preload(-1, -1, 1, 1, 5), l));
     assertThat(downloader.isDownloadInProgress()).isFalse();
-    verify(manager, never()).initLayer(any());
+    verify(layerStore, never()).contentChanged(any());
   }
 
   @Test
   void startDownload_concurrentCall_throwsIllegalState() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
 
     java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             try {
@@ -371,12 +381,13 @@ class PmtilesDownloaderTest {
 
   @Test
   void startDownload_runtimeException_marksPreloadFailedAndReleasesFlag() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
     Preload p = preload(-1, -1, 1, 1, 5);
 
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             throw new IllegalArgumentException("boundingBox is out of range");
@@ -391,13 +402,14 @@ class PmtilesDownloaderTest {
 
   @Test
   void cancelDownload_runningExtract_killsProcessAndFailsAsCancelled() throws Exception {
-    PmtilesManager manager = mock(PmtilesManager.class);
+    LayerStore layerStore = mock(LayerStore.class);
     Layer l = layer("https://example.com/tiles.pmtiles", 5);
     Preload p = preload(-1, -1, 1, 1, 5);
 
     java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
     PmtilesDownloader downloader =
-        new PmtilesDownloader(xyzConfig(), manager, newInventory(), new PmtilesSourceUrls(null)) {
+        new PmtilesDownloader(
+            xyzConfig(), layerStore, newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             started.countDown();
@@ -415,14 +427,14 @@ class PmtilesDownloaderTest {
 
     assertThat(failure(future)).contains("cancelled");
     assertThat(downloader.isDownloadInProgress()).isFalse();
-    verify(manager, never()).initLayer(any());
+    verify(layerStore, never()).contentChanged(any());
   }
 
   @Test
   void cancelDownload_noDownloadRunning_returnsFalse() {
     PmtilesDownloader downloader =
         new PmtilesDownloader(
-            xyzConfig(), mock(PmtilesManager.class), newInventory(), new PmtilesSourceUrls(null));
+            xyzConfig(), mock(LayerStore.class), newInventory(), new PmtilesSourceUrls(null));
     assertThat(downloader.cancelDownload("anything")).isFalse();
   }
 
@@ -431,7 +443,7 @@ class PmtilesDownloaderTest {
     Preload p = preload(-1, -1, 1, 1, 5);
     PmtilesDownloader downloader =
         new PmtilesDownloader(
-            xyzConfig(), mock(PmtilesManager.class), newInventory(), new PmtilesSourceUrls(null)) {
+            xyzConfig(), mock(LayerStore.class), newInventory(), new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("true");
