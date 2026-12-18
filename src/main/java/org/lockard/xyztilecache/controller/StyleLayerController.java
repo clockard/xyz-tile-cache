@@ -36,9 +36,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -62,7 +59,6 @@ class StyleLayerController {
   private final StyleLayerService service;
   private final StyleAssets assets;
   private final XyzConfiguration configuration;
-  private final ObjectMapper mapper;
   private final ProtomapsFlavors flavors;
   private final TileService tiles;
 
@@ -73,7 +69,6 @@ class StyleLayerController {
       StyleLayerService service,
       StyleAssets assets,
       XyzConfiguration configuration,
-      ObjectMapper mapper,
       ProtomapsFlavors flavors,
       TileService tiles) {
     this.flavors = flavors;
@@ -84,7 +79,6 @@ class StyleLayerController {
     this.service = service;
     this.assets = assets;
     this.configuration = configuration;
-    this.mapper = mapper;
   }
 
   /** A readable STYLE layer and its manifest. */
@@ -186,27 +180,13 @@ class StyleLayerController {
     }
     Styled r = resolveStyled(id, style);
     StyleLayer layer = (StyleLayer) r.layer();
-    ObjectNode upstream;
-    try {
-      JsonNode node = mapper.readTree(r.root().resolve(StyleFiles.STYLE_JSON).toFile());
-      if (!(node instanceof ObjectNode obj)) throw new IOException("style.json is not an object");
-      upstream = obj;
-    } catch (JacksonException e) {
-      throw new IOException("Stored style '" + style + "' of layer '" + id + "' is unreadable", e);
-    }
-    StyleManifest root = files.manifest(id).orElse(r.manifest());
-    String own = style == null ? "" : "/" + StyleFiles.STYLES + "/" + style;
-    boolean sharedGlyphs = r.manifest().sharesGlyphsWith(root);
-    boolean sharedSprites = r.manifest().sharesSpritesWith(root);
     ObjectNode served =
-        StyleRewriter.rewrite(
-            upstream,
-            id,
+        assets.servedStyle(
+            layer,
+            style,
             r.manifest(),
-            new StyleRewriter.Target(baseUrl(internal), query),
-            new java.util.HashSet<>(layer.excludedLayers()),
-            sharedGlyphs ? "" : own,
-            sharedSprites ? "" : own);
+            r.root(),
+            new StyleRewriter.Target(baseUrl(internal), query));
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, visibility(layer) + ", no-cache")
         .body(served);

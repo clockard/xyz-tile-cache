@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -15,11 +16,16 @@ import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * A style's glyphs and sprites: served from the layer's directory, fetched from upstream (online)
@@ -33,10 +39,50 @@ public class StyleAssets {
 
   private final XyzConfiguration configuration;
   private final HttpFetcher http;
+  private final StyleFiles files;
+  private final ObjectMapper mapper;
 
-  public StyleAssets(XyzConfiguration configuration, HttpFetcher http) {
+  public StyleAssets(
+      XyzConfiguration configuration, HttpFetcher http, StyleFiles files, ObjectMapper mapper) {
     this.configuration = configuration;
     this.http = http;
+    this.files = files;
+    this.mapper = mapper;
+  }
+
+  /**
+   * The stored style ({@code style} null) or variant of {@code layer}, rewritten so every URL in it
+   * points at this cache ({@link StyleRewriter}). A variant that shares the default style's glyphs
+   * or sprites is pointed at the default's copies.
+   *
+   * @param root the directory the style is stored in
+   */
+  public ObjectNode servedStyle(
+      StyleLayer layer,
+      String style,
+      StyleManifest manifest,
+      Path root,
+      StyleRewriter.Target target)
+      throws IOException {
+    String id = layer.effectiveId();
+    ObjectNode stored;
+    try {
+      JsonNode node = mapper.readTree(root.resolve(StyleFiles.STYLE_JSON).toFile());
+      if (!(node instanceof ObjectNode obj)) throw new IOException("style.json is not an object");
+      stored = obj;
+    } catch (JacksonException e) {
+      throw new IOException("Stored style '" + style + "' of layer '" + id + "' is unreadable", e);
+    }
+    StyleManifest base = files.manifest(id).orElse(manifest);
+    String own = style == null ? "" : "/" + StyleFiles.STYLES + "/" + style;
+    return StyleRewriter.rewrite(
+        stored,
+        id,
+        manifest,
+        target,
+        new HashSet<>(layer.excludedLayers()),
+        manifest.sharesGlyphsWith(base) ? "" : own,
+        manifest.sharesSpritesWith(base) ? "" : own);
   }
 
   /**

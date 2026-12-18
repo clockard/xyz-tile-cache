@@ -6,6 +6,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.XyzConfiguration;
@@ -161,5 +165,34 @@ public class TerrainService {
     }
     String prefix = event.layerName() + "/";
     meshes.asMap().keySet().removeIf(k -> k.startsWith(prefix));
+  }
+
+  /**
+   * Cesium's {@code layer.json} for a DEM layer: TMS, EPSG:3857, the full pyramid to its max zoom.
+   */
+  public Map<String, Object> layerJson(Layer layer) {
+    int maxZoom = maxZoom(layer);
+    List<List<Map<String, Integer>>> available = new ArrayList<>();
+    for (int z = 0; z <= maxZoom; z++) {
+      int last = (1 << z) - 1;
+      available.add(List.of(Map.of("startX", 0, "startY", 0, "endX", last, "endY", last)));
+    }
+    Map<String, Object> doc = new LinkedHashMap<>();
+    doc.put("tilejson", "2.1.0");
+    doc.put("name", layer.name() != null ? layer.name() : layer.effectiveId());
+    if (layer.attribution() != null && !layer.attribution().isBlank()) {
+      doc.put("attribution", layer.attribution());
+    }
+    doc.put("version", VERSION);
+    doc.put("format", "quantized-mesh-1.0");
+    doc.put("scheme", "tms");
+    doc.put("projection", "EPSG:3857");
+    doc.put("tiles", List.of("{z}/{x}/{y}.terrain?v={version}"));
+    doc.put("minzoom", 0);
+    doc.put("maxzoom", maxZoom);
+    doc.put("bounds", List.of(-180.0, -XyzUtil.MAX_MERCATOR_LAT, 180.0, XyzUtil.MAX_MERCATOR_LAT));
+    doc.put("extensions", List.of("octvertexnormals"));
+    doc.put("available", available);
+    return doc;
   }
 }
