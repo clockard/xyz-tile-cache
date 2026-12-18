@@ -3,7 +3,7 @@ package org.lockard.xyztilecache;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -18,7 +18,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -114,10 +113,7 @@ class XyzTileCacheApplicationOfflineTests {
   private static void setOffline(final MockMvc mvc, final boolean offline) throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.put("/config/offline")
-                .with(
-                    jwt()
-                        .jwt(j -> j.subject("admin"))
-                        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                .with(admin())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"offline\":" + offline + "}"))
         .andExpect(MockMvcResultMatchers.status().isOk());

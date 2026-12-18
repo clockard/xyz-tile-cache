@@ -15,7 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
+import static org.lockard.xyztilecache.TestAuth.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -45,11 +46,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
  * STYLE layers end to end against the real Seascape style (served by WireMock, which also plays the
@@ -88,16 +87,6 @@ class StyleLayerTests {
     registry.add("xyz.render.maxAgeSeconds", () -> "120");
     registry.add("xyz.render.margin", () -> "16");
     registry.add("xyz.render.memoryCacheBytes", () -> "1000000");
-  }
-
-  static RequestPostProcessor admin() {
-    return jwt()
-        .jwt(j -> j.subject("admin").claim("preferred_username", "admin"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
-  static RequestPostProcessor user(String name) {
-    return jwt().jwt(j -> j.subject(name).claim("preferred_username", name));
   }
 
   /** Fixture with tiles.openwaters.io pointed at WireMock; the OSM source keeps its real host. */

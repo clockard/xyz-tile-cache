@@ -1,7 +1,8 @@
 package org.lockard.xyztilecache.controller;
 
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
+import static org.lockard.xyztilecache.TestAuth.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -19,27 +20,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 class PreloadControllerTest {
 
   @TempDir static File tileDir;
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
-  static RequestPostProcessor userJwt(String username) {
-    return jwt().jwt(j -> j.subject(username).claim("preferred_username", username));
-  }
 
   @RegisterExtension
   static WireMockExtension wireMock =
@@ -84,7 +73,7 @@ class PreloadControllerTest {
   void postPreloadWithoutBoundingBox_returns400(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             post("/preloads")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"maxZoom\":2,\"layers\":[\"test\"]}"))
         .andExpect(status().isBadRequest());
@@ -94,7 +83,7 @@ class PreloadControllerTest {
   void postPreloadWithUnknownLayerAndNoVector_returns400(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             post("/preloads")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"boundingBox\":"
@@ -109,7 +98,7 @@ class PreloadControllerTest {
   void postPreload_returns202_andAppearsInList(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             post("/preloads")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"name\":\"area-1\",\"boundingBox\":"
@@ -130,7 +119,7 @@ class PreloadControllerTest {
   void restrictedPreload_hiddenFromOtherUsers(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             post("/preloads")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"name\":\"restricted-acl\",\"boundingBox\":"
@@ -140,12 +129,12 @@ class PreloadControllerTest {
         .andExpect(status().isAccepted());
 
     // admin (alice) sees it
-    mvc.perform(get("/preloads").with(adminJwt()))
+    mvc.perform(get("/preloads").with(admin("alice")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[?(@.name=='restricted-acl')]").exists());
 
     // different user (bob) does not
-    mvc.perform(get("/preloads").with(userJwt("bob")))
+    mvc.perform(get("/preloads").with(user("bob")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[?(@.name=='restricted-acl')]").doesNotExist());
   }
@@ -156,7 +145,7 @@ class PreloadControllerTest {
     String json =
         mvc.perform(
                 post("/preloads")
-                    .with(adminJwt())
+                    .with(admin("alice"))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(body))
             .andExpect(status().isAccepted())
@@ -186,7 +175,8 @@ class PreloadControllerTest {
 
   @Test
   void getUnknownPreload_returns404(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/preloads/does-not-exist").with(adminJwt())).andExpect(status().isNotFound());
+    mvc.perform(get("/preloads/does-not-exist").with(admin("alice")))
+        .andExpect(status().isNotFound());
   }
 
   @Test
@@ -198,8 +188,8 @@ class PreloadControllerTest {
                 + validBboxJson()
                 + ",\"maxZoom\":2,\"layers\":[\"test\"],\"allowedUsers\":[\"alice\"]}");
 
-    mvc.perform(get("/preloads/" + id).with(adminJwt())).andExpect(status().isOk());
-    mvc.perform(get("/preloads/" + id).with(userJwt("bob"))).andExpect(status().isNotFound());
+    mvc.perform(get("/preloads/" + id).with(admin("alice"))).andExpect(status().isOk());
+    mvc.perform(get("/preloads/" + id).with(user("bob"))).andExpect(status().isNotFound());
     mvc.perform(get("/preloads/" + id)).andExpect(status().isNotFound());
   }
 
@@ -207,7 +197,7 @@ class PreloadControllerTest {
 
   @Test
   void deleteUnknownPreload_returns404(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(delete("/preloads/does-not-exist").with(adminJwt()))
+    mvc.perform(delete("/preloads/does-not-exist").with(admin("alice")))
         .andExpect(status().isNotFound());
   }
 
@@ -216,7 +206,7 @@ class PreloadControllerTest {
     String body =
         mvc.perform(
                 post("/preloads")
-                    .with(adminJwt())
+                    .with(admin("alice"))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         "{\"name\":\"deletable\",\"boundingBox\":"
@@ -229,6 +219,6 @@ class PreloadControllerTest {
 
     String id = body.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
 
-    mvc.perform(delete("/preloads/" + id).with(adminJwt())).andExpect(status().isNoContent());
+    mvc.perform(delete("/preloads/" + id).with(admin("alice"))).andExpect(status().isNoContent());
   }
 }

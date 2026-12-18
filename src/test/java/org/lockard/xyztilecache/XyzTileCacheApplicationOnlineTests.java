@@ -5,7 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -21,12 +21,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 
 @SpringBootTest
@@ -34,12 +32,6 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 class XyzTileCacheApplicationOnlineTests {
 
   @TempDir static File tileDir;
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
 
   @RegisterExtension
   static WireMockExtension wireMock =
@@ -146,7 +138,7 @@ class XyzTileCacheApplicationOnlineTests {
     // because the cache key is the layer id, not the Layer record.
     mvc.perform(
             MockMvcRequestBuilders.put("/layers/test")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"name\":\"test\",\"urlTemplate\":\""
@@ -184,7 +176,7 @@ class XyzTileCacheApplicationOnlineTests {
             + "\"maxZoom\":0}}";
     mvc.perform(
             MockMvcRequestBuilders.post("/preload")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body))
         .andExpect(MockMvcResultMatchers.status().isOk());
@@ -198,7 +190,7 @@ class XyzTileCacheApplicationOnlineTests {
             + "\"maxZoom\":0}}";
     mvc.perform(
             MockMvcRequestBuilders.post("/preload")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body))
         .andExpect(MockMvcResultMatchers.status().isOk());
@@ -208,7 +200,7 @@ class XyzTileCacheApplicationOnlineTests {
   void offlineModeRuntimeToggleBlocksOnlineFetch(@Autowired final MockMvc mvc) throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.put("/config/offline")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"offline\":true}"))
         .andExpect(MockMvcResultMatchers.status().isOk());
@@ -220,7 +212,7 @@ class XyzTileCacheApplicationOnlineTests {
     } finally {
       mvc.perform(
               MockMvcRequestBuilders.put("/config/offline")
-                  .with(adminJwt())
+                  .with(admin("alice"))
                   .contentType(MediaType.APPLICATION_JSON)
                   .content("{\"offline\":false}"))
           .andExpect(MockMvcResultMatchers.status().isOk());
