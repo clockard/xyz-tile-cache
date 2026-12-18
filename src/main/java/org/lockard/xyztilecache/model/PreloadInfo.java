@@ -14,7 +14,7 @@ public record PreloadInfo(
     Long sizeBytes,
     List<String> allowedUsers,
     List<String> allowedGroups,
-    Preload.Status status,
+    JobStatus status,
     String errorMessage,
     Instant startedAt,
     Instant finishedAt,

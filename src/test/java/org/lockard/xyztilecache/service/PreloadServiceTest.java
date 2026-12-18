@@ -25,6 +25,7 @@ import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadProgress;
@@ -190,7 +191,7 @@ class PreloadServiceTest {
     // the PMTiles download is the only thing the job waits on.
     verifyNoInteractions(tileCache);
     awaitTerminal(result);
-    assertThat(result.getStatus()).isEqualTo(Preload.Status.DONE);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.DONE);
   }
 
   // ── no-op paths ────────────────────────────────────────────────────────────
@@ -279,8 +280,7 @@ class PreloadServiceTest {
   private static void awaitTerminal(Preload preload) throws InterruptedException {
     long deadline = System.currentTimeMillis() + 10_000;
     while (System.currentTimeMillis() < deadline) {
-      if (preload.getStatus() == Preload.Status.DONE
-          || preload.getStatus() == Preload.Status.FAILED) {
+      if (preload.getStatus() == JobStatus.DONE || preload.getStatus() == JobStatus.FAILED) {
         return;
       }
       Thread.sleep(20);
@@ -298,7 +298,7 @@ class PreloadServiceTest {
     Preload result = service.submit("t", bbox(), 0, Set.of("test"), null, null);
     awaitTerminal(result);
 
-    assertThat(result.getStatus()).isEqualTo(Preload.Status.DONE);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.DONE);
     assertThat(result.getTotalTiles()).isEqualTo(1);
     assertThat(result.getCompletedTiles()).isEqualTo(1);
     assertThat(result.getFailedTiles()).isZero();
@@ -321,7 +321,7 @@ class PreloadServiceTest {
     awaitTerminal(result);
 
     // A tile that fails is logged and skipped, so the job still completes.
-    assertThat(result.getStatus()).isEqualTo(Preload.Status.DONE);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.DONE);
     assertThat(result.getFailedTiles()).isEqualTo(1);
     assertThat(result.getCompletedTiles()).isZero();
     assertThat(service.progressFor(result).percentComplete()).isEqualTo(100);
@@ -346,13 +346,13 @@ class PreloadServiceTest {
     Preload result = service.submit("t", bbox(), 0, Set.of("test", "vec"), null, null);
 
     // The completed vector half must not carry the whole job to DONE on its own.
-    assertThat(result.getStatus()).isNotEqualTo(Preload.Status.DONE);
+    assertThat(result.getStatus()).isNotEqualTo(JobStatus.DONE);
     Thread.sleep(100);
-    assertThat(result.getStatus()).isNotEqualTo(Preload.Status.DONE);
+    assertThat(result.getStatus()).isNotEqualTo(JobStatus.DONE);
 
     releaseRaster.countDown();
     awaitTerminal(result);
-    assertThat(result.getStatus()).isEqualTo(Preload.Status.DONE);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.DONE);
     assertThat(result.getCompletedTiles()).isEqualTo(1);
   }
 
@@ -368,11 +368,11 @@ class PreloadServiceTest {
     Preload result = service.submit("t", bbox(), 0, Set.of("test", "vec"), null, null);
 
     awaitTileCounts(result);
-    assertThat(result.getStatus()).isNotEqualTo(Preload.Status.DONE);
+    assertThat(result.getStatus()).isNotEqualTo(JobStatus.DONE);
 
     download.complete(null);
     awaitTerminal(result);
-    assertThat(result.getStatus()).isEqualTo(Preload.Status.DONE);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.DONE);
   }
 
   @Test
@@ -388,7 +388,7 @@ class PreloadServiceTest {
     Preload result = service.submit("t", bbox(), 0, Set.of("test", "vec"), null, null);
     awaitTerminal(result);
 
-    assertThat(result.getStatus()).isEqualTo(Preload.Status.FAILED);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.FAILED);
     assertThat(result.getErrorMessage()).contains("pmtiles extract failed");
     // The raster half still ran to completion and its counts were kept.
     assertThat(result.getCompletedTiles()).isEqualTo(1);
@@ -410,7 +410,7 @@ class PreloadServiceTest {
 
     Preload submitted = captureAddedPreload();
     awaitTerminal(submitted);
-    assertThat(submitted.getStatus()).isEqualTo(Preload.Status.FAILED);
+    assertThat(submitted.getStatus()).isEqualTo(JobStatus.FAILED);
     assertThat(submitted.getErrorMessage()).contains("already in progress");
   }
 
@@ -459,17 +459,17 @@ class PreloadServiceTest {
   void failInterruptedPreloads_marksUnfinishedJobsFailed() throws Exception {
     Preload running = new Preload();
     running.setId("running");
-    running.setStatus(Preload.Status.RUNNING);
+    running.setStatus(JobStatus.RUNNING);
     Preload done = new Preload();
     done.setId("done");
-    done.setStatus(Preload.Status.DONE);
+    done.setStatus(JobStatus.DONE);
     when(preloadStore.listPreloads()).thenReturn(List.of(running, done));
 
     service.failInterruptedPreloads();
 
-    assertThat(running.getStatus()).isEqualTo(Preload.Status.FAILED);
+    assertThat(running.getStatus()).isEqualTo(JobStatus.FAILED);
     assertThat(running.getErrorMessage()).contains("restart");
-    assertThat(done.getStatus()).isEqualTo(Preload.Status.DONE);
+    assertThat(done.getStatus()).isEqualTo(JobStatus.DONE);
     verify(preloadStore).update(running);
   }
 
@@ -512,7 +512,7 @@ class PreloadServiceTest {
     assertThat(fetched.get())
         .isLessThanOrEqualTo(new XyzConfiguration().getPreloadConcurrency())
         .isPositive();
-    assertThat(result.getStatus()).isEqualTo(Preload.Status.FAILED);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.FAILED);
     assertThat(result.getErrorMessage()).contains("cancelled");
   }
 

@@ -8,6 +8,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.store.PreloadStore;
@@ -246,18 +247,18 @@ public class PmtilesDownloader {
   }
 
   private void markRunning(Preload preload) {
-    updateStatus(preload, Preload.Status.RUNNING, null);
+    updateStatus(preload, JobStatus.RUNNING, null);
   }
 
   private void markDone(Preload preload) {
-    updateStatus(preload, Preload.Status.DONE, null);
+    updateStatus(preload, JobStatus.DONE, null);
   }
 
   private void markFailed(Preload preload, String message) {
-    updateStatus(preload, Preload.Status.FAILED, message);
+    updateStatus(preload, JobStatus.FAILED, message);
   }
 
-  private void updateStatus(Preload preload, Preload.Status status, String errorMessage) {
+  private void updateStatus(Preload preload, JobStatus status, String errorMessage) {
     preload.markStatus(status, errorMessage);
     try {
       preloadStore.update(preload);

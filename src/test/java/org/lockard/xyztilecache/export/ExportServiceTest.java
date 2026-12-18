@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
-import org.lockard.xyztilecache.model.ExportStatus;
+import org.lockard.xyztilecache.model.JobStatus;
 
 class ExportServiceTest {
 
@@ -54,7 +54,7 @@ class ExportServiceTest {
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
 
-    awaitStatus(status.id(), ExportStatus.DONE);
+    awaitStatus(status.id(), JobStatus.DONE);
     ExportJob job = service.getJob(status.id()).orElseThrow();
     ExportJobStatus refreshed = service.statusFor(job);
     assertThat(refreshed.expiresAt()).isEqualTo(job.getCreatedAt().plus(Duration.ofMinutes(60)));
@@ -72,7 +72,7 @@ class ExportServiceTest {
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
-    awaitStatus(status.id(), ExportStatus.DONE);
+    awaitStatus(status.id(), JobStatus.DONE);
     Path tempFile = service.getJob(status.id()).orElseThrow().getTempFile();
     assertThat(tempFile).exists();
 
@@ -99,7 +99,7 @@ class ExportServiceTest {
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
-    awaitStatus(status.id(), ExportStatus.FAILED);
+    awaitStatus(status.id(), JobStatus.FAILED);
 
     clock.advance(Duration.ofHours(23));
     service.sweepExpired();
@@ -122,7 +122,7 @@ class ExportServiceTest {
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
-    awaitStatus(status.id(), ExportStatus.DONE);
+    awaitStatus(status.id(), JobStatus.DONE);
     Path tempFile = service.getJob(status.id()).orElseThrow().getTempFile();
 
     service.shutdown();
@@ -131,7 +131,7 @@ class ExportServiceTest {
     assertThat(service.getJob(status.id())).isEmpty();
   }
 
-  private void awaitStatus(String jobId, ExportStatus expected) throws InterruptedException {
+  private void awaitStatus(String jobId, JobStatus expected) throws InterruptedException {
     long deadline = System.currentTimeMillis() + 5_000L;
     while (System.currentTimeMillis() < deadline) {
       ExportJob job = service.getJob(jobId).orElse(null);

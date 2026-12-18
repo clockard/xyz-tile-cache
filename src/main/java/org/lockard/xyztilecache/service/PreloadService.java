@@ -26,6 +26,7 @@ import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
@@ -295,10 +296,9 @@ public class PreloadService {
   @EventListener(ApplicationReadyEvent.class)
   public void failInterruptedPreloads() {
     for (Preload preload : preloadStore.listPreloads()) {
-      if (preload.getStatus() == Preload.Status.PENDING
-          || preload.getStatus() == Preload.Status.RUNNING) {
+      if (preload.getStatus() == JobStatus.PENDING || preload.getStatus() == JobStatus.RUNNING) {
         LOGGER.info("Marking preload '{}' FAILED: interrupted by a restart", preload.getId());
-        updateStatus(preload, Preload.Status.FAILED, "Interrupted by a server restart.");
+        updateStatus(preload, JobStatus.FAILED, "Interrupted by a server restart.");
       }
     }
   }
@@ -375,7 +375,7 @@ public class PreloadService {
       JobTracker tracker,
       AtomicBoolean cancelled) {
     ProgressCounter counter = progressById.get(preload.getId());
-    updateStatus(preload, Preload.Status.RUNNING, null);
+    updateStatus(preload, JobStatus.RUNNING, null);
     String error = null;
     try {
       runXyzPreload(layers, bbox, counter, cancelled);
@@ -392,7 +392,7 @@ public class PreloadService {
     }
   }
 
-  private void updateStatus(Preload preload, Preload.Status status, String errorMessage) {
+  private void updateStatus(Preload preload, JobStatus status, String errorMessage) {
     if (preload == null) return;
     preload.markStatus(status, errorMessage);
     persist(preload);
@@ -538,7 +538,7 @@ public class PreloadService {
       }
       cancelFlags.remove(preload.getId());
       String failure = firstError.get();
-      updateStatus(preload, failure == null ? Preload.Status.DONE : Preload.Status.FAILED, failure);
+      updateStatus(preload, failure == null ? JobStatus.DONE : JobStatus.FAILED, failure);
       if (eventPublisher != null) {
         eventPublisher.publishEvent(new PreloadFinishedEvent(preload));
       }

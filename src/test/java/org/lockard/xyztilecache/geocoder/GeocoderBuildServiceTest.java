@@ -28,6 +28,7 @@ import org.lockard.xyztilecache.geocoder.GeocoderArea.Status;
 import org.lockard.xyztilecache.geocoder.GeocoderBuildService.AreaRequest;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.GeocodeOptions;
+import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.lockard.xyztilecache.service.LayerAccessService;
@@ -290,13 +291,13 @@ class GeocoderBuildServiceTest {
     GeocoderArea second = builds.createForPreload("p2", r);
     Preload failed = new Preload();
     failed.setId("p1");
-    failed.markStatus(Preload.Status.FAILED, "boom");
+    failed.markStatus(JobStatus.FAILED, "boom");
     builds.onPreloadFinished(new PreloadFinishedEvent(failed));
     assertThat(store.find(waiting.id()).orElseThrow().error()).contains("boom");
     when(vector.open(any(), any(), any())).thenReturn(EMPTY);
     Preload done = new Preload();
     done.setId("p2");
-    done.markStatus(Preload.Status.DONE, null);
+    done.markStatus(JobStatus.DONE, null);
     builds.onPreloadFinished(new PreloadFinishedEvent(done));
     GeocoderArea built = await(second.id());
     assertThat(built.status()).isEqualTo(Status.READY);
@@ -509,14 +510,14 @@ class GeocoderBuildServiceTest {
     assertThat(area.status()).isEqualTo(Status.PENDING);
     assertThat(area.preloadId()).isEqualTo("pre-1");
     assertThat(builds.progress("ex")).isEmpty(); // waits for the download, nothing read
-    preload.markStatus(Preload.Status.DONE, null);
+    preload.markStatus(JobStatus.DONE, null);
     builds.onPreloadFinished(new PreloadFinishedEvent(preload));
     assertThat(await("ex").status()).isEqualTo(Status.READY);
 
     // Finished before the area was stored: built right away.
     Preload fast = new Preload();
     fast.setId("pre-2");
-    fast.markStatus(Preload.Status.DONE, null);
+    fast.markStatus(JobStatus.DONE, null);
     when(vector.startDownload(any())).thenReturn(java.util.Optional.of("pre-2"));
     when(preloadStore.findById("pre-2")).thenReturn(java.util.Optional.of(fast));
     builds.create(req("fast", "Fast", BOX, Source.VECTOR_TILES, null, "protomaps", null));
