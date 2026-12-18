@@ -3,7 +3,9 @@ package org.lockard.xyztilecache.export;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.zip.ZipOutputStream;
+import org.lockard.xyztilecache.model.ExportRequest;
 import org.springframework.security.core.Authentication;
 
 /**
@@ -45,4 +47,14 @@ public interface PackageSection {
   }
 
   ImportSession beginImport(Authentication auth);
+
+  /**
+   * What this section adds to an export of {@code request} by {@code auth}, if anything.
+   *
+   * @param zip whether the export is a zip package (other formats carry sections only when the
+   *     request names them)
+   */
+  default Optional<Export> exportFor(ExportRequest request, boolean zip, Authentication auth) {
+    return Optional.empty();
+  }
 }

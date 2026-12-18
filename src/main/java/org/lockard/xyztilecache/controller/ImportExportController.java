@@ -4,27 +4,16 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.lockard.xyztilecache.export.ExportService;
-import org.lockard.xyztilecache.export.PackageSection;
-import org.lockard.xyztilecache.export.TileArchiveExporter;
 import org.lockard.xyztilecache.export.ZipPackageReader;
-import org.lockard.xyztilecache.geocoder.GeocoderArea;
-import org.lockard.xyztilecache.geocoder.GeocoderPackage;
 import org.lockard.xyztilecache.model.ExportJob;
-import org.lockard.xyztilecache.model.ExportJobStatus;
 import org.lockard.xyztilecache.model.ExportRequest;
 import org.lockard.xyztilecache.model.ImportSummary;
 import org.lockard.xyztilecache.model.JobStatus;
-import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.service.LayerAccessService;
-import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -44,70 +33,18 @@ class ImportExportController {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(ImportExportController.class);
 
-  private final LayerStore layerStore;
-  private final LayerAccessService layerAccessService;
   private final ZipPackageReader zipReader;
   private final ExportService exportService;
-  private final ObjectProvider<GeocoderPackage> geocoderPackage;
 
-  ImportExportController(
-      LayerStore layerStore,
-      LayerAccessService layerAccessService,
-      ZipPackageReader zipReader,
-      ExportService exportService,
-      ObjectProvider<GeocoderPackage> geocoderPackage) {
-    this.geocoderPackage = geocoderPackage;
-    this.layerStore = layerStore;
-    this.layerAccessService = layerAccessService;
+  ImportExportController(ZipPackageReader zipReader, ExportService exportService) {
     this.zipReader = zipReader;
     this.exportService = exportService;
   }
 
   @PostMapping(value = "/export", consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<?> submitExport(@RequestBody ExportRequest request) throws IOException {
-    boolean hasLayers =
-        request != null && request.getLayers() != null && !request.getLayers().isEmpty();
-
-    if (!hasLayers) {
-      return ResponseEntity.badRequest().body("layers must be specified");
-    }
-    TileArchiveExporter.Format format = TileArchiveExporter.Format.parse(request.getFormat());
-
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    List<Layer> resolved = new ArrayList<>();
-
-    for (String id : request.getLayers()) {
-      if (id == null || id.isBlank()) {
-        return ResponseEntity.badRequest().body("Layer id must not be blank.");
-      }
-      Layer layer =
-          layerStore.getLayer(id).orElseThrow(() -> new NoSuchElementException("Layer not found"));
-      layerAccessService.requireRead(layer);
-      resolved.add(layer);
-    }
-
-    // Geocoder areas ride along in zip packages: those inside the bbox, or the ones named.
-    List<PackageSection.Export> extras = new ArrayList<>();
-    GeocoderPackage geocoder = geocoderPackage.getIfAvailable();
-    if (geocoder != null
-        && (format == TileArchiveExporter.Format.ZIP || request.getGeocoderAreas() != null)) {
-      List<GeocoderArea> areas =
-          geocoder.forExport(request.getGeocoderAreas(), request.getBoundingBox(), auth);
-      if (!areas.isEmpty()) {
-        extras.add(geocoder.export(areas));
-      }
-    }
-
-    ExportJobStatus status =
-        exportService.submit(
-            resolved,
-            request.getBoundingBox(),
-            request.getMinZoom(),
-            request.getMaxZoom(),
-            format,
-            extras,
-            auth.getName());
-    return ResponseEntity.accepted().body(status);
+    return ResponseEntity.accepted().body(exportService.submit(request, auth));
   }
 
   @GetMapping("/exports")
@@ -125,16 +62,7 @@ class ImportExportController {
     if (!isRealUser(auth)) {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
     }
-    return exportService
-        .getJob(id)
-        .map(
-            job -> {
-              if (!job.getOwnerName().equals(auth.getName())) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN).<ExportJobStatus>build();
-              }
-              return ResponseEntity.ok(exportService.statusFor(job));
-            })
-        .orElse(ResponseEntity.notFound().build());
+    return ResponseEntity.ok(exportService.statusFor(exportService.findOwned(id, auth)));
   }
 
   @GetMapping("/exports/{id}/download")

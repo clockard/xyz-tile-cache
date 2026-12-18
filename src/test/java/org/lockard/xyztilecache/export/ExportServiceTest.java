@@ -38,6 +38,9 @@ class ExportServiceTest {
             zipWriter,
             org.mockito.Mockito.mock(org.lockard.xyztilecache.export.TileArchiveExporter.class),
             configuration,
+            null,
+            null,
+            java.util.List.of(),
             clock);
   }
 
