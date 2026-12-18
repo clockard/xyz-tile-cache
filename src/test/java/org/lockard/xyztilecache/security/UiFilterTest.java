@@ -80,9 +80,9 @@ class UiFilterTest {
   void filter_uiDisabled_vendoredLibrariesAndView3d_return404() throws Exception {
     for (String path :
         new String[] {
-          "/view3d.js",
-          "/toolbar.js",
-          "/geocoder.js",
+          "/js/main.js",
+          "/js/view3d.js",
+          "/js/geocoder.js",
           "/vendor/cesium/Cesium.js",
           "/ol/ol.js",
           "/app/vendor/x.js"
