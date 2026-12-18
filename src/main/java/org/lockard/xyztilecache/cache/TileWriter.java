@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
@@ -71,19 +72,57 @@ public class TileWriter {
   }
 
   /**
-   * Removes the on-disk tile directory for a layer that has been removed from the config or whose
-   * source has changed (which makes previously-cached tiles stale).
+   * The one place that decides which of a layer's files a change removes:
+   *
+   * <ul>
+   *   <li>layer removed, or its type changed: the layer's directory;
+   *   <li>upstream request changed ({@link org.lockard.xyztilecache.model.Layer#sourceKey()}): the
+   *       layer's directory; but for a layer whose files are its data (a PMTiles layer given
+   *       another URL) only the tiles cached from the old source: its archives stay;
+   *   <li>anything else: nothing.
+   * </ul>
+   *
+   * <p>Runs before every other listener, so that none of them reopens files that are about to go,
+   * and only on the instance that made the change ({@link LayerChangedEvent#filesObsolete()}).
    */
   @EventListener
+  @Order(LayerChangedEvent.DELETES_FILES)
   void onLayerChanged(LayerChangedEvent event) {
     if (!event.filesObsolete()) {
       return;
     }
-    FileOps.deleteTreeQuietly(storage.layerDir(event.layerId()));
+    String id = event.layerId();
+    Path layerDir = storage.layerDir(id);
     if (event.removed()) {
-      inventory.recordRemoved(event.layerId());
+      FileOps.deleteTreeQuietly(layerDir);
+      inventory.recordRemoved(id);
+    } else if (event.after().storesOwnTiles()
+        && event.after().sourceType() == event.before().sourceType()) {
+      deleteCachedTiles(id, layerDir);
     } else {
-      inventory.recordReset(event.layerId());
+      FileOps.deleteTreeQuietly(layerDir);
+      inventory.recordReset(id);
+    }
+  }
+
+  /** Deletes the individually cached tiles under {@code layerDir} and nothing else. */
+  private void deleteCachedTiles(String layerId, Path layerDir) {
+    long[] deleted = new long[2];
+    try {
+      TileFiles.walk(
+          layerDir,
+          tile -> {
+            Files.deleteIfExists(tile.path());
+            deleted[0]++;
+            deleted[1] += tile.size();
+            TileFiles.pruneEmptyDirs(tile.path().getParent(), layerDir);
+            return true;
+          });
+    } catch (IOException e) {
+      LOGGER.warn("Could not delete the cached tiles of {}: {}", layerId, e.getMessage());
+    }
+    if (deleted[0] > 0) {
+      inventory.recordWrite(layerId, -deleted[0], -deleted[1]);
     }
   }
 

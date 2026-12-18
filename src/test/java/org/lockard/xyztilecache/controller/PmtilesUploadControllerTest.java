@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -309,5 +311,37 @@ class PmtilesUploadControllerTest {
                 .with(admin("root")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.maxZoom").value(9));
+  }
+
+  // ── Changing the layer afterwards ─────────────────────────────────────────
+
+  /** H3 of the 2026-12 review: re-sourcing a PMTiles layer must not delete its archives. */
+  @Test
+  void anotherUrl_keepsTheUploadedArchiveServing_andDropsTilesCachedFromTheOldUrl()
+      throws Exception {
+    mvc.perform(
+            multipart("/layers/pmtiles")
+                .file(upload("basemap.pmtiles", RASTER_FIXTURE))
+                .param("id", "resourced")
+                .with(admin("root")))
+        .andExpect(status().isCreated());
+    Path cached = layerDir("resourced").resolve("9/1/1.png");
+    Files.createDirectories(cached.getParent());
+    Files.write(cached, new byte[] {1, 2, 3});
+
+    mvc.perform(
+            put("/layers/resourced")
+                .with(admin("root"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"id": "resourced", "name": "resourced", "sourceType": "PMTILES",
+                     "urlTemplate": "https://archives.invalid/world.pmtiles"}
+                    """))
+        .andExpect(status().isOk());
+
+    assertThat(layerDir("resourced").resolve("basemap.pmtiles")).exists();
+    assertThat(cached).doesNotExist();
+    mvc.perform(get("/tilesZXY/resourced/0/0/0.png")).andExpect(status().isOk());
   }
 }

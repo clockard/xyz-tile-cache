@@ -13,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -248,5 +249,65 @@ class TileWriterTest {
     writer.onLayerChanged(TestLayers.added("test"));
 
     assertThat(tileFile).exists();
+  }
+
+  @Test
+  void onLayerChanged_pmtilesLayerGivenAnotherUrl_keepsArchivesAndDropsCachedTiles()
+      throws IOException {
+    Path layerDir = tempDir.resolve("arch");
+    Path archive = layerDir.resolve("town.pmtiles");
+    Path marker = layerDir.resolve(".protomaps-basemap");
+    Path cached = layerDir.resolve(Path.of("3", "1", "2.pbf"));
+    Files.createDirectories(cached.getParent());
+    Files.write(archive, new byte[100]);
+    Files.write(marker, new byte[0]);
+    Files.write(cached, new byte[] {1, 2, 3});
+    inventory.recordWrite("arch", 1, 103);
+
+    newWriter()
+        .onLayerChanged(
+            LayerChangedEvent.updated(
+                TestLayers.vectorPmtiles("arch", "https://a.example/world.pmtiles"),
+                TestLayers.vectorPmtiles("arch", "https://b.example/world.pmtiles")));
+
+    assertThat(archive).exists();
+    assertThat(marker).exists();
+    assertThat(cached).doesNotExist();
+    assertThat(layerDir.resolve("3")).doesNotExist();
+    assertThat(inventory.tiles("arch")).isZero();
+    assertThat(inventory.bytes("arch")).isEqualTo(100);
+  }
+
+  @Test
+  void onLayerChanged_typeChanged_deletesDirectory() throws IOException {
+    Path layerDir = tempDir.resolve("arch");
+    Path archive = layerDir.resolve("town.pmtiles");
+    Files.createDirectories(layerDir);
+    Files.write(archive, new byte[100]);
+    inventory.recordWrite("arch", 0, 100);
+
+    newWriter()
+        .onLayerChanged(
+            LayerChangedEvent.updated(
+                TestLayers.vectorPmtiles("arch", "https://a.example/world.pmtiles"),
+                TestLayers.xyz("arch", "https://a.example/{z}/{x}/{y}.png")));
+
+    assertThat(layerDir).doesNotExist();
+    assertThat(inventory.bytes("arch")).isZero();
+  }
+
+  @Test
+  void onLayerChanged_madeByAnotherInstance_deletesNothing() throws IOException {
+    Path tileFile = tempDir.resolve(Path.of("test", "1", "0", "0.png"));
+    Files.createDirectories(tileFile.getParent());
+    Files.write(tileFile, new byte[] {1, 2, 3});
+    inventory.recordWrite("test", 1, 3);
+
+    TileWriter writer = newWriter();
+    writer.onLayerChanged(TestLayers.sourceChanged("test").remotely());
+    writer.onLayerChanged(TestLayers.removed("test").remotely());
+
+    assertThat(tileFile).exists();
+    assertThat(inventory.tiles("test")).isEqualTo(1);
   }
 }
