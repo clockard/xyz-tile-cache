@@ -66,9 +66,10 @@ class XyzTileCacheApplicationCircuitBreakerTests {
   void sourceBlockedAfterServerError(@Autowired MockMvc mvc) throws Exception {
     wireMock.stubFor(WireMock.get(urlPathEqualTo("/1/0/0")).willReturn(serverError()));
 
-    // First request: upstream 500 → TileNotFound, layer enters BLOCK (100 ms window)
+    // First request: upstream 500 → 502 (a failed source is not "no tile"), layer enters BLOCK
+    // (100 ms window)
     mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/cb/1/0/0.png"))
-        .andExpect(MockMvcResultMatchers.status().isNotFound());
+        .andExpect(MockMvcResultMatchers.status().isBadGateway());
 
     // Second immediate request: BLOCK state — source is not re-contacted, returns 503
     mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/cb/1/0/0.png"))

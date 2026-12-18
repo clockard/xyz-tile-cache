@@ -9,13 +9,11 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import org.lockard.xyztilecache.cache.UpstreamTileNotFoundException;
+import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.handler.TileSourceHandler;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
-import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.TileResult;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -35,7 +33,6 @@ public class DemTileService {
   private static final Duration GRID_TTL = Duration.ofHours(6);
 
   private final TileSourceHandler tiles;
-  private final XyzConfiguration configuration;
   private final Cache<String, Optional<DemGrid>> grids;
 
   /** Edge length in pixels of each layer's tiles, learned from the tiles decoded so far. */
@@ -43,7 +40,6 @@ public class DemTileService {
 
   public DemTileService(TileSourceHandler tiles, XyzConfiguration configuration) {
     this.tiles = tiles;
-    this.configuration = configuration;
     this.grids =
         Caffeine.newBuilder()
             .maximumWeight(Math.max(1, configuration.getElevation().getDecodedCacheBytes()))
@@ -101,14 +97,7 @@ public class DemTileService {
     try {
       tile = tiles.getTile(layer, z, x, y);
     } catch (TileNotFoundException e) {
-      if (isAbsent(layer, e)) {
-        return Optional.empty();
-      }
-      // A timeout or upstream error is not "no terrain here": fail the request instead of caching
-      // a hole (or a flat sea-level mesh) for the tile.
-      throw new UncheckedIOException(
-          new IOException(
-              "DEM tile %d/%d/%d of %s unavailable.".formatted(z, x, y, layer.effectiveId()), e));
+      return Optional.empty();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
@@ -122,22 +111,6 @@ public class DemTileService {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-  }
-
-  /**
-   * Whether a failed tile load means the tile does not exist: the source answered 404, the layer is
-   * disk-only, or offline mode only has what is on disk.
-   */
-  private boolean isAbsent(Layer layer, TileNotFoundException e) {
-    if (layer instanceof LocalLayer || configuration.isOffline()) {
-      return true;
-    }
-    for (Throwable t = e; t != null; t = t.getCause()) {
-      if (t instanceof UpstreamTileNotFoundException) {
-        return true;
-      }
-    }
-    return e.getCause() == null;
   }
 
   /** Drops a layer's decoded tiles when its source, encoding or contents change. */

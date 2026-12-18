@@ -68,10 +68,10 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
   }
 
   @Override
-  public byte[] load(final Tile tile) throws InterruptedException, IOException, URISyntaxException {
+  public byte[] load(final Tile tile) throws InterruptedException, IOException {
     final Layer layer = resolver.resolve(tile.layerId()).orElse(null);
     if (layer == null) {
-      throw new IOException("Layer %s is not configured.".formatted(tile.layerId()));
+      throw new TileNotFoundException("Layer %s is not configured.".formatted(tile.layerId()));
     }
 
     byte[] staleBytes = null;
@@ -90,13 +90,14 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
 
     if (!(layer instanceof FetchedLayer fetched)) {
       // LOCAL tiles are only on disk; PMTiles and STYLE layers are served by their own handlers.
-      throw new IOException(
+      throw new TileNotFoundException(
           "Tile %s is not on disk, and %s layers have no source to fetch it from."
               .formatted(tile, layer.sourceType()));
     }
 
     if (configuration.isOffline()) {
-      throw new IOException("Offline mode is enabled; tile %s not in local cache.".formatted(tile));
+      throw new TileNotFoundException(
+          "Offline mode is enabled; tile %s not in local cache.".formatted(tile));
     }
 
     String layerId = layer.effectiveId();
@@ -136,21 +137,19 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
   }
 
   /**
-   * Fetches from the source; if the fetch fails (not an authoritative 404) and expired disk bytes
-   * exist, throws {@link StaleTileException} so the handler serves them without caching.
+   * Fetches from the source; if the fetch fails and expired disk bytes exist, throws {@link
+   * StaleTileException} so the handler serves them without caching. A source that answers it has no
+   * tile ({@link TileNotFoundException}) does not resurrect a stale copy.
    */
   private byte[] loadOnlineOrStale(
       final Tile tile,
       final FetchedLayer layer,
       final LayerRuntimeState state,
       final byte[] staleBytes)
-      throws InterruptedException, IOException, URISyntaxException {
+      throws InterruptedException, IOException {
     try {
       return loadTileOnline(tile, layer, state);
-    } catch (UpstreamTileNotFoundException e) {
-      // The source authoritatively has no tile; don't resurrect a stale copy.
-      throw e;
-    } catch (IOException | URISyntaxException e) {
+    } catch (IOException e) {
       if (staleBytes != null) {
         LOGGER.debug("Upstream failed for {}; serving stale disk tile.", tile);
         throw new StaleTileException(staleBytes, e);
@@ -168,9 +167,14 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
 
   private byte[] loadTileOnline(
       final Tile tile, final FetchedLayer layer, final LayerRuntimeState state)
-      throws InterruptedException, IOException, URISyntaxException {
+      throws InterruptedException, IOException {
     LOGGER.debug("Loading tile {} from an online source.", tile);
-    final URI uri = new URI(buildTileUrl(tile, layer));
+    final URI uri;
+    try {
+      uri = new URI(buildTileUrl(tile, layer));
+    } catch (URISyntaxException e) {
+      throw new TileSourceException("Invalid tile URL for %s.".formatted(tile), e);
+    }
     final byte[] tileData;
     // Waiting for a rate-limit slot is not a source failure: it stays outside the breaker.
     try (UpstreamThrottle.Permit ignored = throttle.acquire(layer, uri)) {
@@ -188,15 +192,20 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
             e.retryAfter().toSeconds(),
             e.status());
         throw e;
-      } catch (UpstreamTileNotFoundException e) {
+      } catch (TileNotFoundException e) {
         // The source answered; a missing tile is not a source failure.
         state.sourceSucceeded();
         sample.stop(upstreamTimer(layer.effectiveId(), "not_found"));
         throw e;
-      } catch (InterruptedException | IOException e) {
+      } catch (InterruptedException e) {
         state.sourceFailed();
         sample.stop(upstreamTimer(layer.effectiveId(), "failure"));
         throw e;
+      } catch (IOException e) {
+        state.sourceFailed();
+        sample.stop(upstreamTimer(layer.effectiveId(), "failure"));
+        throw new TileSourceException(
+            "Source for layer %s failed: %s".formatted(layer.effectiveId(), e.getMessage()), e);
       }
 
       if (tileData != null && tileData.length > 0) {
@@ -208,7 +217,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       // Empty body: the source answered but has no tile — also not a source failure.
       state.sourceSucceeded();
       sample.stop(upstreamTimer(layer.effectiveId(), "not_found"));
-      throw new UpstreamTileNotFoundException("Empty tile body for %s.".formatted(tile));
+      throw new TileNotFoundException("Empty tile body for %s.".formatted(tile));
     }
   }
 
@@ -247,7 +256,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
         http.client().send(requestBuilder.build(), HttpResponse.BodyHandlers.ofByteArray());
     int status = response.statusCode();
     if (status == 404) {
-      throw new UpstreamTileNotFoundException("Upstream returned HTTP 404 for tile " + tile);
+      throw new TileNotFoundException("Upstream returned HTTP 404 for tile " + tile);
     }
     var retryAfter = RetryAfter.parse(response.headers().firstValue("Retry-After").orElse(null));
     if (status == 429 || (status == 503 && retryAfter.isPresent())) {

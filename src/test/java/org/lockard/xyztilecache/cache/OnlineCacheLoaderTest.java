@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -90,7 +89,7 @@ class OnlineCacheLoaderTest {
   void load_throwsWithoutHttpFetchWhenLocalLayerMissesTile() {
     Tile tile = new Tile("local-layer", 1, 2, 99);
     assertThatThrownBy(() -> loader.load(tile))
-        .isInstanceOf(IOException.class)
+        .isInstanceOf(TileNotFoundException.class)
         .hasMessageContaining("LOCAL");
     Mockito.verifyNoInteractions(tileWriter);
   }

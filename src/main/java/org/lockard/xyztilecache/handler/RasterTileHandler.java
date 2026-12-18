@@ -6,7 +6,6 @@ import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import org.lockard.xyztilecache.cache.StaleTileException;
 import org.lockard.xyztilecache.cache.TileAccessRecorder;
-import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
@@ -57,12 +56,14 @@ public class RasterTileHandler {
             layer.effectiveId());
         return Optional.of(toResult(layer, stale.staleData()));
       }
-      if (cause instanceof UpstreamUnavailableException uu) {
-        throw uu;
+      // No tile is TileNotFoundException (unchecked, so Caffeine does not wrap it); a failed source
+      // is TileSourceException, a blocked one UpstreamUnavailableException.
+      if (cause instanceof IOException io) {
+        throw io;
       }
-      LOGGER.debug(
-          "Failed to retrieve tile {}/{}/{} for layer {}", z, x, y, layer.effectiveId(), cause);
-      throw new TileNotFoundException(cause);
+      throw new IOException(
+          "Failed to load tile %d/%d/%d of layer %s".formatted(z, x, y, layer.effectiveId()),
+          cause);
     }
   }
 
