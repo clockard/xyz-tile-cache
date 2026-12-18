@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.geotiff;
 
 import java.io.IOException;
 import java.nio.ByteOrder;
@@ -9,9 +9,7 @@ import java.util.List;
 import java.util.OptionalInt;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.elevation.DemDetector;
 import org.lockard.xyztilecache.elevation.DemEncoding;
-import org.lockard.xyztilecache.elevation.DemRasterCutter;
 import org.lockard.xyztilecache.tools.ExternalTool;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
@@ -102,7 +100,7 @@ public class GeoTiffTiler {
     try {
       if (!isAllByte(safeInput)) {
         LOGGER.info("Input {} is not 8-bit; auto-scaling to Byte VRT for gdal2tiles.", safeInput);
-        vrt = Files.createTempFile("upload-", ".vrt");
+        vrt = Files.createTempFile(workDir(), "upload-", ".vrt");
         translateToByteVrt(safeInput, vrt);
         tileInput = vrt.toAbsolutePath().normalize();
       }
@@ -134,7 +132,7 @@ public class GeoTiffTiler {
     Path safeInput = input.toAbsolutePath().normalize();
     Path safeOutput = validateTrustedOutputPath(outputDir);
     Files.createDirectories(safeOutput);
-    Path work = Files.createTempDirectory("dem-");
+    Path work = Files.createTempDirectory(workDir(), "dem-");
     double groundResolution;
     try {
       Path vrt = work.resolve("mercator.vrt");
@@ -353,6 +351,14 @@ public class GeoTiffTiler {
             safeOutput.toString());
     LOGGER.info("Running {}.", String.join(" ", cmd));
     ExternalTool.runOrThrow(cmd, "gdal2tiles.py");
+  }
+
+  /**
+   * Where intermediate files go: under the base directory, as large as the output and on the same
+   * disk (the system temp directory is often a small tmpfs).
+   */
+  private Path workDir() throws IOException {
+    return Files.createDirectories(Path.of(configuration.getBaseTileDirectory(), ".uploads"));
   }
 
   private Path validateTrustedOutputPath(Path outputDir) {

@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.elevation;
+package org.lockard.xyztilecache.geotiff;
 
 import java.util.Locale;
 import java.util.Set;
