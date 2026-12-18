@@ -1,0 +1,135 @@
+package org.lockard.xyztilecache.ui;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.microsoft.playwright.Download;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.assertions.LocatorAssertions;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+/** Admin workflows: preload, export and import, API tokens, offline mode, GeoTIFF upload. */
+class WorkflowUiTest extends UiTestBase {
+
+  private static final LocatorAssertions.HasTextOptions SLOW =
+      new LocatorAssertions.HasTextOptions().setTimeout(60_000);
+
+  @Test
+  void drawAPreloadAndWatchItFinish() {
+    openAppAsAdmin();
+    clickToolbar("draw-btn");
+    drawBoxOnMap();
+    assertThat(page.locator("#preload-overlay")).isVisible();
+    assertThat(page.locator("#bbox-display")).containsText("N ");
+
+    page.fill("#preload-name-input", "ui-preload");
+    setValue("#zoom-slider", "3");
+    page.check("#preload-layers [data-key=streets] input");
+    page.click("#submit-preload");
+
+    assertThat(page.locator("#downloads-panel")).isVisible();
+    Locator item =
+        page.locator(
+            ".download-item",
+            new com.microsoft.playwright.Page.LocatorOptions().setHasText("ui-preload"));
+    assertThat(item.locator(".status-badge")).hasText("Done", SLOW);
+  }
+
+  @Test
+  void exportAZipDownloadItAndImportItBack(@org.junit.jupiter.api.io.TempDir Path tmp)
+      throws Exception {
+    openAppAsAdmin();
+    clickToolbar("export-btn");
+    page.check("#export-layers [data-key=streets] input");
+    page.click("#submit-export");
+
+    Locator ready = page.locator("#exports-list .export-download-btn").first();
+    assertThat(ready).isVisible(new LocatorAssertions.IsVisibleOptions().setTimeout(60_000));
+    // The File System Access picker cannot be driven from a test; the Blob path is the fallback.
+    page.evaluate("() => { delete window.showSaveFilePicker; }");
+    Download download = page.waitForDownload(ready::click);
+    Path zip = tmp.resolve("export.zip");
+    download.saveAs(zip);
+    assertThat(Files.size(zip)).isPositive();
+
+    clickToolbar("import-btn");
+    page.setInputFiles("#import-file-input", zip);
+    page.click("#submit-import");
+    assertThat(page.locator(".toast.success").last()).containsText("Imported");
+  }
+
+  @Test
+  void createAndRevokeAnApiToken() {
+    openAppAsAdmin();
+    clickToolbar("tokens-btn");
+    page.fill("#token-name-input", "ui-token");
+    page.click("#create-token-btn");
+    assertThat(page.locator("#token-secret")).containsText("xyz_");
+
+    Locator row =
+        page.locator(
+            ".token-row",
+            new com.microsoft.playwright.Page.LocatorOptions().setHasText("ui-token"));
+    assertThat(row).hasCount(1);
+    row.locator(".token-revoke").click();
+    assertThat(row).hasCount(0);
+  }
+
+  @Test
+  void offlineToggleRoundTrip() {
+    openAppAsAdmin();
+    Locator toggle = page.locator("#offline-toggle-btn");
+    clickToolbar("offline-toggle-btn");
+    assertThat(page.locator(".toast.success").last()).hasText("Offline mode enabled");
+    assertThat(toggle).hasClass(java.util.regex.Pattern.compile("\\bactive\\b"));
+    clickToolbar("offline-toggle-btn");
+    assertThat(page.locator(".toast.success").last()).hasText("Offline mode disabled");
+    assertThat(toggle).not().hasClass(java.util.regex.Pattern.compile("\\bactive\\b"));
+  }
+
+  @Test
+  void uploadAGeoTiff(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
+    Assumptions.assumeTrue(onPath("gdal_translate"), "GDAL not installed");
+    // A small georeferenced image: the test tile placed over 10..11 E, 50..51 N.
+    Path png = tmp.resolve("in.png");
+    Files.write(png, tilePng());
+    Path tif = tmp.resolve("small.tif");
+    Process gdal =
+        new ProcessBuilder(
+                "gdal_translate",
+                "-q",
+                "-of",
+                "GTiff",
+                "-a_srs",
+                "EPSG:4326",
+                "-a_ullr",
+                "10",
+                "51",
+                "11",
+                "50",
+                png.toString(),
+                tif.toString())
+            .inheritIO()
+            .start();
+    assertThat(gdal.waitFor()).isZero();
+    openAppAsAdmin();
+    clickToolbar("upload-geotiff-btn");
+    page.fill("#geotiff-name-input", "ui-geotiff");
+    page.setInputFiles("#geotiff-file-input", tif);
+    page.click("#submit-geotiff");
+    assertThat(page.locator("#layer-select option[value=ui-geotiff]"))
+        .hasCount(1, new LocatorAssertions.HasCountOptions().setTimeout(120_000));
+  }
+
+  private static boolean onPath(String tool) {
+    String path = System.getenv("PATH");
+    if (path == null) return false;
+    for (String dir : path.split(java.io.File.pathSeparator)) {
+      if (Files.isExecutable(Path.of(dir, tool))) return true;
+    }
+    return false;
+  }
+}

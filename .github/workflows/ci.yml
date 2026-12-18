@@ -7,6 +7,36 @@ on:
     branches: [main]
 
 jobs:
+  ui-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: temurin
+          cache: maven
+
+      - name: Install GDAL (GeoTIFF upload test)
+        run: sudo apt-get update && sudo apt-get install -y gdal-bin
+
+      - name: Install Chromium for Playwright
+        run: >
+          mvn --no-transfer-progress -q test-compile exec:java -Ddocker.skip=true
+          -Dexec.classpathScope=test -Dexec.mainClass=com.microsoft.playwright.CLI
+          -Dexec.args="install --with-deps chromium"
+
+      - name: Browser UI tests
+        run: mvn --no-transfer-progress verify -Pui -Ddocker.skip=true -Djacoco.skip=true
+
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: target/ui-artifacts/
+
   build-and-test:
     runs-on: ubuntu-latest
     permissions:
