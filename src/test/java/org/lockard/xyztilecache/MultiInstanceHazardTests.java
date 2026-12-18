@@ -74,7 +74,6 @@ class MultiInstanceHazardTests extends TwoInstanceTestBase {
   }
 
   @Test
-  @KnownHazard("H2, fixed in 1.4")
   void aPmtilesLayerAddedOnOneInstanceIsServedByTheOther() throws Exception {
     Instance a = start();
     Instance b = start();
