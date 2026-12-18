@@ -189,13 +189,13 @@ public class ApiTokenService {
   static Authentication toAuthentication(ApiToken token, Instant now) {
     Map<String, Object> claims = new LinkedHashMap<>();
     claims.put("sub", token.subject());
-    claims.put("preferred_username", token.username());
-    claims.put("groups", token.groups());
+    claims.put(Roles.USERNAME_CLAIM, token.username());
+    claims.put(Roles.GROUPS_CLAIM, token.groups());
     List<String> roles = new ArrayList<>();
     for (String a : token.authorities()) {
       if (a.startsWith("ROLE_")) roles.add(a.substring(5).toLowerCase(java.util.Locale.ROOT));
     }
-    claims.put("realm_access", Map.of("roles", roles));
+    claims.put(Roles.REALM_ACCESS_CLAIM, Map.of(Roles.ROLES_KEY, roles));
     claims.put(TOKEN_CLAIM, token.id());
     Jwt jwt =
         Jwt.withTokenValue(PREFIX + token.id())
@@ -248,9 +248,9 @@ public class ApiTokenService {
       List<String> groups = List.of();
       if (auth instanceof JwtAuthenticationToken jwtAuth) {
         Jwt jwt = jwtAuth.getToken();
-        String preferred = jwt.getClaimAsString("preferred_username");
+        String preferred = jwt.getClaimAsString(Roles.USERNAME_CLAIM);
         if (preferred != null && !preferred.isBlank()) username = preferred;
-        List<String> g = jwt.getClaimAsStringList("groups");
+        List<String> g = jwt.getClaimAsStringList(Roles.GROUPS_CLAIM);
         if (g != null) groups = g;
       }
       List<String> authorities =
