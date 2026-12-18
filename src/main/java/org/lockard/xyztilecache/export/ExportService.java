@@ -11,9 +11,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,12 +27,17 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
+import org.lockard.xyztilecache.model.ExportRequest;
 import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.service.LayerAccessService;
+import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -45,6 +52,9 @@ public class ExportService {
   private final XyzConfiguration configuration;
   private final Clock clock;
   private final TileArchiveExporter archiveExporter;
+  private final LayerStore layerStore;
+  private final LayerAccessService access;
+  private final List<PackageSection> sections;
 
   private final ConcurrentHashMap<String, ExportJob> jobs = new ConcurrentHashMap<>();
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -53,19 +63,75 @@ public class ExportService {
   public ExportService(
       ZipPackageWriter zipWriter,
       TileArchiveExporter archiveExporter,
-      XyzConfiguration configuration) {
-    this(zipWriter, archiveExporter, configuration, Clock.systemUTC());
+      XyzConfiguration configuration,
+      LayerStore layerStore,
+      LayerAccessService access,
+      List<PackageSection> sections) {
+    this(
+        zipWriter, archiveExporter, configuration, layerStore, access, sections, Clock.systemUTC());
   }
 
   ExportService(
       ZipPackageWriter zipWriter,
       TileArchiveExporter archiveExporter,
       XyzConfiguration configuration,
+      LayerStore layerStore,
+      LayerAccessService access,
+      List<PackageSection> sections,
       Clock clock) {
+    this.layerStore = layerStore;
+    this.access = access;
+    this.sections = List.copyOf(sections);
     this.zipWriter = zipWriter;
     this.archiveExporter = archiveExporter;
     this.configuration = configuration;
     this.clock = clock;
+  }
+
+  /**
+   * Enqueues the export {@code request} describes for {@code auth}: its layers must exist and be
+   * readable; package sections (e.g. geocoder areas) add what they carry.
+   */
+  public ExportJobStatus submit(ExportRequest request, Authentication auth) throws IOException {
+    if (request == null || request.getLayers() == null || request.getLayers().isEmpty()) {
+      throw new IllegalArgumentException("layers must be specified");
+    }
+    TileArchiveExporter.Format format = TileArchiveExporter.Format.parse(request.getFormat());
+    List<Layer> layers = new ArrayList<>();
+    for (String id : request.getLayers()) {
+      if (id == null || id.isBlank()) {
+        throw new IllegalArgumentException("Layer id must not be blank.");
+      }
+      Layer layer =
+          layerStore.getLayer(id).orElseThrow(() -> new NoSuchElementException("Layer not found"));
+      access.requireRead(layer);
+      layers.add(layer);
+    }
+    boolean zip = format == TileArchiveExporter.Format.ZIP;
+    List<PackageSection.Export> extras = new ArrayList<>();
+    for (PackageSection section : sections) {
+      section.exportFor(request, zip, auth).ifPresent(extras::add);
+    }
+    return submit(
+        layers,
+        request.getBoundingBox(),
+        request.getMinZoom(),
+        request.getMaxZoom(),
+        format,
+        extras,
+        auth.getName());
+  }
+
+  /**
+   * The export job {@code id} of {@code auth}: 404 when there is none, 403 when it is someone
+   * else's.
+   */
+  public ExportJob findOwned(String id, Authentication auth) {
+    ExportJob job = getJob(id).orElseThrow(NoSuchElementException::new);
+    if (!job.getOwnerName().equals(auth.getName())) {
+      throw new AccessDeniedException("Export " + id + " belongs to another user.");
+    }
+    return job;
   }
 
   /**

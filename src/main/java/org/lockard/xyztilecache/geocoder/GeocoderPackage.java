@@ -8,12 +8,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import org.lockard.xyztilecache.export.PackageSection;
 import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.ExportRequest;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +53,16 @@ public class GeocoderPackage implements PackageSection {
   }
 
   // ── Export ──────────────────────────────────────────────────────────────
+
+  /** Geocoder areas ride along in zip packages: those inside the bbox, or the ones named. */
+  @Override
+  public Optional<PackageSection.Export> exportFor(
+      ExportRequest request, boolean zip, Authentication auth) {
+    if (!zip && request.getGeocoderAreas() == null) return Optional.empty();
+    List<GeocoderArea> areas =
+        forExport(request.getGeocoderAreas(), request.getBoundingBox(), auth);
+    return areas.isEmpty() ? Optional.empty() : Optional.of(export(areas));
+  }
 
   /**
    * The areas an export carries. {@code requested} null: every built area the caller may read that
