@@ -353,9 +353,8 @@ curl -X POST http://localhost:8383/layers/pmtiles \
   -F files=@world.pmtiles -F files=@cities.pmtiles
 ```
 
-- **`.mbtiles` uploads are converted** to PMTiles with the bundled `pmtiles` CLI, which carries the
-  tile type across. Conversion is one-way; there is no PMTiles-to-MBTiles export. If the CLI is
-  missing the endpoint answers `422`.
+- **`.mbtiles` uploads are converted** to PMTiles in the cache itself (no external tool), keeping
+  the tile type and the MBTiles metadata. To get MBTiles out, export with `format: mbtiles`.
 - **Uploads are identified by content**, not by file extension.
 - **Everything is validated before anything is installed** — readable as PMTiles, and of the layer's
   tile type. A rejected upload leaves no partial archive and no half-created layer.
@@ -651,6 +650,8 @@ For ad-hoc preloads use the `POST /preloads` API instead; those are persisted, c
 
 ## REST API
 
+Errors use HTTP statuses consistently across endpoints: `400` invalid input, `401` sign-in needed, `403` not allowed, `404` not found, `409` conflict (already exists, busy), `502` an upstream the request needed failed, `503` a source is temporarily blocked or throttled. Error bodies are the message as plain text (the elevation and Nominatim APIs keep their own formats).
+
 ### Tile endpoints
 
 | Method | Path | Auth | Description |
@@ -695,8 +696,7 @@ Layer changes are persisted immediately to `{baseTileDirectory}/layers.json` and
 
 ### Preloads
 
-The current preload model is a first-class entity with its own ACL.
-Legacy `POST /preload` is still accepted for back-compat but does not persist a record.
+A preload is a first-class entity with its own ACL.
 
 For larger areas use a protomaps vector layer. If the area is too large (too many tiles) it's likely the raster tile source will start blocking your requests.
 
@@ -706,7 +706,6 @@ For larger areas use a protomaps vector layer. If the area is too large (too man
 | `GET` | `/preloads/{id}` | none (filtered) | Status of a single preload (see below). 404 if it does not exist *or* the caller cannot view it. |
 | `POST` | `/preloads` | admin | Create a preload (see body below). 409 if a vector download is already in progress; 400 for invalid input (e.g. a `PMTILES` layer with no `urlTemplate`, or an out-of-range bounding box / zoom). |
 | `DELETE` | `/preloads/{id}` | admin | Remove a preload record (does not delete cached tiles). |
-| `POST` | `/preload` | admin | Legacy fire-and-forget preload (not persisted). |
 
 `POST /preloads` body:
 
@@ -1272,6 +1271,8 @@ mvn clean package
 mvn spring-boot:run
 ```
 
+Browser tests of the web UI (Playwright, headless Chromium) run with `mvn verify -Pui -Ddocker.skip=true`; install Chromium once with `mvn test-compile exec:java -Dexec.classpathScope=test -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install chromium"`.
+
 `fmt-maven-plugin` runs in the `validate` phase and will fail the build if code is not formatted. Run `mvn fmt:format` to auto-format.
 
 ### Docker build
@@ -1332,7 +1333,7 @@ bash scripts/keycloak/setup.sh
 
 ## Offline Mode
 
-Set `xyz.offline: true` to prevent any outbound requests. The proxy will serve tiles from the local disk cache only and return 404 for anything not already cached. This is useful for field deployments or air-gapped environments where network access is unavailable. The web UI is served entirely from the application — no external CDN requests are made at runtime.
+Set `xyz.offline: true` (or switch it at runtime with `PUT /config/offline` / the toolbar's Go Offline button) to prevent any outbound requests. The proxy will serve tiles from the local disk cache only and return 404 for anything not already cached. This is useful for field deployments or air-gapped environments where network access is unavailable. The web UI is served entirely from the application — no external CDN requests are made at runtime.
 
 **Pre-populating the cache** before going offline:
 
