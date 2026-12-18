@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache;
+package org.lockard.xyztilecache.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,15 +14,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
-import org.lockard.xyztilecache.service.PmtilesDownloader;
-import org.lockard.xyztilecache.service.PreloadService;
 import org.lockard.xyztilecache.store.LayerStore;
 
 /** PmtilesDownloader runs one extract at a time, so init downloads must not overlap. */
-class StartupInitDownloadsTest {
+class StartupDownloadsTest {
 
   @TempDir java.nio.file.Path base;
 
@@ -53,8 +52,8 @@ class StartupInitDownloadsTest {
                   CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS));
             });
 
-    XyzTileCacheApplication app =
-        new XyzTileCacheApplication(config, store, null, mock(PreloadService.class), downloader);
+    StartupDownloads app =
+        new StartupDownloads(config, store, mock(PreloadService.class), downloader);
     app.initializeLayerDownloads();
 
     long deadline = System.currentTimeMillis() + 5_000;

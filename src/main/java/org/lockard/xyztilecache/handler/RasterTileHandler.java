@@ -8,12 +8,15 @@ import org.lockard.xyztilecache.cache.StaleTileException;
 import org.lockard.xyztilecache.cache.TileAccessRecorder;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
+import org.lockard.xyztilecache.style.StyleSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -82,5 +85,19 @@ public class RasterTileHandler {
 
   static String detectContentType(byte[] data) {
     return TileFormat.sniffImage(data).orElse(TileFormat.PNG).contentType();
+  }
+
+  /** Tiles of a removed or re-sourced layer (and of its STYLE sub-sources) leave memory. */
+  @EventListener
+  void onLayerChanged(LayerChangedEvent event) {
+    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA) {
+      return;
+    }
+    // A STYLE layer's sub-source tiles are keyed "{layerId}/sources/{dir}".
+    String subSources = event.layerName() + StyleSource.SEPARATOR;
+    tileCache
+        .asMap()
+        .keySet()
+        .removeIf(t -> t.layerId().equals(event.layerName()) || t.layerId().startsWith(subSources));
   }
 }
