@@ -89,7 +89,13 @@ class GeocoderBuildServiceTest {
             List.of(new PbfUrlConnector(files, config), new PbfUploadConnector(files), vector));
     builds =
         new GeocoderBuildService(
-            config, store, geocoder, sources, GeocoderTestData.pipeline(), files);
+            config,
+            store,
+            geocoder,
+            sources,
+            GeocoderTestData.pipeline(),
+            files,
+            new org.lockard.xyztilecache.store.InstanceRegistry(config));
   }
 
   @AfterEach
@@ -321,6 +327,7 @@ class GeocoderBuildServiceTest {
             null,
             0,
             null,
+            null,
             null);
     store.put(base);
     store.put(
@@ -338,7 +345,8 @@ class GeocoderBuildServiceTest {
             null,
             0,
             null,
-            "p"));
+            "p",
+            null));
     store.put(
         new GeocoderArea(
             "k",
@@ -353,6 +361,7 @@ class GeocoderBuildServiceTest {
             Status.PENDING,
             null,
             0,
+            null,
             null,
             null));
     // "b" had a previous index, plus leftovers of the interrupted build.
@@ -573,6 +582,7 @@ class GeocoderBuildServiceTest {
             null,
             0,
             null,
+            null,
             null);
     assertThat(connector.downloadsAsExtract(remote)).isTrue();
     assertThat(connector.harvestZoom(remote)).isEqualTo(14);
@@ -604,6 +614,7 @@ class GeocoderBuildServiceTest {
             null,
             0,
             null,
+            null,
             null);
     assertThat(connector.startDownload(local)).isEmpty();
     config.setOffline(true);
@@ -634,6 +645,7 @@ class GeocoderBuildServiceTest {
             null,
             1,
             Instant.parse("2026-01-01T00:00:00Z"),
+            null,
             null));
     // Built but its index is unreadable: it answers nothing rather than failing.
     assertThat(geocoder.lookup(List.of("N1"), null)).isEmpty();

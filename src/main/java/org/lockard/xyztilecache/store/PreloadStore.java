@@ -74,6 +74,32 @@ public class PreloadStore extends JsonFileStore<Preload> {
         });
   }
 
+  /**
+   * Applies {@code change} to the stored preload, read under the file lock: a decision made in it
+   * is made on what the other instances last wrote, not on this instance's copy.
+   *
+   * @throws NoSuchElementException if the preload is gone
+   */
+  public void change(String id, java.util.function.Consumer<Preload> change) throws IOException {
+    withLockedReloadAndWrite(
+        () -> {
+          synchronized (preloads) {
+            Preload stored =
+                preloads.stream()
+                    .filter(p -> id.equals(p.getId()))
+                    .findFirst()
+                    .orElseThrow(
+                        () -> new NoSuchElementException("Preload '" + id + "' not found."));
+            change.accept(stored);
+          }
+        });
+  }
+
+  /** Reads {@code preloads.json} again now if another instance changed it. */
+  public void refresh() {
+    syncIfChanged();
+  }
+
   public void removePreload(String id) throws IOException {
     withLockedReloadAndWrite(
         () -> {

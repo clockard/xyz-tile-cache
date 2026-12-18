@@ -30,6 +30,7 @@ import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
+import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.style.StyleFiles;
@@ -45,6 +46,7 @@ class PreloadServiceTest {
   private PmtilesDownloader pmtilesDownloader;
   private StyleFiles styleFiles;
   private PreloadService service;
+  private InstanceRegistry instances;
 
   @BeforeEach
   void setUp() {
@@ -52,6 +54,9 @@ class PreloadServiceTest {
     preloadStore = mock(PreloadStore.class);
     pmtilesDownloader = mock(PmtilesDownloader.class);
     styleFiles = mock(StyleFiles.class);
+    instances = mock(InstanceRegistry.class);
+    when(instances.id()).thenReturn("this-instance");
+    when(instances.isAlive("this-instance")).thenReturn(true);
     // Default: the download finishes immediately and successfully. Tests that care about the
     // vector half's timing or outcome override this with their own future.
     when(pmtilesDownloader.startDownload(any(), any()))
@@ -64,7 +69,8 @@ class PreloadServiceTest {
             pmtilesDownloader,
             new SimpleMeterRegistry(),
             new XyzConfiguration(),
-            styleFiles);
+            styleFiles,
+            instances);
     service.registerMetrics();
   }
 
@@ -461,21 +467,114 @@ class PreloadServiceTest {
   }
 
   @Test
-  void failInterruptedPreloads_marksUnfinishedJobsFailed() throws Exception {
-    Preload running = new Preload();
-    running.setId("running");
-    running.setStatus(JobStatus.RUNNING);
-    Preload done = new Preload();
-    done.setId("done");
-    done.setStatus(JobStatus.DONE);
-    when(preloadStore.listPreloads()).thenReturn(List.of(running, done));
+  void failInterruptedPreloads_failsUnfinishedJobsOfInstancesThatAreGone() throws Exception {
+    Preload old = stored("old", JobStatus.RUNNING, null);
+    Preload dead = stored("dead", JobStatus.PENDING, "stopped-instance");
+    Preload alive = stored("alive", JobStatus.RUNNING, "other-instance");
+    Preload done = stored("done", JobStatus.DONE, "stopped-instance");
+    when(instances.isAlive("other-instance")).thenReturn(true);
+    when(preloadStore.listPreloads()).thenReturn(List.of(old, dead, alive, done));
 
     service.failInterruptedPreloads();
 
-    assertThat(running.getStatus()).isEqualTo(JobStatus.FAILED);
-    assertThat(running.getErrorMessage()).contains("restart");
+    assertThat(old.getStatus()).isEqualTo(JobStatus.FAILED);
+    assertThat(old.getErrorMessage()).contains("restart");
+    assertThat(dead.getStatus()).isEqualTo(JobStatus.FAILED);
+    assertThat(alive.getStatus()).as("its instance is running").isEqualTo(JobStatus.RUNNING);
     assertThat(done.getStatus()).isEqualTo(JobStatus.DONE);
-    verify(preloadStore).update(running);
+  }
+
+  @Test
+  void failInterruptedPreloads_decidesOnTheStoredRecord() throws Exception {
+    // This instance's copy still says RUNNING; the job finished on its instance, which then
+    // stopped.
+    Preload stale = new Preload();
+    stale.setId("p");
+    stale.setStatus(JobStatus.RUNNING);
+    stale.setInstanceId("stopped-instance");
+    Preload stored = stored("p", JobStatus.DONE, "stopped-instance");
+    when(preloadStore.listPreloads()).thenReturn(List.of(stale));
+
+    service.failInterruptedPreloads();
+
+    assertThat(stored.getStatus()).isEqualTo(JobStatus.DONE);
+  }
+
+  @Test
+  void submit_recordsTheInstanceRunningTheJob() throws Exception {
+    when(layerStore.getLayers()).thenReturn(Map.of("osm", xyzLayer("osm")));
+
+    Preload result = service.submit("t", bbox(), 0, Set.of("osm"), null, null);
+
+    assertThat(result.getInstanceId()).isEqualTo("this-instance");
+  }
+
+  @Test
+  void syncJobs_cancelsAJobWhoseRecordAnotherInstanceDeleted() throws Exception {
+    when(layerStore.getLayers()).thenReturn(Map.of("osm", xyzLayer("osm")));
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger fetched = new AtomicInteger();
+    when(tileCache.get(any()))
+        .thenAnswer(
+            inv -> {
+              fetched.incrementAndGet();
+              release.await(5, TimeUnit.SECONDS);
+              return new byte[0];
+            });
+    Preload result = service.submit("t", bbox(), 6, Set.of("osm"), null, null);
+    org.awaitility.Awaitility.await().until(() -> fetched.get() > 0);
+
+    // The (mocked) store has no such preload: as after another instance removed the record.
+    service.syncJobs();
+    release.countDown();
+
+    org.awaitility.Awaitility.await()
+        .untilAsserted(() -> assertThat(service.cancel(result.getId())).isFalse());
+    assertThat(result.getStatus()).isEqualTo(JobStatus.FAILED);
+    assertThat(result.getErrorMessage()).contains("cancelled");
+  }
+
+  @Test
+  void syncJobs_writesTheTileCountsOfARunningJob() throws Exception {
+    when(layerStore.getLayers()).thenReturn(Map.of("osm", xyzLayer("osm")));
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger fetched = new AtomicInteger();
+    when(tileCache.get(any()))
+        .thenAnswer(
+            inv -> {
+              if (fetched.incrementAndGet() > 1) release.await(5, TimeUnit.SECONDS);
+              return new byte[0];
+            });
+    // Stubbed before the job's threads use the store.
+    when(preloadStore.findById(any())).thenReturn(java.util.Optional.of(new Preload()));
+    Preload result = service.submit("t", bbox(), 6, Set.of("osm"), null, null);
+    org.awaitility.Awaitility.await().until(() -> service.progressFor(result).completedTiles() > 0);
+    try {
+      service.syncJobs();
+
+      assertThat(result.getStatus()).isEqualTo(JobStatus.RUNNING);
+      assertThat(result.getTotalTiles()).isPositive();
+      assertThat(result.getCompletedTiles()).isPositive();
+      verify(preloadStore, org.mockito.Mockito.atLeast(2)).update(result);
+    } finally {
+      release.countDown();
+    }
+  }
+
+  /** A preload in the (mocked) store: {@code change} is applied to it. */
+  private Preload stored(String id, JobStatus status, String instanceId) throws Exception {
+    Preload preload = new Preload();
+    preload.setId(id);
+    preload.setStatus(status);
+    preload.setInstanceId(instanceId);
+    org.mockito.Mockito.doAnswer(
+            inv -> {
+              inv.<java.util.function.Consumer<Preload>>getArgument(1).accept(preload);
+              return null;
+            })
+        .when(preloadStore)
+        .change(eq(id), any());
+    return preload;
   }
 
   // ── cancellation ──────────────────────────────────────────────────────────

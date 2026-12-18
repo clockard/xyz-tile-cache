@@ -195,11 +195,12 @@ public class OsmExtractFiles {
       while ((read = in.read(buffer)) != -1) {
         out.write(buffer, 0, read);
         written += read;
+        // Every read, not every 16 MiB: a slow download stops when its build is cancelled.
+        if (progress.cancelled()) throw new IOException("Build cancelled.");
         if ((written & ((1 << 24) - 1)) < read) {
           if (FileOps.usableSpace(base) < configuration.getMinFreeDiskBytes()) {
             throw new IOException("Not enough free disk space for the extract.");
           }
-          if (progress.cancelled()) throw new IOException("Build cancelled.");
           if (phase != null) progress.update(phase, written, total);
         }
       }

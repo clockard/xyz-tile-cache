@@ -23,6 +23,7 @@ import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.lockard.xyztilecache.service.LayerAccessService;
+import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.style.ProtomapsFlavors;
@@ -63,6 +64,7 @@ public class ZipPackageWriter {
   private final StyleFiles styleFiles;
   private final StyleAssets styleAssets;
   private final ProtomapsFlavors flavors;
+  private final InstanceRegistry instances;
 
   public ZipPackageWriter(
       XyzConfiguration configuration,
@@ -73,7 +75,9 @@ public class ZipPackageWriter {
       TileInventoryStore inventory,
       StyleFiles styleFiles,
       StyleAssets styleAssets,
-      ProtomapsFlavors flavors) {
+      ProtomapsFlavors flavors,
+      InstanceRegistry instances) {
+    this.instances = instances;
     this.styleFiles = styleFiles;
     this.styleAssets = styleAssets;
     this.flavors = flavors;
@@ -291,9 +295,7 @@ public class ZipPackageWriter {
       int maxZoom)
       throws IOException {
     // Next to the export itself, not in the system temp dir (often a small tmpfs).
-    Path staging =
-        Files.createDirectories(
-            Path.of(configuration.getBaseTileDirectory(), ExportService.STAGING_DIR));
+    Path staging = ExportService.stagingDir(configuration, instances);
     Path tmpDir = Files.createTempDirectory(staging, "pmtiles-extract-");
     Path tmpFile = tmpDir.resolve(pmtilesPath.getFileName());
     try {

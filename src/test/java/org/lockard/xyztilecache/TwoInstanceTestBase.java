@@ -82,6 +82,12 @@ public abstract class TwoInstanceTestBase {
     return instance;
   }
 
+  /** Stops an instance as a clean shutdown does; the others keep running. */
+  protected void stop(Instance instance) {
+    instances.remove(instance);
+    instance.context.close();
+  }
+
   /** Waits until every running instance has had time to pick up the others' changes. */
   protected static void letInstancesSync() throws InterruptedException {
     Thread.sleep(SYNCED.toMillis());

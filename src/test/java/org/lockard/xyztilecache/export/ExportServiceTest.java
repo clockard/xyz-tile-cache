@@ -31,17 +31,23 @@ class ExportServiceTest {
   private ZipPackageWriter zipWriter;
   private MutableClock clock;
   private ExportService service;
+  private ExportStore store;
+  private org.lockard.xyztilecache.store.InstanceRegistry instances;
 
   @TempDir Path baseDir;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
     configuration = new XyzConfiguration();
     configuration.setBaseTileDirectory(baseDir.toString());
     configuration.setMinFreeDiskBytes(0);
     configuration.setExportRetentionMinutes(60);
     zipWriter = mock(ZipPackageWriter.class);
     clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+    instances = new org.lockard.xyztilecache.store.InstanceRegistry(configuration);
+    store =
+        new ExportStore(configuration, tools.jackson.databind.json.JsonMapper.builder().build());
+    store.init();
     service =
         new ExportService(
             zipWriter,
@@ -50,6 +56,8 @@ class ExportServiceTest {
             null,
             null,
             java.util.List.of(),
+            store,
+            instances,
             clock);
   }
 
@@ -86,8 +94,9 @@ class ExportServiceTest {
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
     awaitStatus(status.id(), JobStatus.DONE);
 
-    Path tempFile = service.getJob(status.id()).orElseThrow().getTempFile();
-    assertThat(tempFile.getParent()).isEqualTo(baseDir.resolve(ExportService.STAGING_DIR));
+    Path tempFile = service.fileOf(service.getJob(status.id()).orElseThrow());
+    assertThat(tempFile.getParent())
+        .isEqualTo(baseDir.resolve(ExportService.STAGING_DIR).resolve(instances.id()));
   }
 
   @Test
@@ -101,13 +110,67 @@ class ExportServiceTest {
   }
 
   @Test
-  void startup_removesExportsLeftByAnEarlierRun() throws Exception {
-    Path stale = Files.createDirectories(baseDir.resolve(ExportService.STAGING_DIR));
-    Files.writeString(stale.resolve("tile-export-old.zip"), "x");
+  void exportsOfAnInstanceThatIsGone_areRemoved_thoseOfARunningOneAreKept() throws Exception {
+    doAnswer(
+            inv -> {
+              OutputStream out = inv.getArgument(5);
+              out.write(new byte[] {1});
+              return null;
+            })
+        .when(zipWriter)
+        .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
+    ExportJobStatus mine = service.submit(java.util.List.of(), null, null, null, "alice");
+    awaitStatus(mine.id(), JobStatus.DONE);
+    Path myFile = service.fileOf(service.getJob(mine.id()).orElseThrow());
+    // An instance that stopped without cleaning up, and a file of the layout before instances.
+    Path staging = baseDir.resolve(ExportService.STAGING_DIR);
+    Path dead = Files.createDirectories(staging.resolve("dead-instance"));
+    Files.writeString(dead.resolve("tile-export-1.zip"), "x");
+    Files.writeString(staging.resolve("tile-export-old.zip"), "x");
+    store.add(
+        new ExportJob(
+            "theirs",
+            JobStatus.DONE,
+            "tile-export.zip",
+            "dead-instance/tile-export-1.zip",
+            "alice",
+            null,
+            clock.instant(),
+            "dead-instance"));
 
-    service.clearStaleStaging();
+    service.removeExportsOfDeadInstances();
 
-    assertThat(stale).doesNotExist();
+    assertThat(dead).doesNotExist();
+    assertThat(staging.resolve("tile-export-old.zip")).doesNotExist();
+    assertThat(service.getJob("theirs")).isEmpty();
+    assertThat(service.getJob(mine.id())).isPresent();
+    assertThat(myFile).exists();
+  }
+
+  @Test
+  void aJobIsReportedByAnotherInstanceOnTheSameDirectory() throws Exception {
+    doAnswer(
+            inv -> {
+              OutputStream out = inv.getArgument(5);
+              out.write(new byte[] {1});
+              return null;
+            })
+        .when(zipWriter)
+        .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
+    ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
+    awaitStatus(status.id(), JobStatus.DONE);
+
+    ExportStore other =
+        new ExportStore(configuration, tools.jackson.databind.json.JsonMapper.builder().build());
+    other.init();
+    try {
+      ExportJob seen = other.find(status.id()).orElseThrow();
+      assertThat(seen.getStatus()).isEqualTo(JobStatus.DONE);
+      assertThat(seen.getInstanceId()).isEqualTo(instances.id());
+      assertThat(service.fileOf(seen)).exists();
+    } finally {
+      other.close();
+    }
   }
 
   @Test
@@ -123,7 +186,7 @@ class ExportServiceTest {
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
     awaitStatus(status.id(), JobStatus.DONE);
-    Path tempFile = service.getJob(status.id()).orElseThrow().getTempFile();
+    Path tempFile = service.fileOf(service.getJob(status.id()).orElseThrow());
     assertThat(tempFile).exists();
 
     // Within retention window: sweep is a no-op
@@ -173,7 +236,7 @@ class ExportServiceTest {
 
     ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
     awaitStatus(status.id(), JobStatus.DONE);
-    Path tempFile = service.getJob(status.id()).orElseThrow().getTempFile();
+    Path tempFile = service.fileOf(service.getJob(status.id()).orElseThrow());
 
     service.shutdown();
 

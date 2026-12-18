@@ -107,7 +107,7 @@ class ExportDownloadRetryTest {
     // Stand in for the file vanishing underneath the request. The size used to be read after the
     // status and headers were written, which left the response committed with a 200 that could
     // only be abandoned mid-flight -- the client sees a failed transfer against a success status.
-    Files.delete(exportService.getJob(jobId).orElseThrow().getTempFile());
+    Files.delete(exportService.fileOf(exportService.getJob(jobId).orElseThrow()));
 
     mvc.perform(get("/exports/" + jobId + "/download").with(user()))
         .andExpect(status().isNotFound());

@@ -233,6 +233,7 @@ class OverpassTests {
                         null,
                         0,
                         null,
+                        null,
                         null)))
         .hasMessageContaining("not configured");
   }

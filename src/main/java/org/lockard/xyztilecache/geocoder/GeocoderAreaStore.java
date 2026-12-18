@@ -30,6 +30,11 @@ public class GeocoderAreaStore extends JsonFileStore<GeocoderArea> {
     syncIfChanged();
   }
 
+  /** Reads {@code geocoder-areas.json} again now if another instance changed it. */
+  public void refresh() {
+    syncIfChanged();
+  }
+
   public List<GeocoderArea> list() {
     synchronized (areas) {
       return List.copyOf(areas.values());
