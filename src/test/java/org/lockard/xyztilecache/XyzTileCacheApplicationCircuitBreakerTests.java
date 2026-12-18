@@ -132,4 +132,32 @@ class XyzTileCacheApplicationCircuitBreakerTests {
 
     wireMock.verify(0, getRequestedFor(anyUrl()));
   }
+
+  @Test
+  void fixingALayersUrlClosesItsBreaker(@Autowired MockMvc mvc) throws Exception {
+    byte[] tileBytes = new byte[] {4, 2};
+    wireMock.stubFor(
+        WireMock.get(urlPathEqualTo("/broken/1/0/0"))
+            .willReturn(WireMock.serviceUnavailable().withHeader("Retry-After", "60")));
+    wireMock.stubFor(
+        WireMock.get(urlPathEqualTo("/fixed/1/0/0")).willReturn(ok().withBody(tileBytes)));
+    LayerProps layer = new LayerProps();
+    layer.setName("fixable");
+    layer.setUrlTemplate(wireMock.baseUrl() + "/broken/{z}/{y}/{x}");
+    layerStore.addLayer(layer.toLayer());
+
+    // The source asks for a minute's pause: the layer is blocked and not contacted again.
+    mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/fixable/1/0/0.png"))
+        .andExpect(MockMvcResultMatchers.status().isServiceUnavailable());
+    mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/fixable/1/0/0.png"))
+        .andExpect(MockMvcResultMatchers.status().isServiceUnavailable());
+    wireMock.verify(1, getRequestedFor(urlPathEqualTo("/broken/1/0/0")));
+
+    // A corrected URL is a different source: it is asked at once, not after the old one's pause.
+    layer.setUrlTemplate(wireMock.baseUrl() + "/fixed/{z}/{y}/{x}");
+    layerStore.updateLayer("fixable", layer.toLayer());
+    mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/fixable/1/0/0.png"))
+        .andExpect(MockMvcResultMatchers.status().isOk())
+        .andExpect(MockMvcResultMatchers.content().bytes(tileBytes));
+  }
 }

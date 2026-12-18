@@ -74,6 +74,11 @@ public class LayerRuntimeState {
     sourceBlock.set(null);
   }
 
+  /** Forgets the block: the layer now has a different source, which has not failed yet. */
+  public void resetBreaker() {
+    sourceBlock.set(null);
+  }
+
   public Layer.RequestStrategy requestStrategy() {
     return requestStrategy(Clock.systemUTC());
   }
