@@ -1,7 +1,7 @@
 package org.lockard.xyztilecache;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -36,11 +36,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Roadmap item 3: MBTiles / PMTiles exports, and a PMTiles export re-imported as a layer. */
 @SpringBootTest
@@ -123,16 +121,13 @@ class ArchiveExportTests {
     return bytes.toByteArray();
   }
 
-  private static RequestPostProcessor admin() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
   private MockHttpServletResponse export(String body) throws Exception {
     String json =
         mvc.perform(
-                post("/export").with(admin()).contentType(MediaType.APPLICATION_JSON).content(body))
+                post("/export")
+                    .with(admin("alice"))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body))
             .andExpect(status().isAccepted())
             .andReturn()
             .getResponse()
@@ -141,7 +136,9 @@ class ArchiveExportTests {
     MockHttpServletResponse download = null;
     for (int i = 0; i < 100; i++) {
       download =
-          mvc.perform(get("/exports/" + id + "/download").with(admin())).andReturn().getResponse();
+          mvc.perform(get("/exports/" + id + "/download").with(admin("alice")))
+              .andReturn()
+              .getResponse();
       if (download.getStatus() != 409) break;
       Thread.sleep(50);
     }
@@ -231,7 +228,7 @@ class ArchiveExportTests {
                     new MockMultipartFile(
                         "files", "dem.pmtiles", "application/octet-stream", archive))
                 .param("id", "dem-copy")
-                .with(admin()))
+                .with(admin("alice")))
         .andExpect(status().isCreated());
     assertThat(layerStore.getLayers().get("dem-copy").demEncodingName()).isEqualTo("terrarium");
   }
@@ -264,13 +261,13 @@ class ArchiveExportTests {
   void rejectsUnknownFormatsAndStyleLayers() throws Exception {
     mvc.perform(
             post("/export")
-                .with(admin())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"layers\":[\"img\"],\"format\":\"geotiff\"}"))
         .andExpect(status().isBadRequest());
     mvc.perform(
             post("/export")
-                .with(admin())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"layers\":[\"sty\"],\"format\":\"pmtiles\"}"))
         .andExpect(status().isBadRequest());

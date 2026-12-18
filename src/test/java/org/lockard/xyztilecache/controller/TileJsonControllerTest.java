@@ -1,6 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
+import static org.lockard.xyztilecache.TestAuth.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,27 +17,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 class TileJsonControllerTest {
 
   @TempDir static File tileDir;
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("admin").claim("preferred_username", "admin"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
-  static RequestPostProcessor userJwt(String username) {
-    return jwt().jwt(j -> j.subject(username).claim("preferred_username", username));
-  }
 
   @DynamicPropertySource
   static void testProperties(DynamicPropertyRegistry registry) {
@@ -112,20 +101,20 @@ class TileJsonControllerTest {
 
   @Test
   void restrictedLayer_wrongUser_returns403(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/layers/restricted/tilejson").with(userJwt("bob")))
+    mvc.perform(get("/layers/restricted/tilejson").with(user("bob")))
         .andExpect(status().isForbidden());
   }
 
   @Test
   void restrictedLayer_allowedUser_returnsTileJson(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/layers/restricted/tilejson").with(userJwt("alice")))
+    mvc.perform(get("/layers/restricted/tilejson").with(user("alice")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.name").value("Restricted"));
   }
 
   @Test
   void restrictedLayer_admin_returnsTileJson(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/layers/restricted/tilejson").with(adminJwt()))
+    mvc.perform(get("/layers/restricted/tilejson").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.name").value("Restricted"));
   }

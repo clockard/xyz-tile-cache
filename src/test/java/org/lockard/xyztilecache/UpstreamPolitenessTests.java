@@ -8,7 +8,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -31,7 +31,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -84,17 +83,11 @@ class UpstreamPolitenessTests {
     wireMock.resetAll();
   }
 
-  private static org.springframework.test.web.servlet.request.RequestPostProcessor admin() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
   @Test
   void preloadOfForbiddenLayerIsRejected() throws Exception {
     mvc.perform(
             post("/preloads")
-                .with(admin())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"boundingBox\":{\"north\":1,\"south\":0,\"east\":1,\"west\":0},"
@@ -111,7 +104,7 @@ class UpstreamPolitenessTests {
 
   @Test
   void policyIsExposedOnTheLayer() throws Exception {
-    mvc.perform(get("/layers").with(admin()))
+    mvc.perform(get("/layers").with(admin("alice")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[?(@.id=='nopreload')].policy.preloadAllowed").value(false))
         .andExpect(jsonPath("$[?(@.id=='ua')].policy").isEmpty());

@@ -1,7 +1,7 @@
 package org.lockard.xyztilecache.metrics;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,12 +17,10 @@ import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfig
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -50,12 +48,6 @@ class MetricsEndpointTest {
         });
   }
 
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
   @Test
   void prometheusEndpoint_anonymous_isUnauthorized() throws Exception {
     // Metrics carry per-layer identifiers; they must not be readable without the admin role.
@@ -68,7 +60,7 @@ class MetricsEndpointTest {
         mockMvc
             .perform(
                 get("/actuator/prometheus")
-                    .with(adminJwt())
+                    .with(admin("alice"))
                     .accept(MediaType.valueOf("text/plain")))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/plain"))

@@ -1,7 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,11 +16,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** A WMS layer created over the JSON API must survive the trip through layers.json. */
 @SpringBootTest
@@ -35,12 +33,6 @@ class WmsLayerControllerTest {
   static void testProperties(DynamicPropertyRegistry registry) {
     registry.add("xyz.baseTileDirectory", () -> tileDir.getAbsolutePath());
     registry.add("xyz.layers", List::of);
-  }
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("root").claim("preferred_username", "root"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
   }
 
   @Test
@@ -62,7 +54,10 @@ class WmsLayerControllerTest {
         """;
 
     mvc.perform(
-            post("/layers").contentType(MediaType.APPLICATION_JSON).content(body).with(adminJwt()))
+            post("/layers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     mvc.perform(get("/layers"))
@@ -93,7 +88,10 @@ class WmsLayerControllerTest {
         """;
 
     mvc.perform(
-            post("/layers").contentType(MediaType.APPLICATION_JSON).content(body).with(adminJwt()))
+            post("/layers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     mvc.perform(get("/layers"))
@@ -112,7 +110,10 @@ class WmsLayerControllerTest {
         """;
 
     mvc.perform(
-            post("/layers").contentType(MediaType.APPLICATION_JSON).content(body).with(adminJwt()))
+            post("/layers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .with(admin("root")))
         .andExpect(status().isBadRequest());
   }
 }

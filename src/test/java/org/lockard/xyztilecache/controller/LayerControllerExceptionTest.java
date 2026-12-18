@@ -1,9 +1,9 @@
 package org.lockard.xyztilecache.controller;
 
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -20,12 +20,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -41,19 +39,13 @@ class LayerControllerExceptionTest {
     registry.add("xyz.layers", () -> List.of());
   }
 
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
   @Test
   void addLayer_storeThrowsIOException_returns500(@Autowired MockMvc mvc) throws Exception {
     doThrow(new IOException("disk full")).when(layerStore).addLayer(any(Layer.class));
 
     mvc.perform(
             post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"io-fail\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
         .andExpect(status().isInternalServerError());
@@ -67,7 +59,7 @@ class LayerControllerExceptionTest {
 
     mvc.perform(
             post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"dupe\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
         .andExpect(status().isConflict());
@@ -81,7 +73,7 @@ class LayerControllerExceptionTest {
 
     mvc.perform(
             post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"bad\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
         .andExpect(status().isBadRequest());
@@ -95,7 +87,7 @@ class LayerControllerExceptionTest {
 
     mvc.perform(
             put("/layers/some-id")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"io-fail\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
         .andExpect(status().isInternalServerError());
@@ -109,7 +101,7 @@ class LayerControllerExceptionTest {
 
     mvc.perform(
             put("/layers/some-id")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"io-fail\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
         .andExpect(status().isBadRequest());
@@ -119,7 +111,7 @@ class LayerControllerExceptionTest {
   void deleteLayer_storeThrowsIOException_returns500(@Autowired MockMvc mvc) throws Exception {
     doThrow(new IOException("disk full")).when(layerStore).removeLayer(anyString());
 
-    mvc.perform(delete("/layers/some-id").with(adminJwt()))
+    mvc.perform(delete("/layers/some-id").with(admin("alice")))
         .andExpect(status().isInternalServerError());
   }
 }

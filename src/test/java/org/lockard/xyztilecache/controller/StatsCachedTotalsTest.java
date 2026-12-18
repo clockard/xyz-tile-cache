@@ -1,6 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
+import static org.lockard.xyztilecache.TestAuth.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,11 +17,9 @@ import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** GET /stats reports the cached-tile totals held by the inventory, filtered by read access. */
 @SpringBootTest
@@ -52,16 +51,6 @@ class StatsCachedTotalsTest {
         });
   }
 
-  static RequestPostProcessor userJwt(String name) {
-    return jwt().jwt(j -> j.subject(name).claim("preferred_username", name));
-  }
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("root").claim("preferred_username", "root"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
   @BeforeEach
   void seedInventory() throws InterruptedException {
     // The startup bootstrap scan runs in the background and replaces totals with what it walked
@@ -76,7 +65,7 @@ class StatsCachedTotalsTest {
 
   @Test
   void stats_reportsPerLayerCachedTilesAndBytes() throws Exception {
-    mvc.perform(get("/stats").with(adminJwt()))
+    mvc.perform(get("/stats").with(admin("root")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layers[?(@.name=='open')].cachedTiles").value(4))
         .andExpect(jsonPath("$.layers[?(@.name=='open')].cachedBytes").value(400))
@@ -86,7 +75,7 @@ class StatsCachedTotalsTest {
 
   @Test
   void stats_totalsCoverEveryVisibleLayer() throws Exception {
-    mvc.perform(get("/stats").with(adminJwt()))
+    mvc.perform(get("/stats").with(admin("root")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.cachedTiles").value(10))
         .andExpect(jsonPath("$.cachedBytes").value(1000));
@@ -105,7 +94,7 @@ class StatsCachedTotalsTest {
 
   @Test
   void stats_allowedUserSeesTheirLayerInTheTotals() throws Exception {
-    mvc.perform(get("/stats").with(userJwt("carol")))
+    mvc.perform(get("/stats").with(user("carol")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.cachedTiles").value(10))
         .andExpect(jsonPath("$.cachedBytes").value(1000));

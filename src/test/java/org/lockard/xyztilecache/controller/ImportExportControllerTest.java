@@ -1,7 +1,8 @@
 package org.lockard.xyztilecache.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
+import static org.lockard.xyztilecache.TestAuth.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -32,7 +33,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -84,16 +84,6 @@ class ImportExportControllerTest {
   @Autowired MockMvc mvc;
   @Autowired LayerStore layerStore;
   @Autowired ObjectMapper objectMapper;
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("admin").claim("preferred_username", "admin"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
-  static RequestPostProcessor userJwt(String username) {
-    return jwt().jwt(j -> j.subject(username).claim("preferred_username", username));
-  }
 
   @BeforeEach
   void seedTiles() throws Exception {
@@ -176,7 +166,7 @@ class ImportExportControllerTest {
   void export_emptyLayers_returns400() throws Exception {
     mvc.perform(
             post("/export")
-                .with(adminJwt())
+                .with(admin())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"layers\":[]}"))
         .andExpect(status().isBadRequest());
@@ -186,7 +176,7 @@ class ImportExportControllerTest {
   void export_unknownLayer_returns404() throws Exception {
     mvc.perform(
             post("/export")
-                .with(adminJwt())
+                .with(admin())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"layers\":[\"does-not-exist\"]}"))
         .andExpect(status().isNotFound());
@@ -194,8 +184,8 @@ class ImportExportControllerTest {
 
   @Test
   void export_vectorLayer_returnsZipWithLayerJson() throws Exception {
-    String jobId = submitExport("{\"layers\":[\"vector-layer\"]}", adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport("{\"layers\":[\"vector-layer\"]}", admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries).containsKey("vector-layer/layer.json");
     Layer roundTripped =
         objectMapper.readValue(entries.get("vector-layer/layer.json"), Layer.class);
@@ -206,7 +196,7 @@ class ImportExportControllerTest {
   void export_userWithoutAccess_returns403() throws Exception {
     mvc.perform(
             post("/export")
-                .with(userJwt("dan"))
+                .with(user("dan"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"layers\":[\"alice-only\"]}"))
         .andExpect(status().isForbidden());
@@ -214,15 +204,14 @@ class ImportExportControllerTest {
 
   @Test
   void export_publicLayer_anonymousUserJwt_returnsZipWithLayerJsonAndTiles() throws Exception {
-    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", userJwt("dan"));
+    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", user("dan"));
     MvcResult download =
-        mvc.perform(get("/exports/" + jobId + "/download").with(userJwt("dan"))).andReturn();
+        mvc.perform(get("/exports/" + jobId + "/download").with(user("dan"))).andReturn();
 
     // Poll until done (download endpoint returns 409 while not ready)
     for (int i = 0; i < 100 && download.getResponse().getStatus() == 409; i++) {
       Thread.sleep(100);
-      download =
-          mvc.perform(get("/exports/" + jobId + "/download").with(userJwt("dan"))).andReturn();
+      download = mvc.perform(get("/exports/" + jobId + "/download").with(user("dan"))).andReturn();
     }
 
     assertThat(download.getResponse().getStatus()).isEqualTo(200);
@@ -245,8 +234,8 @@ class ImportExportControllerTest {
 
   @Test
   void export_userWithAccess_returnsZip() throws Exception {
-    String jobId = submitExport("{\"layers\":[\"alice-only\"]}", userJwt("alice"));
-    Map<String, byte[]> entries = waitAndDownload(jobId, userJwt("alice"));
+    String jobId = submitExport("{\"layers\":[\"alice-only\"]}", user("alice"));
+    Map<String, byte[]> entries = waitAndDownload(jobId, user("alice"));
     assertThat(entries).containsKeys("alice-only/layer.json", "alice-only/0/0/0.png");
   }
 
@@ -260,8 +249,8 @@ class ImportExportControllerTest {
         "{\"layers\":[\"public-layer\"],"
             + "\"boundingBox\":{\"north\":85,\"south\":1,\"east\":-1,\"west\":-179,\"maxZoom\":5}}";
 
-    String jobId = submitExport(body, adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport(body, admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries).containsKeys("public-layer/layer.json", "public-layer/0/0/0.png");
     assertThat(entries).containsKey("public-layer/1/0/0.png");
     assertThat(entries).doesNotContainKey("public-layer/1/1/1.png");
@@ -275,8 +264,8 @@ class ImportExportControllerTest {
     empty.setMaxZoom(3);
     layerStore.addLayer(empty.toLayer());
 
-    String jobId = submitExport("{\"layers\":[\"empty-layer\"]}", adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport("{\"layers\":[\"empty-layer\"]}", admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries.keySet()).containsExactly("empty-layer/layer.json");
   }
 
@@ -287,8 +276,8 @@ class ImportExportControllerTest {
             + "\"minZoom\":1,\"maxZoom\":1,"
             + "\"boundingBox\":{\"north\":85,\"south\":1,\"east\":-1,\"west\":-179,\"maxZoom\":5}}";
 
-    String jobId = submitExport(body, adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport(body, admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries).containsKeys("public-layer/layer.json", "public-layer/1/0/0.png");
     assertThat(entries).doesNotContainKey("public-layer/0/0/0.png");
   }
@@ -297,7 +286,7 @@ class ImportExportControllerTest {
   void export_admin_blankLayerIdInList_returns400() throws Exception {
     mvc.perform(
             post("/export")
-                .with(adminJwt())
+                .with(admin())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"layers\":[\"  \"]}"))
         .andExpect(status().isBadRequest());
@@ -305,8 +294,7 @@ class ImportExportControllerTest {
 
   @Test
   void export_noLayers_returns400() throws Exception {
-    mvc.perform(
-            post("/export").with(adminJwt()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+    mvc.perform(post("/export").with(admin()).contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isBadRequest());
   }
 
@@ -319,7 +307,7 @@ class ImportExportControllerTest {
 
   @Test
   void listExports_noJobs_returnsEmptyList() throws Exception {
-    mvc.perform(get("/exports").with(userJwt("nobody")))
+    mvc.perform(get("/exports").with(user("nobody")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$").isArray())
         .andExpect(jsonPath("$.length()").value(0));
@@ -327,11 +315,11 @@ class ImportExportControllerTest {
 
   @Test
   void listExports_returnsOnlyOwnJobs() throws Exception {
-    String adminJobId = submitExport("{\"layers\":[\"public-layer\"]}", adminJwt());
-    String aliceJobId = submitExport("{\"layers\":[\"alice-only\"]}", userJwt("alice"));
+    String adminJobId = submitExport("{\"layers\":[\"public-layer\"]}", admin());
+    String aliceJobId = submitExport("{\"layers\":[\"alice-only\"]}", user("alice"));
 
     String aliceBody =
-        mvc.perform(get("/exports").with(userJwt("alice")))
+        mvc.perform(get("/exports").with(user("alice")))
             .andExpect(status().isOk())
             .andReturn()
             .getResponse()
@@ -349,20 +337,20 @@ class ImportExportControllerTest {
 
   @Test
   void getExportStatus_unknownId_returns404() throws Exception {
-    mvc.perform(get("/exports/no-such-id").with(adminJwt())).andExpect(status().isNotFound());
+    mvc.perform(get("/exports/no-such-id").with(admin())).andExpect(status().isNotFound());
   }
 
   @Test
   void getExportStatus_wrongUser_returns403() throws Exception {
-    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", adminJwt());
-    mvc.perform(get("/exports/" + jobId).with(userJwt("dan"))).andExpect(status().isForbidden());
+    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", admin());
+    mvc.perform(get("/exports/" + jobId).with(user("dan"))).andExpect(status().isForbidden());
   }
 
   @Test
   void getExportStatus_pendingJob_returnsPendingOrRunningOrDone() throws Exception {
-    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", adminJwt());
+    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", admin());
     String body =
-        mvc.perform(get("/exports/" + jobId).with(adminJwt()))
+        mvc.perform(get("/exports/" + jobId).with(admin()))
             .andExpect(status().isOk())
             .andReturn()
             .getResponse()
@@ -382,27 +370,26 @@ class ImportExportControllerTest {
 
   @Test
   void downloadExport_unknownId_returns404() throws Exception {
-    mvc.perform(get("/exports/no-such-id/download").with(adminJwt()))
-        .andExpect(status().isNotFound());
+    mvc.perform(get("/exports/no-such-id/download").with(admin())).andExpect(status().isNotFound());
   }
 
   @Test
   void downloadExport_wrongUser_returns403() throws Exception {
-    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", adminJwt());
+    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", admin());
     // Wait until the job is done so we don't get a 409 instead
-    waitAndDownload(jobId, adminJwt());
+    waitAndDownload(jobId, admin());
     // The job is now cleaned up (404), so re-submit for the 403 check
-    String jobId2 = submitExport("{\"layers\":[\"public-layer\"]}", adminJwt());
+    String jobId2 = submitExport("{\"layers\":[\"public-layer\"]}", admin());
     for (int i = 0; i < 100; i++) {
       Thread.sleep(100);
       String s =
-          mvc.perform(get("/exports/" + jobId2).with(adminJwt()))
+          mvc.perform(get("/exports/" + jobId2).with(admin()))
               .andReturn()
               .getResponse()
               .getContentAsString();
       if ("DONE".equals(objectMapper.readTree(s).get("status").asString())) break;
     }
-    mvc.perform(get("/exports/" + jobId2 + "/download").with(userJwt("dan")))
+    mvc.perform(get("/exports/" + jobId2 + "/download").with(user("dan")))
         .andExpect(status().isForbidden());
   }
 
@@ -411,7 +398,7 @@ class ImportExportControllerTest {
     MvcResult submit =
         mvc.perform(
                 post("/export")
-                    .with(adminJwt())
+                    .with(admin())
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"layers\":[\"public-layer\"]}"))
             .andExpect(status().isAccepted())
@@ -421,7 +408,7 @@ class ImportExportControllerTest {
 
     // Immediately try to download — may be PENDING/RUNNING (409) or already done (200)
     int sc =
-        mvc.perform(get("/exports/" + jobId + "/download").with(adminJwt()))
+        mvc.perform(get("/exports/" + jobId + "/download").with(admin()))
             .andReturn()
             .getResponse()
             .getStatus();
@@ -430,10 +417,10 @@ class ImportExportControllerTest {
 
   @Test
   void downloadExport_completedJob_servesZipAndCleansUp() throws Exception {
-    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", adminJwt());
-    waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport("{\"layers\":[\"public-layer\"]}", admin());
+    waitAndDownload(jobId, admin());
     // After download the job is removed — second request returns 404
-    mvc.perform(get("/exports/" + jobId + "/download").with(adminJwt()))
+    mvc.perform(get("/exports/" + jobId + "/download").with(admin()))
         .andExpect(status().isNotFound());
   }
 
@@ -450,8 +437,7 @@ class ImportExportControllerTest {
   void importZip_emptyFile_returns400() throws Exception {
     MockMultipartFile empty =
         new MockMultipartFile("file", "x.zip", "application/zip", new byte[0]);
-    mvc.perform(multipart("/import").file(empty).with(adminJwt()))
-        .andExpect(status().isBadRequest());
+    mvc.perform(multipart("/import").file(empty).with(admin())).andExpect(status().isBadRequest());
   }
 
   @Test
@@ -470,7 +456,7 @@ class ImportExportControllerTest {
                 new byte[] {10, 11}));
 
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layersAdded[0]").value("imported-fresh"))
         .andExpect(jsonPath("$.tilesWritten").value(1));
@@ -497,7 +483,7 @@ class ImportExportControllerTest {
                 new byte[] {77}));
 
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layersSkipped[0]").value("public-layer"))
         .andExpect(jsonPath("$.tilesWritten").value(1));
@@ -516,7 +502,7 @@ class ImportExportControllerTest {
 
     byte[] zip = buildZip(Map.of("public-layer/4/4/4.png", new byte[] {99, 99}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt())).andExpect(status().isOk());
+    mvc.perform(multipart("/import").file(file).with(admin())).andExpect(status().isOk());
 
     assertThat(Files.readAllBytes(pub.resolve("4").resolve("4").resolve("4.png")))
         .containsExactly(99, 99);
@@ -526,8 +512,7 @@ class ImportExportControllerTest {
   void importZip_zipSlipPath_returns400AndWritesNothing() throws Exception {
     byte[] zip = buildZip(Map.of("../escape.png", new byte[] {0}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
-        .andExpect(status().isBadRequest());
+    mvc.perform(multipart("/import").file(file).with(admin())).andExpect(status().isBadRequest());
 
     Path baseDir = Paths.get(tileDir.getAbsolutePath()).toAbsolutePath().normalize();
     Path escape = baseDir.getParent().resolve("escape.png");
@@ -538,8 +523,7 @@ class ImportExportControllerTest {
   void importZip_invalidLayerId_returns400() throws Exception {
     byte[] zip = buildZip(Map.of("../etc/passwd", new byte[] {0}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
-        .andExpect(status().isBadRequest());
+    mvc.perform(multipart("/import").file(file).with(admin())).andExpect(status().isBadRequest());
   }
 
   @Test
@@ -551,7 +535,7 @@ class ImportExportControllerTest {
                 "imported-junk/notes.txt", new byte[] {4, 5, 6},
                 "imported-junk/3/4/5.png", new byte[] {7}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.tilesWritten").value(1));
 
@@ -567,7 +551,7 @@ class ImportExportControllerTest {
     byte[] zip =
         buildZip(Map.of("imported-by-dirname/layer.json", objectMapper.writeValueAsBytes(blank)));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layersAdded[0]").value("imported-by-dirname"));
     assertThat(layerStore.getLayer("imported-by-dirname")).isPresent();
@@ -583,7 +567,7 @@ class ImportExportControllerTest {
     byte[] zip =
         buildZip(Map.of("broken-layer/layer.json", objectMapper.writeValueAsBytes(broken)));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layersSkipped[0]").value("broken-layer"));
     assertThat(layerStore.getLayer("broken-layer")).isEmpty();
@@ -591,14 +575,14 @@ class ImportExportControllerTest {
 
   @Test
   void importZip_missingFileParam_returns400() throws Exception {
-    mvc.perform(multipart("/import").with(adminJwt())).andExpect(status().isBadRequest());
+    mvc.perform(multipart("/import").with(admin())).andExpect(status().isBadRequest());
   }
 
   @Test
   void importZip_userWithoutLayerAccess_returns403AndWritesNothing() throws Exception {
     byte[] zip = buildZip(Map.of("alice-only/2/2/2.png", new byte[] {5}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(userJwt("bob")))
+    mvc.perform(multipart("/import").file(file).with(user("bob")))
         .andExpect(status().isForbidden());
 
     Path tile = Paths.get(tileDir.getAbsolutePath(), "alice-only", "2", "2", "2.png");
@@ -618,7 +602,7 @@ class ImportExportControllerTest {
                 "non-admin-fresh/3/4/5.png",
                 new byte[] {10}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(userJwt("alice")))
+    mvc.perform(multipart("/import").file(file).with(user("alice")))
         .andExpect(status().isForbidden());
     assertThat(layerStore.getLayer("non-admin-fresh")).isEmpty();
   }
@@ -627,7 +611,7 @@ class ImportExportControllerTest {
   void importZip_adminCanImportToAllowedLayer() throws Exception {
     byte[] zip = buildZip(Map.of("alice-only/5/5/5.png", new byte[] {77}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.tilesWritten").value(1));
     Path tile = Paths.get(tileDir.getAbsolutePath(), "alice-only", "5", "5", "5.png");
@@ -638,7 +622,7 @@ class ImportExportControllerTest {
   void importZip_adminCanImportToPublicLayer() throws Exception {
     byte[] zip = buildZip(Map.of("public-layer/5/5/5.png", new byte[] {88}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.tilesWritten").value(1));
   }
@@ -651,8 +635,8 @@ class ImportExportControllerTest {
     Files.createDirectories(layerDir);
     Files.write(layerDir.resolve("basemap.pmtiles"), new byte[] {0x01, 0x02, 0x03});
 
-    String jobId = submitExport("{\"layers\":[\"vector-pmtiles\"]}", adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport("{\"layers\":[\"vector-pmtiles\"]}", admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries).containsKey("vector-pmtiles/layer.json");
     assertThat(entries).containsKey("vector-pmtiles/basemap.pmtiles");
     assertThat(entries.get("vector-pmtiles/basemap.pmtiles")).containsExactly(0x01, 0x02, 0x03);
@@ -660,8 +644,8 @@ class ImportExportControllerTest {
 
   @Test
   void export_vectorPmtilesLayer_noFile_returnsOnlyLayerJson() throws Exception {
-    String jobId = submitExport("{\"layers\":[\"vector-pmtiles\"]}", adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport("{\"layers\":[\"vector-pmtiles\"]}", admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries.keySet()).containsExactly("vector-pmtiles/layer.json");
   }
 
@@ -671,7 +655,7 @@ class ImportExportControllerTest {
   void importZip_vectorPmtiles_writesToLayerDir() throws Exception {
     byte[] zip = buildZip(Map.of("vector-pmtiles/region.pmtiles", new byte[] {0x0a, 0x0b, 0x0c}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pmtilesImported").value(1));
 
@@ -683,7 +667,7 @@ class ImportExportControllerTest {
   void importZip_vectorPmtiles_unsafeFilename_isSkipped() throws Exception {
     byte[] zip = buildZip(Map.of("vector-pmtiles/bad!file.pmtiles", new byte[] {0x01}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pmtilesImported").value(0));
 
@@ -699,7 +683,7 @@ class ImportExportControllerTest {
     mismatch.setMaxZoom(4);
     byte[] zip = buildZip(Map.of("dir-name/layer.json", objectMapper.writeValueAsBytes(mismatch)));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layersAdded[0]").value("dir-name"));
     assertThat(layerStore.getLayer("dir-name")).isPresent();
@@ -716,8 +700,8 @@ class ImportExportControllerTest {
     Files.createDirectories(layerDir.resolve("1").resolve("1"));
     Files.write(layerDir.resolve("1").resolve("1").resolve("1.pbf"), new byte[] {0x30, 0x40});
 
-    String jobId = submitExport("{\"layers\":[\"vector-pmtiles\"]}", adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport("{\"layers\":[\"vector-pmtiles\"]}", admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries).containsKey("vector-pmtiles/0/0/0.pbf");
     assertThat(entries.get("vector-pmtiles/0/0/0.pbf")).containsExactly(0x10, 0x20);
     assertThat(entries).containsKey("vector-pmtiles/1/1/1.pbf");
@@ -732,8 +716,8 @@ class ImportExportControllerTest {
     String body =
         "{\"layers\":[\"vector-pmtiles\"],"
             + "\"boundingBox\":{\"north\":85,\"south\":1,\"east\":180,\"west\":-179,\"maxZoom\":1}}";
-    String jobId = submitExport(body, adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport(body, admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries).containsKey("vector-pmtiles/layer.json");
     // pmtiles extract CLI is not available in test env — file is skipped, not included
     assertThat(entries).doesNotContainKey("vector-pmtiles/basemap.pmtiles");
@@ -752,8 +736,8 @@ class ImportExportControllerTest {
     String body =
         "{\"layers\":[\"vector-pmtiles\"],"
             + "\"boundingBox\":{\"north\":85,\"south\":1,\"east\":-1,\"west\":-179,\"maxZoom\":1}}";
-    String jobId = submitExport(body, adminJwt());
-    Map<String, byte[]> entries = waitAndDownload(jobId, adminJwt());
+    String jobId = submitExport(body, admin());
+    Map<String, byte[]> entries = waitAndDownload(jobId, admin());
     assertThat(entries).containsKey("vector-pmtiles/1/0/0.pbf");
     assertThat(entries.get("vector-pmtiles/1/0/0.pbf")).containsExactly(0x50);
     assertThat(entries).doesNotContainKey("vector-pmtiles/1/1/1.pbf");
@@ -763,7 +747,7 @@ class ImportExportControllerTest {
   void importZip_vectorPmtiles_cachedTiles_writesToLayerDir() throws Exception {
     byte[] zip = buildZip(Map.of("vector-pmtiles/2/3/4.pbf", new byte[] {0x01, 0x02}));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.tilesWritten").value(1));
 

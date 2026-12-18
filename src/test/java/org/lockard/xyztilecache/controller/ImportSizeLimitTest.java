@@ -1,7 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,11 +20,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Verifies POST /import enforces the xyz.maxImportBytes decompressed-size cap. */
 @SpringBootTest
@@ -42,19 +40,13 @@ class ImportSizeLimitTest {
     registry.add("xyz.layers", List::of);
   }
 
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
   @Test
   void importExceedingMaxBytes_isRejectedAndWritesNothing() throws Exception {
     byte[] oversized = new byte[256]; // > 64-byte cap
     byte[] zip = buildZip(Map.of("bigtiles/3/4/5.png", oversized));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
 
-    mvc.perform(multipart("/import").file(file).with(adminJwt()))
+    mvc.perform(multipart("/import").file(file).with(admin("alice")))
         .andExpect(status().isInternalServerError());
 
     // The partially written tile must not survive a rejected import.
@@ -68,7 +60,7 @@ class ImportSizeLimitTest {
     byte[] zip = buildZip(Map.of("smalltiles/3/4/5.png", small));
     MockMultipartFile file = new MockMultipartFile("file", "x.zip", "application/zip", zip);
 
-    mvc.perform(multipart("/import").file(file).with(adminJwt())).andExpect(status().isOk());
+    mvc.perform(multipart("/import").file(file).with(admin("alice"))).andExpect(status().isOk());
 
     Path tile = Paths.get(tileDir.getAbsolutePath(), "smalltiles", "3", "4", "5.png");
     assertThat(Files.exists(tile)).isTrue();

@@ -1,7 +1,8 @@
 package org.lockard.xyztilecache.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
+import static org.lockard.xyztilecache.TestAuth.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -15,28 +16,16 @@ import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 class WmtsControllerTest {
 
   @TempDir static File tileDir;
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("admin").claim("preferred_username", "admin"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
-  static RequestPostProcessor userJwt(String username) {
-    return jwt().jwt(j -> j.subject(username).claim("preferred_username", username));
-  }
 
   @DynamicPropertySource
   static void testProperties(DynamicPropertyRegistry registry) {
@@ -111,7 +100,7 @@ class WmtsControllerTest {
   void restrictedLayer_authorizedUser_appearsInCapabilities(@Autowired MockMvc mvc)
       throws Exception {
     MvcResult result =
-        mvc.perform(get("/wmts/1.0.0/WMTSCapabilities.xml").with(userJwt("alice")))
+        mvc.perform(get("/wmts/1.0.0/WMTSCapabilities.xml").with(user("alice")))
             .andExpect(status().isOk())
             .andReturn();
     String xml = result.getResponse().getContentAsString();
@@ -122,7 +111,7 @@ class WmtsControllerTest {
   @Test
   void restrictedLayer_adminUser_appearsInCapabilities(@Autowired MockMvc mvc) throws Exception {
     MvcResult result =
-        mvc.perform(get("/wmts/1.0.0/WMTSCapabilities.xml").with(adminJwt()))
+        mvc.perform(get("/wmts/1.0.0/WMTSCapabilities.xml").with(admin()))
             .andExpect(status().isOk())
             .andReturn();
     String xml = result.getResponse().getContentAsString();
@@ -142,7 +131,7 @@ class WmtsControllerTest {
   @Test
   void restrictedLayerSubzoom_emitsTileMatrixSetLimits(@Autowired MockMvc mvc) throws Exception {
     MvcResult result =
-        mvc.perform(get("/wmts/1.0.0/WMTSCapabilities.xml").with(adminJwt()))
+        mvc.perform(get("/wmts/1.0.0/WMTSCapabilities.xml").with(admin()))
             .andExpect(status().isOk())
             .andReturn();
     String xml = result.getResponse().getContentAsString();

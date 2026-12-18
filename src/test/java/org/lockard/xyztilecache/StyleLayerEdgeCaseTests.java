@@ -11,7 +11,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMoc
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -32,11 +32,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Startup import of configured STYLE layers, lazy glyphs and the less common source shapes. */
 @SpringBootTest
@@ -93,12 +91,6 @@ class StyleLayerEdgeCaseTests {
     registry.add("xyz.layers[1].id", () -> "broken");
     registry.add("xyz.layers[1].sourceType", () -> "STYLE");
     registry.add("xyz.layers[1].urlTemplate", () -> wireMock.baseUrl() + "/missing/style.json");
-  }
-
-  static RequestPostProcessor admin() {
-    return jwt()
-        .jwt(j -> j.subject("admin").claim("preferred_username", "admin"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
   }
 
   private void awaitStartupImport() throws InterruptedException {

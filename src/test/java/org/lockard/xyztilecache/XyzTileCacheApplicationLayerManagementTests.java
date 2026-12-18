@@ -1,6 +1,7 @@
 package org.lockard.xyztilecache;
 
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -14,7 +15,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -27,12 +27,6 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 class XyzTileCacheApplicationLayerManagementTests {
 
   @TempDir static File tileDir;
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
 
   static RequestPostProcessor nonAdminJwt() {
     return jwt().jwt(j -> j.subject("dan").claim("preferred_username", "dan"));
@@ -84,7 +78,7 @@ class XyzTileCacheApplicationLayerManagementTests {
   void addLayer_returns201AndAppearsInGetLayers(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"added\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
         .andExpect(MockMvcResultMatchers.status().isCreated())
@@ -101,7 +95,7 @@ class XyzTileCacheApplicationLayerManagementTests {
     // primitive default 0 (which would 404 every z>0 tile request).
     mvc.perform(
             MockMvcRequestBuilders.post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"name\":\"no-max-zoom\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
@@ -113,7 +107,7 @@ class XyzTileCacheApplicationLayerManagementTests {
   void addLayerWithoutUrlTemplate_returns400(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"no-url\"}"))
         .andExpect(MockMvcResultMatchers.status().isBadRequest());
@@ -124,7 +118,7 @@ class XyzTileCacheApplicationLayerManagementTests {
     // The id becomes an on-disk subdirectory; a traversal id must be rejected, not sanitized.
     mvc.perform(
             MockMvcRequestBuilders.post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"id\":\"../../etc/evil\",\"name\":\"evil\","
@@ -136,7 +130,7 @@ class XyzTileCacheApplicationLayerManagementTests {
   void addDuplicateLayer_returns409(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"name\":\"existing\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
@@ -147,7 +141,7 @@ class XyzTileCacheApplicationLayerManagementTests {
   void updateLayer_returns200WithUpdatedLayer(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.put("/layers/existing")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"name\":\"existing\",\"urlTemplate\":\"https://updated.co/{z}/{x}/{y}.png\",\"maxZoom\":12}"))
@@ -159,7 +153,7 @@ class XyzTileCacheApplicationLayerManagementTests {
   void updateUnknownLayer_returns404(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.put("/layers/no-such-layer")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"name\":\"no-such-layer\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
@@ -171,13 +165,13 @@ class XyzTileCacheApplicationLayerManagementTests {
     // Add a layer to delete so we don't remove "existing" from other tests
     mvc.perform(
             MockMvcRequestBuilders.post("/layers")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"name\":\"to-delete\",\"urlTemplate\":\"https://t.co/{z}/{x}/{y}.png\"}"))
         .andExpect(MockMvcResultMatchers.status().isCreated());
 
-    mvc.perform(MockMvcRequestBuilders.delete("/layers/to-delete").with(adminJwt()))
+    mvc.perform(MockMvcRequestBuilders.delete("/layers/to-delete").with(admin("alice")))
         .andExpect(MockMvcResultMatchers.status().isNoContent());
 
     mvc.perform(MockMvcRequestBuilders.get("/layers"))
@@ -186,7 +180,7 @@ class XyzTileCacheApplicationLayerManagementTests {
 
   @Test
   void deleteUnknownLayer_returns404(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(MockMvcRequestBuilders.delete("/layers/ghost").with(adminJwt()))
+    mvc.perform(MockMvcRequestBuilders.delete("/layers/ghost").with(admin("alice")))
         .andExpect(MockMvcResultMatchers.status().isNotFound());
   }
 

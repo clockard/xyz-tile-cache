@@ -2,7 +2,8 @@ package org.lockard.xyztilecache;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
+import static org.lockard.xyztilecache.TestAuth.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -19,11 +20,9 @@ import org.lockard.xyztilecache.config.LayerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -68,23 +67,6 @@ class LayerAclIntegrationTest {
     wireMock.stubFor(WireMock.get("/forest/0/0/0").willReturn(ok().withBody(new byte[] {3})));
   }
 
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
-  static RequestPostProcessor userJwt(String username, String... groups) {
-    return jwt()
-        .jwt(
-            j -> {
-              j.subject(username).claim("preferred_username", username);
-              if (groups.length > 0) {
-                j.claim("groups", List.of(groups));
-              }
-            });
-  }
-
   // ── Tile endpoint ACL ─────────────────────────────────────────────────────
 
   @Test
@@ -99,32 +81,33 @@ class LayerAclIntegrationTest {
 
   @Test
   void tile_restrictedLayer_disallowedUser_returns403(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/tilesZYX/carol-only/0/0/0.png").with(userJwt("dan")))
+    mvc.perform(get("/tilesZYX/carol-only/0/0/0.png").with(user("dan")))
         .andExpect(status().isForbidden());
   }
 
   @Test
   void tile_userRestrictedLayer_allowedUser_returns200(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/tilesZYX/carol-only/0/0/0.png").with(userJwt("carol")))
+    mvc.perform(get("/tilesZYX/carol-only/0/0/0.png").with(user("carol")))
         .andExpect(status().isOk());
   }
 
   @Test
   void tile_groupRestrictedLayer_userInGroup_returns200(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/tilesZYX/foresters-only/0/0/0.png").with(userJwt("bob", "team-foresters")))
+    mvc.perform(get("/tilesZYX/foresters-only/0/0/0.png").with(user("bob", "team-foresters")))
         .andExpect(status().isOk());
   }
 
   @Test
   void tile_groupRestrictedLayer_userNotInGroup_returns403(@Autowired MockMvc mvc)
       throws Exception {
-    mvc.perform(get("/tilesZYX/foresters-only/0/0/0.png").with(userJwt("bob", "team-imagery")))
+    mvc.perform(get("/tilesZYX/foresters-only/0/0/0.png").with(user("bob", "team-imagery")))
         .andExpect(status().isForbidden());
   }
 
   @Test
   void tile_restrictedLayer_admin_returns200(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/tilesZYX/carol-only/0/0/0.png").with(adminJwt())).andExpect(status().isOk());
+    mvc.perform(get("/tilesZYX/carol-only/0/0/0.png").with(admin("alice")))
+        .andExpect(status().isOk());
   }
 
   // ── /layers list filtering ────────────────────────────────────────────────
@@ -140,7 +123,7 @@ class LayerAclIntegrationTest {
 
   @Test
   void listLayers_carol_seesPublicAndOwn(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/layers").with(userJwt("carol")))
+    mvc.perform(get("/layers").with(user("carol")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[?(@.name=='public-layer')]").exists())
         .andExpect(jsonPath("$[?(@.name=='carol-only')]").exists())
@@ -149,7 +132,7 @@ class LayerAclIntegrationTest {
 
   @Test
   void listLayers_bobInForesters_seesPublicAndForesters(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/layers").with(userJwt("bob", "team-foresters")))
+    mvc.perform(get("/layers").with(user("bob", "team-foresters")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[?(@.name=='public-layer')]").exists())
         .andExpect(jsonPath("$[?(@.name=='foresters-only')]").exists())
@@ -158,7 +141,7 @@ class LayerAclIntegrationTest {
 
   @Test
   void listLayers_admin_seesAll(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/layers").with(adminJwt()))
+    mvc.perform(get("/layers").with(admin("alice")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[?(@.name=='public-layer')]").exists())
         .andExpect(jsonPath("$[?(@.name=='carol-only')]").exists())
@@ -178,7 +161,7 @@ class LayerAclIntegrationTest {
 
   @Test
   void stats_allowedUser_seesTheirLayer(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/stats").with(userJwt("carol")))
+    mvc.perform(get("/stats").with(user("carol")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layers[?(@.name=='public-layer')]").exists())
         .andExpect(jsonPath("$.layers[?(@.name=='carol-only')]").exists())
@@ -187,7 +170,7 @@ class LayerAclIntegrationTest {
 
   @Test
   void stats_admin_seesAllLayers(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(get("/stats").with(adminJwt()))
+    mvc.perform(get("/stats").with(admin("alice")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.layers[?(@.name=='public-layer')]").exists())
         .andExpect(jsonPath("$.layers[?(@.name=='carol-only')]").exists())

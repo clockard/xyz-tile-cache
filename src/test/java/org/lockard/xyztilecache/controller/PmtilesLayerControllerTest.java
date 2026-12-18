@@ -1,6 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import java.io.File;
@@ -14,7 +15,6 @@ import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -64,12 +64,6 @@ class PmtilesLayerControllerTest {
 
           return List.of(pmtilesLayer, gzipLayer, privateLayer);
         });
-  }
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
   }
 
   static RequestPostProcessor nonAllowedJwt() {
@@ -152,7 +146,8 @@ class PmtilesLayerControllerTest {
 
   @Test
   void getTile_privateLayer_allowedUser_returns200(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/vector-private/0/0/0.mvt").with(adminJwt()))
+    mvc.perform(
+            MockMvcRequestBuilders.get("/tilesZYX/vector-private/0/0/0.mvt").with(admin("alice")))
         .andExpect(MockMvcResultMatchers.status().isOk());
   }
 

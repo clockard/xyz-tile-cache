@@ -1,7 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -17,11 +17,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Creating PMTiles layers by uploading archives, and adding archives to existing ones. */
 @SpringBootTest
@@ -42,12 +40,6 @@ class PmtilesUploadControllerTest {
   static void testProperties(DynamicPropertyRegistry registry) {
     registry.add("xyz.baseTileDirectory", () -> tileDir.getAbsolutePath());
     registry.add("xyz.layers", List::of);
-  }
-
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("root").claim("preferred_username", "root"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
   }
 
   private static byte[] fixture(String name) throws Exception {
@@ -73,7 +65,7 @@ class PmtilesUploadControllerTest {
                 .file(upload("basemap.pmtiles", RASTER_FIXTURE))
                 .param("id", "uploaded")
                 .param("name", "Uploaded Basemap")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.id").value("uploaded"))
         .andExpect(jsonPath("$.tileType").value("PNG"))
@@ -99,7 +91,7 @@ class PmtilesUploadControllerTest {
                 .file(upload("east.pmtiles", RASTER_FIXTURE))
                 .file(upload("west.pmtiles", RASTER_FIXTURE))
                 .param("id", "multi")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.archives.length()").value(2));
 
@@ -114,7 +106,7 @@ class PmtilesUploadControllerTest {
                 .file(upload("raster.pmtiles", RASTER_FIXTURE))
                 .file(upload("vector.pmtiles", VECTOR_FIXTURE))
                 .param("id", "mixedupload")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isBadRequest());
 
     // Nothing was created: neither the layer nor a half-populated directory.
@@ -128,7 +120,8 @@ class PmtilesUploadControllerTest {
         new MockMultipartFile(
             "files", "notes.pmtiles", "application/octet-stream", "hello".getBytes());
 
-    mvc.perform(multipart("/layers/pmtiles").file(junk).param("id", "junklayer").with(adminJwt()))
+    mvc.perform(
+            multipart("/layers/pmtiles").file(junk).param("id", "junklayer").with(admin("root")))
         .andExpect(status().isBadRequest());
 
     assertThat(layerDir("junklayer")).doesNotExist();
@@ -140,7 +133,7 @@ class PmtilesUploadControllerTest {
             multipart("/layers/pmtiles")
                 .file(upload("a.pmtiles", RASTER_FIXTURE))
                 .param("id", "../escape")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isBadRequest());
   }
 
@@ -150,14 +143,14 @@ class PmtilesUploadControllerTest {
             multipart("/layers/pmtiles")
                 .file(upload("a.pmtiles", RASTER_FIXTURE))
                 .param("id", "dupe")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     mvc.perform(
             multipart("/layers/pmtiles")
                 .file(upload("b.pmtiles", RASTER_FIXTURE))
                 .param("id", "dupe")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isConflict());
   }
 
@@ -178,13 +171,13 @@ class PmtilesUploadControllerTest {
             multipart("/layers/pmtiles")
                 .file(upload("first.pmtiles", RASTER_FIXTURE))
                 .param("id", "growing")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     mvc.perform(
             multipart("/layers/growing/pmtiles")
                 .file(upload("second.pmtiles", RASTER_FIXTURE))
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.archives[0].name").value("second.pmtiles"));
 
@@ -198,13 +191,13 @@ class PmtilesUploadControllerTest {
             multipart("/layers/pmtiles")
                 .file(upload("raster.pmtiles", RASTER_FIXTURE))
                 .param("id", "rasteronly")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     mvc.perform(
             multipart("/layers/rasteronly/pmtiles")
                 .file(upload("vector.pmtiles", VECTOR_FIXTURE))
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isBadRequest());
 
     // Refused before anything was written: the layer keeps only its original archive.
@@ -217,13 +210,13 @@ class PmtilesUploadControllerTest {
             multipart("/layers/pmtiles")
                 .file(upload("same.pmtiles", RASTER_FIXTURE))
                 .param("id", "collide")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     mvc.perform(
             multipart("/layers/collide/pmtiles")
                 .file(upload("same.pmtiles", RASTER_FIXTURE))
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isBadRequest());
   }
 
@@ -232,7 +225,7 @@ class PmtilesUploadControllerTest {
     mvc.perform(
             multipart("/layers/nope/pmtiles")
                 .file(upload("a.pmtiles", RASTER_FIXTURE))
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isNotFound());
   }
 
@@ -246,13 +239,13 @@ class PmtilesUploadControllerTest {
                     { "id": "rasterxyz", "name": "Raster", "sourceType": "XYZ",
                       "urlTemplate": "https://example.com/{z}/{x}/{y}.png" }
                     """)
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     mvc.perform(
             multipart("/layers/rasterxyz/pmtiles")
                 .file(upload("a.pmtiles", RASTER_FIXTURE))
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isBadRequest());
   }
 
@@ -262,7 +255,7 @@ class PmtilesUploadControllerTest {
             multipart("/layers/pmtiles")
                 .file(upload("staged.pmtiles", RASTER_FIXTURE))
                 .param("id", "staging")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     // Staging has to share a filesystem with the destination or the move into place cannot be a
@@ -281,7 +274,7 @@ class PmtilesUploadControllerTest {
             multipart("/layers/pmtiles")
                 .file(upload("a.pmtiles", RASTER_FIXTURE))
                 .param("id", "notalayer")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated());
 
     // Layer ids must start with a letter or digit, so the dot-prefixed staging directory cannot
@@ -299,7 +292,7 @@ class PmtilesUploadControllerTest {
             multipart("/layers/pmtiles")
                 .file(upload("deep.pmtiles", RASTER_FIXTURE))
                 .param("id", "derivedzoom")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.maxZoom").value(1));
 
@@ -313,7 +306,7 @@ class PmtilesUploadControllerTest {
                 .file(upload("a.pmtiles", RASTER_FIXTURE))
                 .param("id", "explicitzoom")
                 .param("maxZoom", "9")
-                .with(adminJwt()))
+                .with(admin("root")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.maxZoom").value(9));
   }

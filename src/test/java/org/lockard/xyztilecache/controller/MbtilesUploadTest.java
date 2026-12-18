@@ -1,7 +1,7 @@
 package org.lockard.xyztilecache.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -21,11 +21,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
  * The MBTiles upload path. The real conversion needs the {@code pmtiles} CLI, which is present in
@@ -66,12 +64,6 @@ class MbtilesUploadTest {
     }
   }
 
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("root").claim("preferred_username", "root"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
   static byte[] fixture(String name) {
     try {
       return Files.readAllBytes(
@@ -97,7 +89,7 @@ class MbtilesUploadTest {
         new MockMultipartFile("files", "cities.mbtiles", "application/octet-stream", sqliteFile());
 
     mvc.perform(
-            multipart("/layers/pmtiles").file(mbtiles).param("id", "converted").with(adminJwt()))
+            multipart("/layers/pmtiles").file(mbtiles).param("id", "converted").with(admin("root")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.tileType").value("MVT"))
         // Named after the upload but stored as a PMTiles archive.
@@ -115,7 +107,7 @@ class MbtilesUploadTest {
         new MockMultipartFile(
             "files", "notes.mbtiles", "application/octet-stream", "nope".getBytes());
 
-    mvc.perform(multipart("/layers/pmtiles").file(junk).param("id", "notjson").with(adminJwt()))
+    mvc.perform(multipart("/layers/pmtiles").file(junk).param("id", "notjson").with(admin("root")))
         .andExpect(status().isBadRequest());
 
     assertThat(CONVERTED).isFalse();

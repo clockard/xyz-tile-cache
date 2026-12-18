@@ -1,8 +1,8 @@
 package org.lockard.xyztilecache.controller;
 
+import static org.lockard.xyztilecache.TestAuth.admin;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -18,12 +18,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -40,12 +38,6 @@ class PreloadControllerExceptionTest {
     registry.add("xyz.layers", () -> List.of());
   }
 
-  static RequestPostProcessor adminJwt() {
-    return jwt()
-        .jwt(j -> j.subject("alice").claim("preferred_username", "alice"))
-        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
-  }
-
   private static String validRequest() {
     return "{\"boundingBox\":{\"north\":41,\"south\":40,\"east\":-73,\"west\":-74},\"maxZoom\":5}";
   }
@@ -56,7 +48,7 @@ class PreloadControllerExceptionTest {
 
     mvc.perform(
             post("/preloads")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(validRequest()))
         .andExpect(status().isBadRequest());
@@ -69,7 +61,7 @@ class PreloadControllerExceptionTest {
 
     mvc.perform(
             post("/preloads")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(validRequest()))
         .andExpect(status().isBadRequest());
@@ -82,7 +74,7 @@ class PreloadControllerExceptionTest {
 
     mvc.perform(
             post("/preloads")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(validRequest()))
         .andExpect(status().isConflict());
@@ -95,7 +87,7 @@ class PreloadControllerExceptionTest {
 
     mvc.perform(
             post("/preloads")
-                .with(adminJwt())
+                .with(admin("alice"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(validRequest()))
         .andExpect(status().isInternalServerError());
@@ -103,7 +95,7 @@ class PreloadControllerExceptionTest {
 
   @Test
   void delete_cancelsTheRunningJobBeforeRemovingTheRecord(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(delete("/preloads/some-id").with(adminJwt())).andExpect(status().isNoContent());
+    mvc.perform(delete("/preloads/some-id").with(admin("alice"))).andExpect(status().isNoContent());
 
     InOrder inOrder = inOrder(preloadService, preloadStore);
     inOrder.verify(preloadService).cancel("some-id");
@@ -114,7 +106,7 @@ class PreloadControllerExceptionTest {
   void delete_storeThrowsIOException_returns500(@Autowired MockMvc mvc) throws Exception {
     doThrow(new IOException("disk error")).when(preloadStore).removePreload(anyString());
 
-    mvc.perform(delete("/preloads/some-id").with(adminJwt()))
+    mvc.perform(delete("/preloads/some-id").with(admin("alice")))
         .andExpect(status().isInternalServerError());
   }
 }
