@@ -66,10 +66,6 @@ final class MbtilesWriter implements Closeable {
     }
   }
 
-  long tileCount() {
-    return count;
-  }
-
   /** Writes the metadata rows and commits. */
   void finish(Map<String, String> metadata) throws IOException {
     try {

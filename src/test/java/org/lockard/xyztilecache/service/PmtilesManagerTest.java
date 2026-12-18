@@ -137,7 +137,8 @@ class PmtilesManagerTest {
     assertThat(manager.getTile("event-close-test", 0, 0, 0)).isPresent();
 
     // Fire event for a layer not in the store → should close
-    manager.onLayerChanged(new LayerChangedEvent("event-close-test"));
+    manager.onLayerChanged(
+        new LayerChangedEvent("event-close-test", LayerChangedEvent.Kind.UPDATED_SOURCE));
 
     assertThat(manager.getTile("event-close-test", 0, 0, 0)).isEmpty();
   }

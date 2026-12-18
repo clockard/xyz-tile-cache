@@ -14,8 +14,4 @@ public record LayerChangedEvent(String layerName, Kind kind) {
      */
     TILES_PURGED
   }
-
-  public LayerChangedEvent(String layerName) {
-    this(layerName, Kind.UPDATED_SOURCE);
-  }
 }

@@ -682,7 +682,7 @@ public class ImportExportService {
       if (!completed) {
         sessions.values().forEach(PackageSection.ImportSession::abort);
       }
-      written.forEach((id, delta) -> inventory.recordBulk(id, delta[0], delta[1]));
+      written.forEach((id, delta) -> inventory.recordWrite(id, delta[0], delta[1]));
       // A detection marker may have arrived: detect the flavors again.
       flavorLayersTouched.forEach(flavors::forget);
       // Archives and manifests may have arrived: reopen the STYLE layers' PMTiles sources.
