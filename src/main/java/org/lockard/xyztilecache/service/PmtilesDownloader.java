@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.concurrent.CompletableFuture;
@@ -21,12 +20,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
+import org.lockard.xyztilecache.tools.ExternalTool;
+import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -149,20 +149,14 @@ public class PmtilesDownloader {
     String sourceUrl = resolveSourceUrl(layer.urlTemplate());
     LOGGER.info("Starting pmtiles extract: source={} output={}", sourceUrl, outputPath);
 
-    Process process;
     try {
-      process = buildProcess(preload, layer, outputPath).start();
-    } catch (IOException e) {
-      throw new DownloadFailedException(
-          "Could not start pmtiles extract process: " + e.getMessage());
-    }
-    current.attach(process);
-
-    String output;
-    try {
-      output = new String(process.getInputStream().readAllBytes());
-      int exitCode = process.waitFor();
-      if (exitCode != 0) {
+      ExternalTool.Result result =
+          ExternalTool.run(
+              buildProcess(preload, layer, outputPath),
+              "pmtiles extract",
+              current::attach,
+              ExternalTool.TAIL_LINES);
+      if (!result.ok()) {
         Files.deleteIfExists(outputPath);
         discardArchive(layerId, previousSize);
         // A killed process exits non-zero; report why it really stopped.
@@ -171,9 +165,9 @@ public class PmtilesDownloader {
         }
         throw new DownloadFailedException(
             "pmtiles extract failed (exit "
-                + exitCode
+                + result.exit()
                 + "): "
-                + (output.isBlank() ? "(no output)" : output.trim()));
+                + (result.text().isEmpty() ? "(no output)" : result.text()));
       }
     } catch (IOException | InterruptedException e) {
       try {
@@ -184,11 +178,13 @@ public class PmtilesDownloader {
       if (e instanceof InterruptedException) {
         Thread.currentThread().interrupt();
       }
-      // Killing the process closes its output stream, so a cancel surfaces here as an IOException.
       if (current.isCancelled()) {
         throw new DownloadFailedException("PMTiles download cancelled.");
       }
-      throw new DownloadFailedException("Error waiting for pmtiles extract: " + e.getMessage());
+      throw new DownloadFailedException(
+          e instanceof ExternalTool.ToolUnavailableException
+              ? "Could not start pmtiles extract process: " + e.getMessage()
+              : "Error waiting for pmtiles extract: " + e.getMessage());
     }
 
     LOGGER.info("PMTiles download completed: {}", outputPath);
@@ -286,65 +282,12 @@ public class PmtilesDownloader {
   }
 
   protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path outputPath) {
-    BoundingBox bbox = requireValidBoundingBox(preload.getBoundingBox());
     // The preload's maxZoom reflects the whole (possibly mixed) job; the raster pass honors it
     // as-is. The vector extract must not be asked for zoom levels beyond the vector layer's own
     // maxZoom, so cap independently here rather than clamping the shared job zoom on the client.
-    int maxZoom = Math.min(requireValidMaxZoom(preload.getMaxZoom()), layer.maxZoom());
-    String bboxArg =
-        String.format(
-            Locale.US,
-            "%f,%f,%f,%f",
-            bbox.getWest(),
-            bbox.getSouth(),
-            bbox.getEast(),
-            bbox.getNorth());
-    String sourceUrl = resolveSourceUrl(layer.urlTemplate());
-    ProcessBuilder pb =
-        new ProcessBuilder(
-            "pmtiles",
-            "extract",
-            sourceUrl,
-            safePathArg(outputPath.toAbsolutePath().normalize()),
-            "--bbox=" + bboxArg,
-            "--maxzoom=" + maxZoom);
-    pb.redirectErrorStream(true);
-    return pb;
-  }
-
-  static String safePathArg(Path path) {
-    String s = path.toString();
-    if (!s.matches("[a-zA-Z0-9/._-]+")) {
-      throw new IllegalArgumentException("Path contains unsafe characters: " + s);
-    }
-    return s;
-  }
-
-  static BoundingBox requireValidBoundingBox(BoundingBox bbox) {
-    if (bbox == null) {
-      throw new IllegalArgumentException("boundingBox is required");
-    }
-    double west = bbox.getWest();
-    double south = bbox.getSouth();
-    double east = bbox.getEast();
-    double north = bbox.getNorth();
-    if (!Double.isFinite(west)
-        || !Double.isFinite(south)
-        || !Double.isFinite(east)
-        || !Double.isFinite(north)) {
-      throw new IllegalArgumentException("boundingBox contains non-finite values");
-    }
-    if (west < -180 || east > 180 || south < -90 || north > 90 || west >= east || south >= north) {
-      throw new IllegalArgumentException("boundingBox is out of range");
-    }
-    return bbox;
-  }
-
-  static int requireValidMaxZoom(int maxZoom) {
-    if (maxZoom < 0 || maxZoom > 22) {
-      throw new IllegalArgumentException("maxZoom out of supported range");
-    }
-    return maxZoom;
+    int maxZoom = Math.min(PmtilesCli.requireValidMaxZoom(preload.getMaxZoom()), layer.maxZoom());
+    return PmtilesCli.extract(
+        resolveSourceUrl(layer.urlTemplate()), outputPath, preload.getBoundingBox(), 0, maxZoom);
   }
 
   /** How many days back (from today, UTC) to look for a published dated build. */

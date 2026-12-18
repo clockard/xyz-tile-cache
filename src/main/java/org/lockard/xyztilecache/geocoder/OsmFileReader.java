@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.lockard.xyztilecache.tools.ExternalTool;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,13 +32,6 @@ public final class OsmFileReader implements FeatureReader {
 
   private OsmFileReader(List<Path> files) {
     this.files = files;
-  }
-
-  /** Raised when {@code ogr2ogr} is not installed. */
-  public static class ToolUnavailableException extends IOException {
-    ToolUnavailableException(String message, Throwable cause) {
-      super(message, cause);
-    }
   }
 
   /**
@@ -107,29 +101,22 @@ public final class OsmFileReader implements FeatureReader {
             out.toAbsolutePath().toString(),
             source.toAbsolutePath().toString(),
             layer));
-    Process process;
+    ExternalTool.Result result;
     try {
-      process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-    } catch (IOException e) {
-      throw new ToolUnavailableException(
+      result =
+          ExternalTool.run(
+              new ProcessBuilder(cmd).redirectErrorStream(true),
+              "GDAL",
+              progress::attach,
+              LOG_TAIL_LINES);
+    } catch (ExternalTool.ToolUnavailableException e) {
+      throw new ExternalTool.ToolUnavailableException(
           "'" + ogr2ogr + "' (GDAL) is not available; building from OSM extracts requires it.", e);
     }
-    progress.attach(process);
-    List<String> tail = new ArrayList<>();
-    try (BufferedReader reader =
-        new BufferedReader(
-            new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-      String line;
-      while ((line = reader.readLine()) != null) {
-        tail.add(line);
-        if (tail.size() > LOG_TAIL_LINES) tail.removeFirst();
-      }
-    }
-    int exit = process.waitFor();
     if (progress.cancelled()) throw new InterruptedException("Build cancelled.");
-    if (exit != 0 || !Files.exists(out)) {
+    if (!result.ok() || !Files.exists(out)) {
       throw new IOException(
-          "ogr2ogr (%s) exited %d: %s".formatted(layer, exit, String.join("\n", tail).trim()));
+          "ogr2ogr (%s) exited %d: %s".formatted(layer, result.exit(), result.text()));
     }
   }
 
