@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 /**
  * Runtime state of each tile layer: its source's circuit breaker and its serve/fetch counters.
  * Keyed by tile layer id, so a STYLE layer's sub-sources ({@code {id}/sources/{dir}}) have their
- * own; all of them go when their layer is removed. State is not persisted.
+ * own; all of them go when their layer is removed, and their breakers close when its source
+ * changes. State is not persisted.
  */
 @Component
 public class LayerRuntimeRegistry {
@@ -44,6 +45,14 @@ public class LayerRuntimeRegistry {
     String id = event.layerName();
     if (event.kind() == LayerChangedEvent.Kind.REMOVED) {
       states.keySet().removeIf(k -> StyleSource.ownerId(k).equals(id));
+    } else if (event.kind() == LayerChangedEvent.Kind.UPDATED_SOURCE) {
+      // The block was earned by the old source; the new one is asked right away. Counters stay.
+      states.forEach(
+          (k, state) -> {
+            if (StyleSource.ownerId(k).equals(id)) {
+              state.resetBreaker();
+            }
+          });
     }
     renderStates.remove(id);
   }
