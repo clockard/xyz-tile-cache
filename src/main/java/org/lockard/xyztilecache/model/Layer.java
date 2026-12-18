@@ -141,8 +141,19 @@ public sealed interface Layer permits FetchedLayer, LocalLayer, PmtilesLayer, St
   }
 
   /**
-   * The settings that decide what tiles the source returns. When it changes, cached tiles are stale
-   * ({@code UPDATED_SOURCE}); any other edit is {@code UPDATED_METADATA} and keeps them.
+   * Everything that changes the upstream request: the layer's type, its URL and every other setting
+   * the request for a tile is built from (an XYZ layer's {@code scheme} and {@code format}, a WMS
+   * layer's layers, styles, format, version, ...). When it changes, the layer's data came from
+   * another request and is removed ({@code UPDATED_SOURCE}); any other edit (name, ACL, policy,
+   * zoom range, expiry, ...) is {@code UPDATED_METADATA} and keeps it.
+   *
+   * <p>Two settings that reach the request are left out on purpose. The time settings ({@code
+   * timeFormat}, {@code wmsTime}, {@code wmtsTime}) only say how "now" is sent: such tiles change
+   * with time whatever the spelling, and {@code tileExpirationMinutes} is what renews them. {@code
+   * headers} carry credentials: replacing a key must not empty the cache.
+   *
+   * <p>{@code LayerSourceKeyTest} lists every field of the fetched layer types on one side or the
+   * other; a new field must be added there.
    */
   @JsonIgnore
   default List<Object> sourceKey() {
