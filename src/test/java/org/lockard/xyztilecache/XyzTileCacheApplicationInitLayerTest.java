@@ -6,7 +6,6 @@ import java.nio.file.Paths;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,7 +33,7 @@ class XyzTileCacheApplicationInitLayerTest {
         "xyz.layers",
         () -> {
           // PMTILES with initZoom > 0, blank URL → logs warning, skips
-          LayerProperties vecNoUrl = new LayerProperties();
+          LayerProps vecNoUrl = new LayerProps();
           vecNoUrl.setId("vec-no-url");
           vecNoUrl.setName("Vec No URL");
           vecNoUrl.setSourceType(Layer.SourceType.PMTILES);
@@ -45,7 +44,7 @@ class XyzTileCacheApplicationInitLayerTest {
               XyzTileCacheApplicationInitLayerTest.class
                   .getClassLoader()
                   .getResource("test_fixture_1.pmtiles");
-          LayerProperties vecLocal = new LayerProperties();
+          LayerProps vecLocal = new LayerProps();
           vecLocal.setId("vec-local");
           vecLocal.setName("Vec Local");
           vecLocal.setSourceType(Layer.SourceType.PMTILES);
@@ -53,7 +52,7 @@ class XyzTileCacheApplicationInitLayerTest {
           vecLocal.setUrlTemplate(Paths.get(fixture.getPath()).toString());
 
           // PMTILES with initZoom > 0, HTTP URL → attempts download (fails gracefully)
-          LayerProperties vecHttp = new LayerProperties();
+          LayerProps vecHttp = new LayerProps();
           vecHttp.setId("vec-http");
           vecHttp.setName("Vec HTTP");
           vecHttp.setSourceType(Layer.SourceType.PMTILES);
@@ -61,7 +60,7 @@ class XyzTileCacheApplicationInitLayerTest {
           vecHttp.setUrlTemplate("https://example.invalid/tiles.pmtiles");
 
           // Raster (XYZ) layer with initZoom > 0 → submits bounding-box preload
-          LayerProperties rasterInit = new LayerProperties();
+          LayerProps rasterInit = new LayerProps();
           rasterInit.setId("raster-init");
           rasterInit.setName("Raster Init");
           rasterInit.setSourceType(Layer.SourceType.XYZ);

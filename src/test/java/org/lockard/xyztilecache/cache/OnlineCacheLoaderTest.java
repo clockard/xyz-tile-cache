@@ -34,7 +34,7 @@ class OnlineCacheLoaderTest {
     configuration = new XyzConfiguration();
     configuration.setBaseTileDirectory(tempDir.getAbsolutePath());
     configuration.setTileTimeoutSeconds(1);
-    configuration.installLayers(List.of(localLayer()));
+    org.lockard.xyztilecache.TestLayers.install(configuration, List.of(localLayer()));
 
     layerStore =
         new LayerStore(

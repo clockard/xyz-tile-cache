@@ -19,7 +19,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -51,11 +50,11 @@ class ApiTokenTests {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties alice = TestLayers.xyzProperties("alice-only", url("a"));
+          LayerProps alice = TestLayers.xyzProperties("alice-only", url("a"));
           alice.setAllowedUsers(List.of("alice"));
-          LayerProperties team = TestLayers.xyzProperties("team-only", url("t"));
+          LayerProps team = TestLayers.xyzProperties("team-only", url("t"));
           team.setAllowedGroups(List.of("foresters"));
-          LayerProperties bob = TestLayers.xyzProperties("bob-only", url("b"));
+          LayerProps bob = TestLayers.xyzProperties("bob-only", url("b"));
           bob.setAllowedUsers(List.of("bob"));
           return List.of(alice, team, bob);
         });

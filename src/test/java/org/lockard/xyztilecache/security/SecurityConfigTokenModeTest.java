@@ -12,7 +12,7 @@ import java.io.File;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -38,7 +38,7 @@ class SecurityConfigTokenModeTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties publicLayer = new LayerProperties();
+          LayerProps publicLayer = new LayerProps();
           publicLayer.setName("publicL");
           publicLayer.setUrlTemplate("https://example.com/{z}/{x}/{y}.png");
           return List.of(publicLayer);

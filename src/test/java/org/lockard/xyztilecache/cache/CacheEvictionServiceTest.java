@@ -38,7 +38,8 @@ class CacheEvictionServiceTest {
   void setUp() throws Exception {
     configuration = new XyzConfiguration();
     configuration.setBaseTileDirectory(base.toString());
-    configuration.installLayers(
+    org.lockard.xyztilecache.TestLayers.install(
+        configuration,
         List.of(
             TestLayers.xyz("a", "https://a.example/{z}/{x}/{y}.png"),
             withQuota("b", 0L),

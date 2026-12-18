@@ -19,7 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -46,8 +46,8 @@ class TerrainApiTests {
 
   @Autowired MockMvc mvc;
 
-  static LayerProperties dem(String id, String path, int maxZoom, List<String> users) {
-    LayerProperties p = new LayerProperties();
+  static LayerProps dem(String id, String path, int maxZoom, List<String> users) {
+    LayerProps p = new LayerProps();
     p.setId(id);
     p.setName(id);
     p.setUrlTemplate(wireMock.baseUrl() + path + "/{z}/{x}/{y}.png");
@@ -63,7 +63,7 @@ class TerrainApiTests {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties imagery = new LayerProperties();
+          LayerProps imagery = new LayerProps();
           imagery.setId("img");
           imagery.setName("img");
           imagery.setUrlTemplate(wireMock.baseUrl() + "/img/{z}/{x}/{y}.png");

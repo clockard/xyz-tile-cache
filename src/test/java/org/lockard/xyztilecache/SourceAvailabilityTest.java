@@ -37,7 +37,8 @@ class SourceAvailabilityTest {
 
   @TestFactory
   Collection<DynamicTest> allSourcesServeTiles() {
-    return config.getLayers().keySet().stream()
+    return config.getLayers().stream()
+        .map(l -> String.valueOf(l.get("id") != null ? l.get("id") : l.get("name")))
         .map(
             name ->
                 DynamicTest.dynamicTest(

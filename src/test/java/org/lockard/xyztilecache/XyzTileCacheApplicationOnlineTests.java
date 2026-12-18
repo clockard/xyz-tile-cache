@@ -16,7 +16,6 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -45,10 +44,10 @@ class XyzTileCacheApplicationOnlineTests {
     registry.add(
         "xyz.layers",
         () -> {
-          final var layer = new LayerProperties();
+          final var layer = new LayerProps();
           layer.setName("test");
           layer.setUrlTemplate(wireMock.baseUrl() + "/{z}/{y}/{x}");
-          final var expiring = new LayerProperties();
+          final var expiring = new LayerProps();
           expiring.setName("exp");
           expiring.setUrlTemplate(wireMock.baseUrl() + "/{z}/{y}/{x}");
           expiring.setTileExpirationMinutes(1);

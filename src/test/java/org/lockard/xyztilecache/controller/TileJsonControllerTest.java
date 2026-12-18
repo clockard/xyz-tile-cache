@@ -11,7 +11,7 @@ import java.io.File;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,7 +33,7 @@ class TileJsonControllerTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties pub = new LayerProperties();
+          LayerProps pub = new LayerProps();
           pub.setId("osm");
           pub.setName("OpenStreetMap");
           pub.setSourceType(Layer.SourceType.XYZ);
@@ -41,7 +41,7 @@ class TileJsonControllerTest {
           pub.setAttribution("© OSM contributors");
           pub.setMaxZoom(19);
 
-          LayerProperties wmtsJpeg = new LayerProperties();
+          LayerProps wmtsJpeg = new LayerProps();
           wmtsJpeg.setId("nasa");
           wmtsJpeg.setName("NASA");
           wmtsJpeg.setSourceType(Layer.SourceType.WMTS_KVP);
@@ -49,7 +49,7 @@ class TileJsonControllerTest {
           wmtsJpeg.setWmtsFormat("image/jpeg");
           wmtsJpeg.setMaxZoom(8);
 
-          LayerProperties restricted = new LayerProperties();
+          LayerProps restricted = new LayerProps();
           restricted.setId("restricted");
           restricted.setName("Restricted");
           restricted.setSourceType(Layer.SourceType.XYZ);

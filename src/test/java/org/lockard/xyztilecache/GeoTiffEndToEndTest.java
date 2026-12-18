@@ -6,7 +6,6 @@ import java.io.File;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
@@ -51,7 +50,7 @@ class GeoTiffEndToEndTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties existing = new LayerProperties();
+          LayerProps existing = new LayerProps();
           existing.setName("already-exists");
           existing.setUrlTemplate("http://example.com/{z}/{y}/{x}");
           return List.of(existing);

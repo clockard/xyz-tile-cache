@@ -10,7 +10,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
@@ -38,7 +38,7 @@ class MetricsEndpointTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties osm = new LayerProperties();
+          LayerProps osm = new LayerProps();
           osm.setId("osm");
           osm.setName("OpenStreetMap");
           osm.setSourceType(Layer.SourceType.XYZ);

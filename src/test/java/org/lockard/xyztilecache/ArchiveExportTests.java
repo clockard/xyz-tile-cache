@@ -25,7 +25,6 @@ import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
@@ -58,25 +57,21 @@ class ArchiveExportTests {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties img =
-              TestLayers.xyzProperties("img", "https://i.example/{z}/{x}/{y}.png");
-          LayerProperties vec =
-              TestLayers.xyzProperties("vec", "https://v.example/{z}/{x}/{y}.pbf");
-          LayerProperties dem =
-              TestLayers.xyzProperties("dem", "https://d.example/{z}/{x}/{y}.png");
+          LayerProps img = TestLayers.xyzProperties("img", "https://i.example/{z}/{x}/{y}.png");
+          LayerProps vec = TestLayers.xyzProperties("vec", "https://v.example/{z}/{x}/{y}.pbf");
+          LayerProps dem = TestLayers.xyzProperties("dem", "https://d.example/{z}/{x}/{y}.png");
           dem.setEncoding("terrarium");
-          LayerProperties style = new LayerProperties();
+          LayerProps style = new LayerProps();
           style.setId("sty");
           style.setName("sty");
           style.setSourceType(Layer.SourceType.STYLE);
           style.setUrlTemplate("https://s.example/style.json");
-          LayerProperties arch = new LayerProperties();
+          LayerProps arch = new LayerProps();
           arch.setId("arch");
           arch.setName("arch");
           arch.setSourceType(Layer.SourceType.PMTILES);
           arch.setMaxZoom(4);
-          LayerProperties jpg =
-              TestLayers.xyzProperties("jpg", "https://j.example/{z}/{x}/{y}.jpg");
+          LayerProps jpg = TestLayers.xyzProperties("jpg", "https://j.example/{z}/{x}/{y}.jpg");
           return List.of(img, vec, dem, style, arch, jpg);
         });
   }

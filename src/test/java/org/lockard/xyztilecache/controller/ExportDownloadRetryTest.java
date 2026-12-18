@@ -11,7 +11,7 @@ import java.nio.file.Files;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.service.ExportService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,7 +46,7 @@ class ExportDownloadRetryTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties layer = new LayerProperties();
+          LayerProps layer = new LayerProps();
           layer.setId("exportable");
           layer.setName("Exportable");
           layer.setUrlTemplate("https://example.com/{z}/{x}/{y}.png");

@@ -13,7 +13,6 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -42,12 +41,12 @@ class XyzTileCacheApplicationWmtsTests {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties wmtsRest = new LayerProperties();
+          LayerProps wmtsRest = new LayerProps();
           wmtsRest.setName("wmts-rest");
           wmtsRest.setSourceType(Layer.SourceType.WMTS_REST);
           wmtsRest.setUrlTemplate(wireMock.baseUrl() + "/{TileMatrix}/{TileRow}/{TileCol}");
 
-          LayerProperties wmtsKvp = new LayerProperties();
+          LayerProps wmtsKvp = new LayerProps();
           wmtsKvp.setName("wmts-kvp");
           wmtsKvp.setSourceType(Layer.SourceType.WMTS_KVP);
           wmtsKvp.setUrlTemplate(wireMock.baseUrl() + "/wmts");

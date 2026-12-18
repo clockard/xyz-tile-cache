@@ -17,8 +17,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.XyzUtil;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -49,18 +49,18 @@ class VectorHarvestTests {
     registry.add(
         "xyz.layers",
         () -> {
-          var vector = new LayerProperties();
+          var vector = new LayerProps();
           vector.setId("vec");
           vector.setName("Vector");
           vector.setUrlTemplate(wireMock.baseUrl() + "/vec/{z}/{x}/{y}.pbf");
           vector.setMaxZoom(14);
-          var remote = new LayerProperties();
+          var remote = new LayerProps();
           remote.setId("remote-pm");
           remote.setName("Remote PMTiles");
           remote.setSourceType(Layer.SourceType.PMTILES);
           remote.setUrlTemplate(wireMock.baseUrl() + "/world.pmtiles");
           remote.setMaxZoom(14);
-          var raster = new LayerProperties();
+          var raster = new LayerProps();
           raster.setId("raster");
           raster.setName("Raster");
           raster.setUrlTemplate(wireMock.baseUrl() + "/raster/{z}/{x}/{y}.png");

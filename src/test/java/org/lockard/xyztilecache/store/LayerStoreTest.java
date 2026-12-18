@@ -11,7 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import tools.jackson.databind.DeserializationFeature;
@@ -42,14 +42,14 @@ class LayerStoreTest {
   }
 
   private Layer layer(String name) {
-    LayerProperties l = new LayerProperties();
+    LayerProps l = new LayerProps();
     l.setName(name);
     l.setUrlTemplate("https://example.com/{z}/{x}/{y}.png");
     return l.toLayer();
   }
 
-  private LayerProperties layerProperties(String name) {
-    LayerProperties l = new LayerProperties();
+  private LayerProps layerProperties(String name) {
+    LayerProps l = new LayerProps();
     l.setName(name);
     l.setUrlTemplate("https://example.com/{z}/{x}/{y}.png");
     return l;
@@ -123,9 +123,9 @@ class LayerStoreTest {
             e -> events.add((org.lockard.xyztilecache.model.LayerChangedEvent) e));
     layerStore.init();
     layerStore.addLayer(wms("roads"));
-    LayerProperties changed = wmsProperties("rivers");
+    LayerProps changed = wmsProperties("rivers");
     layerStore.updateLayer("wms", changed.toLayer());
-    LayerProperties renamed = wmsProperties("rivers");
+    LayerProps renamed = wmsProperties("rivers");
     renamed.setAttribution("© someone");
     layerStore.updateLayer("wms", renamed.toLayer());
 
@@ -140,8 +140,8 @@ class LayerStoreTest {
     return wmsProperties(wmsLayers).toLayer();
   }
 
-  private static LayerProperties wmsProperties(String wmsLayers) {
-    LayerProperties l = new LayerProperties();
+  private static LayerProps wmsProperties(String wmsLayers) {
+    LayerProps l = new LayerProps();
     l.setName("wms");
     l.setSourceType(Layer.SourceType.WMS);
     l.setUrlTemplate("https://example.com/wms");
@@ -160,7 +160,7 @@ class LayerStoreTest {
   @Test
   void addLayer_throwsForBlankName() throws Exception {
     storeAndInit();
-    LayerProperties bad = new LayerProperties();
+    LayerProps bad = new LayerProps();
     bad.setName("");
     bad.setUrlTemplate("https://example.com/{z}/{x}/{y}.png");
     assertThatThrownBy(() -> layerStore.addLayer(bad.toLayer()))
@@ -170,7 +170,7 @@ class LayerStoreTest {
   @Test
   void updateLayer_replacesInStoreAndJson() throws Exception {
     storeAndInit();
-    LayerProperties updated = layerProperties("base");
+    LayerProps updated = layerProperties("base");
     updated.setMaxZoom(10);
     layerStore.updateLayer("base", updated.toLayer());
 
@@ -248,7 +248,7 @@ class LayerStoreTest {
   @Test
   void addLayer_throwsForBlankUrlTemplate() throws Exception {
     storeAndInit();
-    LayerProperties bad = new LayerProperties();
+    LayerProps bad = new LayerProps();
     bad.setName("valid-name");
     bad.setUrlTemplate("");
     assertThatThrownBy(() -> layerStore.addLayer(bad.toLayer()))
@@ -258,7 +258,7 @@ class LayerStoreTest {
   @Test
   void addLayer_throwsForNullUrlTemplate() throws Exception {
     storeAndInit();
-    LayerProperties bad = new LayerProperties();
+    LayerProps bad = new LayerProps();
     bad.setName("valid-name");
     assertThatThrownBy(() -> layerStore.addLayer(bad.toLayer()))
         .isInstanceOf(IllegalArgumentException.class);
@@ -275,7 +275,7 @@ class LayerStoreTest {
   @Test
   void addLayer_acceptsLocalSourceWithoutUrlTemplate() throws Exception {
     storeAndInit();
-    LayerProperties local = new LayerProperties();
+    LayerProps local = new LayerProps();
     local.setName("local-orthophoto");
     local.setSourceType(Layer.SourceType.LOCAL);
     layerStore.addLayer(local.toLayer());

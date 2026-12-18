@@ -3,6 +3,7 @@ package org.lockard.xyztilecache.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.ResolutionRange;
@@ -26,8 +27,8 @@ class DefaultTerrainLayerTest {
     Layer terrain =
         new Binder(
                 ConfigurationPropertySources.get(env), new PropertySourcesPlaceholdersResolver(env))
-            .bind("xyz.layers", Bindable.listOf(LayerProperties.class)).get().stream()
-                .map(LayerProperties::toLayer)
+            .bind("xyz.layers", Bindable.listOf(LayerProps.class)).get().stream()
+                .map(LayerProps::toLayer)
                 .filter(l -> "terrain".equals(l.effectiveId()))
                 .findFirst()
                 .orElseThrow();

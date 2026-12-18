@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.elevation.DemTestTiles;
 import org.lockard.xyztilecache.model.Layer;
@@ -53,7 +52,7 @@ class ElevationPmtilesTest {
     registry.add(
         "xyz.layers",
         () -> {
-          LayerProperties p = new LayerProperties();
+          LayerProps p = new LayerProps();
           p.setId("pmdem");
           p.setName("pmdem");
           p.setSourceType(Layer.SourceType.PMTILES);

@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.lockard.xyztilecache.config.LayerProperties;
+import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
@@ -24,20 +24,20 @@ class LayerAccessServiceTest {
   private final LayerAccessService service = new LayerAccessService(new XyzConfiguration());
 
   private static Layer publicLayer() {
-    LayerProperties l = new LayerProperties();
+    LayerProps l = new LayerProps();
     l.setName("public");
     return l.toLayer();
   }
 
   private static Layer userRestricted(String... users) {
-    LayerProperties l = new LayerProperties();
+    LayerProps l = new LayerProps();
     l.setName("user-restricted");
     l.setAllowedUsers(List.of(users));
     return l.toLayer();
   }
 
   private static Layer groupRestricted(String... groups) {
-    LayerProperties l = new LayerProperties();
+    LayerProps l = new LayerProps();
     l.setName("group-restricted");
     l.setAllowedGroups(List.of(groups));
     return l.toLayer();

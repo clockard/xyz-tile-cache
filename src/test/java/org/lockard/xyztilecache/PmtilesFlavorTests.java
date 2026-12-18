@@ -24,7 +24,6 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.lockard.xyztilecache.config.LayerProperties;
 import org.lockard.xyztilecache.model.Layer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -74,8 +73,8 @@ class PmtilesFlavorTests {
 
   @Autowired MockMvc mvc;
 
-  static LayerProperties pmtiles(String id, Path file) {
-    LayerProperties p = new LayerProperties();
+  static LayerProps pmtiles(String id, Path file) {
+    LayerProps p = new LayerProps();
     p.setId(id);
     p.setName(id);
     p.setSourceType(Layer.SourceType.PMTILES);
