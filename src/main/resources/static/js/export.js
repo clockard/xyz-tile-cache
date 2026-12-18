@@ -91,7 +91,7 @@ async function submitExport() {
       body: JSON.stringify(body)
     });
     if (!resp.ok) {
-      const text = await resp.text();
+      const text = await serverMessage(resp);
       if (resp.status === 401 || resp.status === 403) {
         exportStatus.textContent = 'Access denied: ' + (text || resp.status);
       } else if (resp.status === 404) {

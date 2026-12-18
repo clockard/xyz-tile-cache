@@ -79,7 +79,7 @@ async function submitGeoTiff() {
       await loadStats();
       return;
     }
-    const text = await resp.text();
+    const text = await serverMessage(resp);
     if (resp.status === 401 || resp.status === 403) {
       geoTiffStatus.textContent = 'Login required.';
     } else if (resp.status === 409) {

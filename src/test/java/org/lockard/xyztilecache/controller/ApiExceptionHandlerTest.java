@@ -14,9 +14,11 @@ import org.lockard.xyztilecache.cache.TileSourceException;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -60,19 +62,27 @@ class ApiExceptionHandlerTest {
   @CsvSource({
     "iae, 400, bad input",
     "nse, 404, no such thing",
-    "tile, 404, ''",
     "ise, 409, busy",
     "source, 502, source failed",
     "fetch, 502, upstream said 500",
-    "upstream, 503, ''",
-    "denied, 401, ''",
+    "upstream, 503, blocked",
+    "denied, 401, Unauthorized",
     "status, 503, later",
-    "io, 500, ''"
+    "io, 500, Internal Server Error"
   })
-  void mapsExceptionsToStatuses(String kind, int expected, String body) throws Exception {
+  void mapsExceptionsToStatusesWithOneErrorBody(String kind, int expected, String message)
+      throws Exception {
     mvc.perform(get("/throw/" + kind))
         .andExpect(status().is(expected))
-        .andExpect(content().string(body));
+        .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+        .andExpect(content().json("{\"error\": \"" + message + "\"}", JsonCompareMode.STRICT));
+  }
+
+  @org.junit.jupiter.api.Test
+  void noSuchTileIs404WithoutBody() throws Exception {
+    mvc.perform(get("/throw/tile"))
+        .andExpect(status().isNotFound())
+        .andExpect(content().string(""));
   }
 
   @org.junit.jupiter.api.Test

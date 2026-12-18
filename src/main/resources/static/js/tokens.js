@@ -54,7 +54,7 @@ async function createApiToken() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, lifetimeDays: Number.isFinite(days) ? days : null }),
     });
-    if (!resp.ok) { status.textContent = await resp.text(); return; }
+    if (!resp.ok) { status.textContent = await errorMessage(resp, 'Creating the token'); return; }
     const created = await resp.json();
     document.getElementById('token-secret').textContent = created.token;
     document.getElementById('token-created').classList.remove('hidden');

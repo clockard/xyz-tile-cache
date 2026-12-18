@@ -565,7 +565,7 @@ async function loadStylePreview(url, excluded, excludedLayers) {
       ? 'Could not reach the server.'
       : resp.status === 401 || resp.status === 403
         ? 'Sign in as an admin to list the style\u2019s sources.'
-        : (await resp.text()) || `Could not read the style (${resp.status}).`;
+        : (await serverMessage(resp)) || `Could not read the style (${resp.status}).`;
     renderStyleSourcesHint(msg);
     return;
   }
