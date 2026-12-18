@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.model;
+package org.lockard.xyztilecache.style;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -6,6 +6,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.LayerPolicy;
+import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileSourceInfo;
+import org.lockard.xyztilecache.model.XyzLayer;
 
 /**
  * One tile source of a STYLE layer. Its tiles are cached under {@code

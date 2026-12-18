@@ -9,8 +9,9 @@ import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.service.LayerAccessService;
-import org.lockard.xyztilecache.service.StyleLayerService;
 import org.lockard.xyztilecache.store.LayerStore;
+import org.lockard.xyztilecache.style.StyleImporter;
+import org.lockard.xyztilecache.style.StyleLayerService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -34,16 +35,19 @@ class LayerController {
   private final LayerStore layerStore;
   private final LayerAccessService layerAccessService;
   private final StyleLayerService styleLayerService;
+  private final StyleImporter styleImporter;
   private final CachePurgeService purgeService;
 
   LayerController(
       LayerStore layerStore,
       LayerAccessService layerAccessService,
       StyleLayerService styleLayerService,
+      StyleImporter styleImporter,
       CachePurgeService purgeService) {
     this.layerStore = layerStore;
     this.layerAccessService = layerAccessService;
     this.styleLayerService = styleLayerService;
+    this.styleImporter = styleImporter;
     this.purgeService = purgeService;
   }
 
@@ -145,7 +149,7 @@ class LayerController {
    */
   @PostMapping(value = "/style-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<?> stylePreview(@RequestBody Map<String, String> body) throws IOException {
-    return ResponseEntity.ok(styleLayerService.preview(body.get("url")));
+    return ResponseEntity.ok(styleImporter.preview(body.get("url")));
   }
 
   @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)

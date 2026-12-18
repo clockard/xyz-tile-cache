@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.handler;
+package org.lockard.xyztilecache.style;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -8,9 +8,7 @@ import java.util.Optional;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.TileResult;
-import org.lockard.xyztilecache.service.StyleFiles;
 import org.springframework.stereotype.Component;
 
 /**

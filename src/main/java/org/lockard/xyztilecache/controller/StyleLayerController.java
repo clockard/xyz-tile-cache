@@ -11,16 +11,17 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.StyleManifest;
-import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.service.LayerAccessService;
-import org.lockard.xyztilecache.service.ProtomapsFlavors;
-import org.lockard.xyztilecache.service.StyleFiles;
-import org.lockard.xyztilecache.service.StyleLayerService;
-import org.lockard.xyztilecache.service.StyleRewriter;
 import org.lockard.xyztilecache.store.LayerStore;
+import org.lockard.xyztilecache.style.ProtomapsFlavors;
+import org.lockard.xyztilecache.style.StyleAssets;
+import org.lockard.xyztilecache.style.StyleFiles;
+import org.lockard.xyztilecache.style.StyleLayerService;
+import org.lockard.xyztilecache.style.StyleManifest;
+import org.lockard.xyztilecache.style.StyleRewriter;
+import org.lockard.xyztilecache.style.StyleSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -59,6 +60,7 @@ class StyleLayerController {
   private final LayerAccessService accessService;
   private final StyleFiles files;
   private final StyleLayerService service;
+  private final StyleAssets assets;
   private final XyzConfiguration configuration;
   private final ObjectMapper mapper;
   private final ProtomapsFlavors flavors;
@@ -69,6 +71,7 @@ class StyleLayerController {
       LayerAccessService accessService,
       StyleFiles files,
       StyleLayerService service,
+      StyleAssets assets,
       XyzConfiguration configuration,
       ObjectMapper mapper,
       ProtomapsFlavors flavors,
@@ -79,6 +82,7 @@ class StyleLayerController {
     this.accessService = accessService;
     this.files = files;
     this.service = service;
+    this.assets = assets;
     this.configuration = configuration;
     this.mapper = mapper;
   }
@@ -276,7 +280,7 @@ class StyleLayerController {
       return ResponseEntity.badRequest().build();
     }
     Styled r = resolveStyled(id, style);
-    return asset(r.layer(), PROTOBUF, service.glyphs(r.root(), r.manifest(), fontstack, range));
+    return asset(r.layer(), PROTOBUF, assets.glyphs(r.root(), r.manifest(), fontstack, range));
   }
 
   /**
@@ -302,7 +306,7 @@ class StyleLayerController {
     MediaType type = ext.equals("json") ? MediaType.APPLICATION_JSON : MediaType.IMAGE_PNG;
     Optional<byte[]> data =
         r.layer() instanceof StyleLayer
-            ? service.sprite(r.root(), r.manifest(), spriteId, ratio, ext)
+            ? assets.sprite(r.root(), r.manifest(), spriteId, ratio, ext)
             : flavors.bundledSprite(spriteId, ratio, ext);
     return data.<ResponseEntity<?>>map(d -> asset(r.layer(), type, d))
         .orElseGet(() -> ResponseEntity.notFound().build());

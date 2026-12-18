@@ -8,7 +8,10 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.service.PmtilesManager;
-import org.lockard.xyztilecache.service.ProtomapsFlavors;
+import org.lockard.xyztilecache.style.ProtomapsFlavors;
+import org.lockard.xyztilecache.style.StyleTileHandler;
+import org.lockard.xyztilecache.style.TileRenderer;
+import org.lockard.xyztilecache.style.UnknownStyleException;
 import org.springframework.stereotype.Service;
 
 /**

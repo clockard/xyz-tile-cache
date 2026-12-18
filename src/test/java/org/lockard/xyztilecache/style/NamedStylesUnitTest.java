@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.style;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,11 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
-import org.lockard.xyztilecache.handler.TileRenderer;
-import org.lockard.xyztilecache.handler.UnknownStyleException;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.StyleManifest;
-import org.lockard.xyztilecache.model.StyleSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Named styles (STYLE variants, PMTiles flavors) without Spring. */
@@ -94,13 +90,13 @@ class NamedStylesUnitTest {
 
   @Test
   void resolve_queryOnlyReference_keepsThePath() {
-    assertThat(StyleLayerService.resolve("https://h/a/style.json", "?view=topo"))
+    assertThat(StyleSourceRules.resolve("https://h/a/style.json", "?view=topo"))
         .isEqualTo("https://h/a/style.json?view=topo");
-    assertThat(StyleLayerService.resolve("https://h/a/style.json?unit=m", "?view=topo"))
+    assertThat(StyleSourceRules.resolve("https://h/a/style.json?unit=m", "?view=topo"))
         .isEqualTo("https://h/a/style.json?view=topo");
-    assertThat(StyleLayerService.resolve("https://h/a/style.json#x", "?view=topo"))
+    assertThat(StyleSourceRules.resolve("https://h/a/style.json#x", "?view=topo"))
         .isEqualTo("https://h/a/style.json?view=topo");
-    assertThat(StyleLayerService.resolve("https://h/a/style.json", "other.json"))
+    assertThat(StyleSourceRules.resolve("https://h/a/style.json", "other.json"))
         .isEqualTo("https://h/a/other.json");
   }
 
@@ -166,12 +162,12 @@ class NamedStylesUnitTest {
     org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
         java.time.Duration.ofSeconds(2),
         () -> {
-          var m = StyleLayerService.PLACEHOLDER.matcher(hostile);
+          var m = StyleSourceRules.PLACEHOLDER.matcher(hostile);
           while (m.find()) {
             // nothing: the scan itself must finish quickly
           }
         });
-    var m = StyleLayerService.PLACEHOLDER.matcher("https://h/{z}/{x}/{y}.png?k={key}");
+    var m = StyleSourceRules.PLACEHOLDER.matcher("https://h/{z}/{x}/{y}.png?k={key}");
     java.util.List<String> found = new java.util.ArrayList<>();
     while (m.find()) found.add(m.group(1));
     assertThat(found).containsExactly("z", "x", "y", "key");

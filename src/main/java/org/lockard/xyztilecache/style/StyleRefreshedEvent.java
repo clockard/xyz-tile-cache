@@ -1,4 +1,6 @@
-package org.lockard.xyztilecache.model;
+package org.lockard.xyztilecache.style;
+
+import org.lockard.xyztilecache.model.LayerChangedEvent;
 
 /**
  * A STYLE layer's style was re-imported in place (same layer settings, new files). Unlike a {@link

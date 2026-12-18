@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.style;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -7,8 +7,6 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
-import org.lockard.xyztilecache.model.StyleManifest;
-import org.lockard.xyztilecache.model.StyleSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -178,21 +176,21 @@ class StyleRewriterTest {
 
   @Test
   void helpers_resolveAndUrls() {
-    assertThat(StyleLayerService.resolve("https://h/a/style.json", "tiles/{z}/{x}/{y}.pbf"))
+    assertThat(StyleSourceRules.resolve("https://h/a/style.json", "tiles/{z}/{x}/{y}.pbf"))
         .isEqualTo("https://h/a/tiles/{z}/{x}/{y}.pbf");
-    assertThat(StyleLayerService.resolve("https://h/a/style.json", "/f/{fontstack}/{range}.pbf"))
+    assertThat(StyleSourceRules.resolve("https://h/a/style.json", "/f/{fontstack}/{range}.pbf"))
         .isEqualTo("https://h/f/{fontstack}/{range}.pbf");
-    assertThat(StyleLayerService.resolve("https://h/a/s.json", "https://o/x"))
+    assertThat(StyleSourceRules.resolve("https://h/a/s.json", "https://o/x"))
         .isEqualTo("https://o/x");
-    assertThat(StyleLayerService.glyphUrl("https://h/{fontstack}/{range}.pbf", "A B,C", "0-255"))
+    assertThat(StyleAssets.glyphUrl("https://h/{fontstack}/{range}.pbf", "A B,C", "0-255"))
         .isEqualTo("https://h/A%20B%2CC/0-255.pbf");
-    assertThat(StyleLayerService.spriteUrl("https://h/sprite?key=1", "@2x.png"))
+    assertThat(StyleAssets.spriteUrl("https://h/sprite?key=1", "@2x.png"))
         .isEqualTo("https://h/sprite@2x.png?key=1");
-    assertThat(StyleLayerService.uniqueDir("seascape dem/x", new java.util.HashSet<>()))
+    assertThat(StyleImporter.uniqueDir("seascape dem/x", new java.util.HashSet<>()))
         .isEqualTo("seascape-dem-x");
     var used = new java.util.HashSet<String>(java.util.Set.of("a"));
-    assertThat(StyleLayerService.uniqueDir("a", used)).isEqualTo("a-2");
-    assertThat(StyleLayerService.uniqueDir("_x", used)).isEqualTo("s_x");
+    assertThat(StyleImporter.uniqueDir("a", used)).isEqualTo("a-2");
+    assertThat(StyleImporter.uniqueDir("_x", used)).isEqualTo("s_x");
   }
 
   @Test

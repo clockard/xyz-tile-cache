@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
-import org.lockard.xyztilecache.model.StyleSource;
+import org.lockard.xyztilecache.style.StyleSource;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 

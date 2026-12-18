@@ -30,11 +30,14 @@ import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.ImportSummary;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.StyleManifest;
-import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
+import org.lockard.xyztilecache.style.ProtomapsFlavors;
+import org.lockard.xyztilecache.style.StyleAssets;
+import org.lockard.xyztilecache.style.StyleFiles;
+import org.lockard.xyztilecache.style.StyleManifest;
+import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.ExternalTool;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.lockard.xyztilecache.tools.PmtilesCli;
@@ -72,7 +75,7 @@ public class ImportExportService {
   private final LayerAccessService layerAccessService;
   private final TileInventoryStore inventory;
   private final StyleFiles styleFiles;
-  private final StyleLayerService styleLayerService;
+  private final StyleAssets styleAssets;
   private final ProtomapsFlavors flavors;
 
   public ImportExportService(
@@ -83,10 +86,10 @@ public class ImportExportService {
       LayerAccessService layerAccessService,
       TileInventoryStore inventory,
       StyleFiles styleFiles,
-      StyleLayerService styleLayerService,
+      StyleAssets styleAssets,
       ProtomapsFlavors flavors) {
     this.styleFiles = styleFiles;
-    this.styleLayerService = styleLayerService;
+    this.styleAssets = styleAssets;
     this.flavors = flavors;
     this.configuration = configuration;
     this.pmtilesManager = pmtilesManager;
@@ -219,11 +222,11 @@ public class ImportExportService {
     Optional<StyleManifest> manifest = styleFiles.manifest(layerId);
     if (manifest.isEmpty()) return;
     try {
-      styleLayerService.completeGlyphs(layerDir, manifest.get());
+      styleAssets.completeGlyphs(layerDir, manifest.get());
       for (var e : manifest.get().variants().entrySet()) {
         StyleManifest v = e.getValue();
         if (v.glyphsUrl() != null && !v.glyphsUrl().equals(manifest.get().glyphsUrl())) {
-          styleLayerService.completeGlyphs(StyleFiles.variantIn(layerDir, e.getKey()), v);
+          styleAssets.completeGlyphs(StyleFiles.variantIn(layerDir, e.getKey()), v);
         }
       }
     } catch (IOException | RuntimeException e) {
@@ -241,7 +244,7 @@ public class ImportExportService {
     if (flavors.flavors(layer).isEmpty()) return;
     String layerId = layer.effectiveId();
     try {
-      styleLayerService.completeGlyphs(layerDir, flavors.manifest());
+      styleAssets.completeGlyphs(layerDir, flavors.manifest());
     } catch (IOException | RuntimeException e) {
       LOGGER.warn(
           "Could not complete glyphs of layer '{}' for export: {}", layerId, e.getMessage());
