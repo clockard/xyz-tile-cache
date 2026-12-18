@@ -59,30 +59,13 @@ public class WorldDownloadIndexer {
                 && !existing.builtAt().isBefore(event.dataTime())
                 && Integer.valueOf(event.zoom()).equals(existing.vectorMaxZoom());
         if (current || builds.isBuilding(id)) return;
-        store.update(
-            id,
-            a ->
-                new GeocoderArea(
-                    a.id(),
-                    a.name(),
-                    a.bbox(),
-                    a.source(),
-                    a.pbfUrl(),
-                    a.vectorLayerId(),
-                    event.zoom(),
-                    a.allowedUsers(),
-                    a.allowedGroups(),
-                    a.status(),
-                    a.error(),
-                    a.featureCount(),
-                    a.builtAt(),
-                    a.preloadId()));
+        store.update(id, a -> a.withVectorMaxZoom(event.zoom()));
         LOGGER.info("Rebuilding geocoder area '{}' from the newer world download.", id);
       } else {
         String name = (layer.name() == null ? layer.effectiveId() : layer.name()) + " (world)";
         store.add(
             builds.validate(
-                new GeocoderArea(
+                GeocoderArea.pending(
                     id,
                     name,
                     WORLD,
@@ -91,12 +74,7 @@ public class WorldDownloadIndexer {
                     layer.effectiveId(),
                     event.zoom(),
                     layer.allowedUsers(),
-                    layer.allowedGroups(),
-                    GeocoderArea.Status.PENDING,
-                    null,
-                    0,
-                    null,
-                    null)));
+                    layer.allowedGroups())));
         LOGGER.info(
             "Indexing the world download of '{}' as geocoder area '{}'.", layer.effectiveId(), id);
       }

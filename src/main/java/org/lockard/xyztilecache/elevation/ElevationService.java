@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.ResolutionRange;
@@ -23,7 +24,6 @@ import org.springframework.stereotype.Service;
 public class ElevationService {
 
   /** Earth radius used for path lengths when spacing {@code samples}. */
-  private static final double EARTH_RADIUS_M = 6_371_008.8;
 
   /** How many zoom levels to climb when a tile is missing at the query zoom. */
   private static final int MAX_ZOOM_FALLBACK = 8;
@@ -361,14 +361,6 @@ public class ElevationService {
   }
 
   static double haversine(LatLng a, LatLng b) {
-    double dLat = Math.toRadians(b.lat() - a.lat());
-    double dLng = Math.toRadians(b.lng() - a.lng());
-    double h =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2)
-            + Math.cos(Math.toRadians(a.lat()))
-                * Math.cos(Math.toRadians(b.lat()))
-                * Math.sin(dLng / 2)
-                * Math.sin(dLng / 2);
-    return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
+    return XyzUtil.haversine(a.lat(), a.lng(), b.lat(), b.lng());
   }
 }
