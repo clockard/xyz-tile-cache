@@ -21,6 +21,7 @@ import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleRefreshedEvent;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.service.StyleRewriter;
@@ -140,7 +141,7 @@ public class TileRenderer {
     }
     String contentType =
         response.headers().firstValue("Content-Type").orElse(contentTypeFor(request.format()));
-    TileResult result = new TileResult(response.body(), 0, contentType);
+    TileResult result = new TileResult(response.body(), false, contentType);
     if (memoryCache != null) memoryCache.put(key, result);
     return Optional.of(result);
   }
@@ -220,20 +221,16 @@ public class TileRenderer {
 
   /** The image format for a request extension, or {@code null} when it is not a rendered one. */
   public static String formatOf(String ext) {
-    if (ext == null) return null;
-    return switch (ext.toLowerCase(java.util.Locale.ROOT)) {
-      case "png" -> "png";
-      case "webp" -> "webp";
-      case "jpg", "jpeg" -> "jpg";
-      default -> null;
-    };
+    return TileFormat.fromExtension(ext)
+        .filter(RENDERED_FORMATS::contains)
+        .map(TileFormat::extension)
+        .orElse(null);
   }
 
+  private static final java.util.Set<TileFormat> RENDERED_FORMATS =
+      java.util.EnumSet.of(TileFormat.PNG, TileFormat.WEBP, TileFormat.JPEG);
+
   private static String contentTypeFor(String format) {
-    return switch (format) {
-      case "webp" -> "image/webp";
-      case "jpg" -> "image/jpeg";
-      default -> "image/png";
-    };
+    return TileFormat.fromExtension(format).orElse(TileFormat.PNG).contentType();
   }
 }

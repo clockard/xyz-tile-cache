@@ -23,8 +23,8 @@ public record PmtilesHeader(
     double maxLon,
     double maxLat) {
 
-  static final int COMPRESSION_NONE = 1;
-  static final int COMPRESSION_GZIP = 2;
+  public static final int COMPRESSION_NONE = 1;
+  public static final int COMPRESSION_GZIP = 2;
   static final int TILE_TYPE_MVT = 1;
 
   static PmtilesHeader parse(byte[] bytes) {

@@ -37,8 +37,8 @@ import org.lockard.xyztilecache.model.StylePreview;
 import org.lockard.xyztilecache.model.StyleRefreshedEvent;
 import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileSourceInfo;
-import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.pmtiles.PmtilesHeader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtiles.RemotePmtilesReader;
@@ -1016,7 +1016,7 @@ public class StyleLayerService {
             bounds,
             vectorLayers,
             // Vector tiles must be stored and served as MVT even when the URL has no .pbf suffix.
-            vectorSource && !"pbf".equals(XyzLayer.extensionOf(template)) ? "pbf" : null);
+            vectorSource && !"pbf".equals(TileFormat.extensionOfUrl(template)) ? "pbf" : null);
     int max = maxZoom != null && maxZoom > 0 ? maxZoom : 22;
     return Optional.of(new PlannedSource(name, template, attribution, max, info, null));
   }

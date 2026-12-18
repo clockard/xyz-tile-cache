@@ -11,6 +11,7 @@ import org.lockard.xyztilecache.cache.TileAccessRecorder;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,9 +78,7 @@ public class RasterTileHandler implements TileSourceHandler {
     }
   }
 
-  private static final int COMPRESSION_NONE = 0;
-  private static final int COMPRESSION_GZIP = 2;
-  private static final String MVT_CONTENT_TYPE = "application/x-protobuf";
+  private static final String MVT_CONTENT_TYPE = TileFormat.MVT.contentType();
 
   /**
    * Wraps cached bytes with their content type and compression. Vector layers serve MVT, gzipped
@@ -87,46 +86,16 @@ public class RasterTileHandler implements TileSourceHandler {
    * image layers are sniffed from their magic bytes.
    */
   static TileResult toResult(Layer layer, byte[] data) {
-    if (isGzip(data)) {
-      return new TileResult(data, COMPRESSION_GZIP, MVT_CONTENT_TYPE);
+    if (TileFormat.isGzip(data)) {
+      return new TileResult(data, true, MVT_CONTENT_TYPE);
     }
     if (layer.isVectorTiles()) {
-      return new TileResult(data, COMPRESSION_NONE, MVT_CONTENT_TYPE);
+      return new TileResult(data, false, MVT_CONTENT_TYPE);
     }
-    return new TileResult(data, COMPRESSION_NONE, detectContentType(data));
-  }
-
-  static boolean isGzip(byte[] data) {
-    return data.length >= 2 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b;
+    return new TileResult(data, false, detectContentType(data));
   }
 
   static String detectContentType(byte[] data) {
-    if (data.length >= 3
-        && (data[0] & 0xff) == 0xff
-        && (data[1] & 0xff) == 0xd8
-        && (data[2] & 0xff) == 0xff) {
-      return "image/jpeg";
-    }
-    if (data.length >= 6
-        && data[0] == 'G'
-        && data[1] == 'I'
-        && data[2] == 'F'
-        && data[3] == '8'
-        && (data[4] == '7' || data[4] == '9')
-        && data[5] == 'a') {
-      return "image/gif";
-    }
-    if (data.length >= 12
-        && data[0] == 'R'
-        && data[1] == 'I'
-        && data[2] == 'F'
-        && data[3] == 'F'
-        && data[8] == 'W'
-        && data[9] == 'E'
-        && data[10] == 'B'
-        && data[11] == 'P') {
-      return "image/webp";
-    }
-    return "image/png";
+    return TileFormat.sniffImage(data).orElse(TileFormat.PNG).contentType();
   }
 }

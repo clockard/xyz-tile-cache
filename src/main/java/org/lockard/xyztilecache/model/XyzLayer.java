@@ -3,7 +3,6 @@ package org.lockard.xyztilecache.model;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -128,7 +127,7 @@ public record XyzLayer(
     if (sourceInfo != null && sourceInfo.format() != null) {
       return sourceInfo.format();
     }
-    return UrlExtensions.fromUrl(urlTemplate);
+    return TileFormat.extensionOfUrl(urlTemplate);
   }
 
   @Override
@@ -161,36 +160,6 @@ public record XyzLayer(
       url = url.replace("{time}", timeString);
     }
     return url;
-  }
-
-  /** Tile file extension implied by a URL template ({@code png} when it says nothing). */
-  public static String extensionOf(String urlTemplate) {
-    return UrlExtensions.fromUrl(urlTemplate);
-  }
-
-  /**
-   * Shared URL-extension sniffing used by XyzLayer/LocalLayer. Public to keep both records small.
-   */
-  static final class UrlExtensions {
-    private UrlExtensions() {}
-
-    static String fromUrl(String url) {
-      if (url == null) return "png";
-      String s = url.toLowerCase(Locale.ROOT);
-      int q = s.indexOf('?');
-      if (q >= 0) s = s.substring(0, q);
-      int dot = s.lastIndexOf('.');
-      if (dot < 0) return "png";
-      String ext = s.substring(dot + 1);
-      return switch (ext) {
-        case "jpg", "jpeg" -> "jpg";
-        case "webp" -> "webp";
-        case "gif" -> "gif";
-        case "png" -> "png";
-        case "pbf", "mvt" -> "pbf";
-        default -> "png";
-      };
-    }
   }
 
   @Override

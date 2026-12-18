@@ -391,7 +391,8 @@ public final class GeocoderTestData {
         return data == null
             ? java.util.Optional.empty()
             : java.util.Optional.of(
-                new org.lockard.xyztilecache.model.TileResult(data, 0, "application/x-protobuf"));
+                new org.lockard.xyztilecache.model.TileResult(
+                    data, false, "application/x-protobuf"));
       }
     };
   }

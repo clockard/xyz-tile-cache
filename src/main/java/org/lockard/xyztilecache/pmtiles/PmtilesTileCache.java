@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.tools.FileOps;
@@ -48,9 +49,8 @@ public class PmtilesTileCache {
     }
     try {
       byte[] data = Files.readAllBytes(path);
-      int compression =
-          isGzip(data) ? PmtilesHeader.COMPRESSION_GZIP : PmtilesHeader.COMPRESSION_NONE;
-      return Optional.of(new TileResult(data, compression, tileType.get().contentType()));
+      return Optional.of(
+          new TileResult(data, TileFormat.isGzip(data), tileType.get().contentType()));
     } catch (IOException e) {
       LOGGER.debug("Failed to read cached vector tile {}/{}/{}: {}", z, x, y, e.getMessage());
       return Optional.empty();
@@ -91,9 +91,5 @@ public class PmtilesTileCache {
         .resolve(String.valueOf(z))
         .resolve(String.valueOf(x))
         .resolve(y + "." + tileType.get().extension());
-  }
-
-  private boolean isGzip(byte[] data) {
-    return data.length >= 2 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b;
   }
 }

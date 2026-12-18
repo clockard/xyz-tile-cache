@@ -174,7 +174,8 @@ class PmtilesReaderTest {
   void getTile_compressionMatchesHeader() throws IOException {
     try (PmtilesReader reader = new PmtilesReader(fixturePath())) {
       TileResult tile = reader.getTile(0, 0, 0).orElseThrow();
-      assertThat(tile.tileCompression()).isEqualTo(reader.getHeader().tileCompression());
+      assertThat(tile.gzipped())
+          .isEqualTo(reader.getHeader().tileCompression() == PmtilesHeader.COMPRESSION_GZIP);
     }
   }
 
@@ -313,7 +314,7 @@ class PmtilesReaderTest {
       assertThat(reader.getHeader().tileCompression()).isEqualTo(PmtilesHeader.COMPRESSION_GZIP);
       Optional<TileResult> result = reader.getTile(0, 0, 0);
       assertThat(result).isPresent();
-      assertThat(result.get().tileCompression()).isEqualTo(PmtilesHeader.COMPRESSION_GZIP);
+      assertThat(result.get().gzipped()).isTrue();
     }
   }
 

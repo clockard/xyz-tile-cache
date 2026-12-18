@@ -56,7 +56,6 @@ class StyleLayerController {
   private static final MediaType PROTOBUF = MediaType.parseMediaType("application/x-protobuf");
   private static final long ASSET_MAX_AGE_SECONDS = 86_400L;
   private static final int MAX_ZOOM = 30;
-  private static final int COMPRESSION_GZIP = 2;
 
   private final LayerStore layerStore;
   private final LayerAccessService accessService;
@@ -273,7 +272,7 @@ class StyleLayerController {
     headers.add(
         HttpHeaders.CACHE_CONTROL,
         visibility(r.layer()) + ", max-age=" + configuration.getDefaultCacheMaxAgeSeconds());
-    if (tile.tileCompression() == COMPRESSION_GZIP) {
+    if (tile.gzipped()) {
       headers.add(HttpHeaders.CONTENT_ENCODING, "gzip");
     }
     return new ResponseEntity<>(tile.data(), headers, HttpStatus.OK);

@@ -87,7 +87,7 @@ public record WmtsKvpLayer(
 
   @Override
   public String tileFileExtension() {
-    return MimeExtensions.fromMimeType(wmtsFormat);
+    return TileFormat.fromMimeType(wmtsFormat).extension();
   }
 
   @Override

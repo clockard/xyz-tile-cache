@@ -10,6 +10,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.TileFormat;
 
 /**
  * The individually cached tile files of a layer directory: {@code {z}/{x}/{y}.{ext}}, and for a
@@ -21,7 +22,9 @@ public final class TileFiles {
 
   private static final Pattern TILE =
       Pattern.compile(
-          "(?:sources/[^/]+/)?(\\d{1,2})/(\\d{1,8})/(\\d{1,8})\\.(png|jpg|webp|gif|pbf)");
+          "(?:sources/[^/]+/)?(\\d{1,2})/(\\d{1,8})/(\\d{1,8})\\.("
+              + TileFormat.FILE_EXTENSION_PATTERN
+              + ")");
 
   private TileFiles() {}
 

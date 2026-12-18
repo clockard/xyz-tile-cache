@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.zip.GZIPInputStream;
 import javax.imageio.ImageIO;
+import org.lockard.xyztilecache.model.TileFormat;
 
 /**
  * Turns terrain-RGB tile bytes (PNG or WebP) into a {@link DemGrid}. JPEG is refused: lossy
@@ -16,7 +17,7 @@ public final class DemTileDecoder {
   private DemTileDecoder() {}
 
   public static DemGrid decode(byte[] data, DemEncoding encoding) throws IOException {
-    byte[] bytes = isGzip(data) ? gunzip(data) : data;
+    byte[] bytes = TileFormat.isGzip(data) ? gunzip(data) : data;
     if (isJpeg(bytes)) {
       throw new IOException("JPEG tiles cannot carry elevation; use a PNG or WebP DEM source.");
     }
@@ -52,10 +53,6 @@ public final class DemTileDecoder {
       throw new IOException("No PNG writer available.");
     }
     return out.toByteArray();
-  }
-
-  private static boolean isGzip(byte[] data) {
-    return data.length >= 2 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b;
   }
 
   private static boolean isJpeg(byte[] data) {

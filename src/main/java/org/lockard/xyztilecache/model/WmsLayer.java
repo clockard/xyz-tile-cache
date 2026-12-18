@@ -119,7 +119,7 @@ public record WmsLayer(
 
   @Override
   public String tileFileExtension() {
-    return MimeExtensions.fromMimeType(wmsFormat);
+    return TileFormat.fromMimeType(wmsFormat).extension();
   }
 
   @Override
