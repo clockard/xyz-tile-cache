@@ -100,6 +100,56 @@ class LayerStoreTest {
   }
 
   @Test
+  void runtimeStateOfSubSourcesSurvivesReloadUntilOwnerIsRemoved() throws Exception {
+    storeAndInit();
+    var sub = layerStore.getRuntimeState("base/sources/tiles");
+    sub.incrementTilesServed();
+
+    layerStore.addLayer(layer("other"));
+    assertThat(layerStore.getRuntimeState("base/sources/tiles")).isSameAs(sub);
+
+    layerStore.removeLayer("base");
+    assertThat(layerStore.getRuntimeState("base/sources/tiles")).isNotSameAs(sub);
+  }
+
+  @Test
+  void changingWmsParametersIsASourceChange() throws Exception {
+    List<org.lockard.xyztilecache.model.LayerChangedEvent> events =
+        new java.util.concurrent.CopyOnWriteArrayList<>();
+    layerStore =
+        new LayerStore(
+            configuration,
+            objectMapper,
+            e -> events.add((org.lockard.xyztilecache.model.LayerChangedEvent) e));
+    layerStore.init();
+    layerStore.addLayer(wms("roads"));
+    LayerProperties changed = wmsProperties("rivers");
+    layerStore.updateLayer("wms", changed.toLayer());
+    LayerProperties renamed = wmsProperties("rivers");
+    renamed.setAttribution("© someone");
+    layerStore.updateLayer("wms", renamed.toLayer());
+
+    assertThat(events)
+        .extracting(org.lockard.xyztilecache.model.LayerChangedEvent::kind)
+        .containsSubsequence(
+            org.lockard.xyztilecache.model.LayerChangedEvent.Kind.UPDATED_SOURCE,
+            org.lockard.xyztilecache.model.LayerChangedEvent.Kind.UPDATED_METADATA);
+  }
+
+  private static Layer wms(String wmsLayers) {
+    return wmsProperties(wmsLayers).toLayer();
+  }
+
+  private static LayerProperties wmsProperties(String wmsLayers) {
+    LayerProperties l = new LayerProperties();
+    l.setName("wms");
+    l.setSourceType(Layer.SourceType.WMS);
+    l.setUrlTemplate("https://example.com/wms");
+    l.setWmsLayers(wmsLayers);
+    return l;
+  }
+
+  @Test
   void addLayer_throwsForDuplicateName() throws Exception {
     storeAndInit();
     assertThatThrownBy(() -> layerStore.addLayer(layer("base")))

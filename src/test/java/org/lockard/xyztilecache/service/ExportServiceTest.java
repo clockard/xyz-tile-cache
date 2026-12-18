@@ -33,7 +33,12 @@ class ExportServiceTest {
     configuration.setExportRetentionMinutes(60);
     importExportService = mock(ImportExportService.class);
     clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
-    service = new ExportService(importExportService, configuration, clock);
+    service =
+        new ExportService(
+            importExportService,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.export.TileArchiveExporter.class),
+            configuration,
+            clock);
   }
 
   @Test

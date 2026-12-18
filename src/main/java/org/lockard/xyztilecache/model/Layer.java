@@ -141,6 +141,15 @@ public sealed interface Layer
     return DemEncoding.parse(demEncodingName());
   }
 
+  /**
+   * The settings that decide what tiles the source returns. When it changes, cached tiles are stale
+   * ({@code UPDATED_SOURCE}); any other edit is {@code UPDATED_METADATA} and keeps them.
+   */
+  @JsonIgnore
+  default List<Object> sourceKey() {
+    return java.util.Arrays.asList(sourceType(), urlTemplate());
+  }
+
   /** Falls back to {@link #name()} when id is blank, matching legacy YAML configs. */
   @JsonIgnore
   default String effectiveId() {

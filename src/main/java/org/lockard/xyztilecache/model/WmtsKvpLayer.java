@@ -140,4 +140,10 @@ public record WmtsKvpLayer(
     }
     return sb.toString();
   }
+
+  @Override
+  public List<Object> sourceKey() {
+    return java.util.Arrays.asList(
+        sourceType(), urlTemplate, wmtsLayerName, wmtsTileMatrixSet, wmtsStyle, wmtsFormat);
+  }
 }

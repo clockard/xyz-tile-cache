@@ -190,6 +190,16 @@ class StylePmtilesSourceTests {
   }
 
   @Test
+  void preloadOfAStyleReportsItsSubSourceExtract(
+      @Autowired org.lockard.xyztilecache.service.PreloadService preloads) {
+    var preload = new org.lockard.xyztilecache.model.Preload();
+    preload.setName("area");
+    preload.setLayers(List.of("pmstyle"));
+    assertThat(preloads.pmtilesExtractPath(preload))
+        .isEqualTo(tileDir.toPath().resolve("pmstyle/sources/pm/area.pmtiles"));
+  }
+
+  @Test
   void unreadableArchive_failsTheImport() throws Exception {
     wireMock.stubFor(
         WireMock.get("/bad/style.json")

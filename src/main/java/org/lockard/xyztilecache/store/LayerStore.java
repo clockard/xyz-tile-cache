@@ -14,6 +14,7 @@ import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
+import org.lockard.xyztilecache.model.StyleSource;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -99,7 +100,7 @@ public class LayerStore extends JsonFileStore<Layer> {
           this.layers.put(id, reidentified);
           kindHolder[0] =
               sameSource(existing, reidentified)
-                  ? LayerChangedEvent.Kind.UPDATED_ACL
+                  ? LayerChangedEvent.Kind.UPDATED_METADATA
                   : LayerChangedEvent.Kind.UPDATED_SOURCE;
         });
     logger.info("Updated layer '{}'.", id);
@@ -112,7 +113,7 @@ public class LayerStore extends JsonFileStore<Layer> {
           if (this.layers.remove(id) == null) {
             throw new NoSuchElementException("Layer '" + id + "' not found.");
           }
-          this.runtimeStates.remove(id);
+          this.runtimeStates.keySet().removeIf(k -> StyleSource.ownerId(k).equals(id));
         });
     logger.info("Removed layer '{}'.", id);
     eventPublisher.publishEvent(new LayerChangedEvent(id, LayerChangedEvent.Kind.REMOVED));
@@ -144,7 +145,8 @@ public class LayerStore extends JsonFileStore<Layer> {
   protected void applyLoaded(List<Layer> loaded) {
     this.layers.clear();
     loaded.forEach(l -> this.layers.put(l.effectiveId(), l));
-    this.runtimeStates.keySet().retainAll(this.layers.keySet());
+    // Keyed by tile layer id: STYLE sub-sources ("{id}/sources/{dir}") live as long as their layer.
+    this.runtimeStates.keySet().removeIf(id -> !this.layers.containsKey(StyleSource.ownerId(id)));
   }
 
   @Override
@@ -172,7 +174,7 @@ public class LayerStore extends JsonFileStore<Layer> {
   // ── Helpers ───────────────────────────────────────────────────────────────
 
   private static boolean sameSource(Layer a, Layer b) {
-    return Objects.equals(a.urlTemplate(), b.urlTemplate()) && a.sourceType() == b.sourceType();
+    return Objects.equals(a.sourceKey(), b.sourceKey());
   }
 
   private static void validateLayer(Layer layer) {

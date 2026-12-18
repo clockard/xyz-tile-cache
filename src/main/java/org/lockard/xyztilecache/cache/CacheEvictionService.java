@@ -96,7 +96,7 @@ public class CacheEvictionService {
   /** A changed policy may have lowered the layer's quota: check it now, not at the next sweep. */
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_ACL) {
+    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA) {
       afterWrite(event.layerName());
     }
   }

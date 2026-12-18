@@ -151,7 +151,7 @@ public class DemTileService {
   /** Drops a layer's decoded tiles when its source, encoding or contents change. */
   @EventListener
   public void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_ACL) {
+    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA) {
       return;
     }
     String prefix = event.layerName() + "/";

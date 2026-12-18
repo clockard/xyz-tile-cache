@@ -101,7 +101,7 @@ class TileCacheMetricsUnitTest {
   @Test
   void onLayerChanged_updateKeepsExistingGauges() {
     metrics.onLayerChanged(new LayerChangedEvent("osm", LayerChangedEvent.Kind.UPDATED_SOURCE));
-    metrics.onLayerChanged(new LayerChangedEvent("osm", LayerChangedEvent.Kind.UPDATED_ACL));
+    metrics.onLayerChanged(new LayerChangedEvent("osm", LayerChangedEvent.Kind.UPDATED_METADATA));
 
     assertThat(registry.find(TileCacheMetrics.CACHED_TILES).tag("layer", "osm").gauge())
         .isNotNull();

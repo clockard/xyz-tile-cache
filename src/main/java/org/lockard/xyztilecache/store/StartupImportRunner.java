@@ -8,10 +8,10 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.ImportSummary;
+import org.lockard.xyztilecache.security.Roles;
 import org.lockard.xyztilecache.service.ImportExportService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -113,7 +113,7 @@ public class StartupImportRunner {
   }
 
   private Authentication buildAdminAuth() {
-    String role = "ROLE_" + configuration.getAdminRole().toUpperCase(Locale.ROOT);
+    String role = Roles.authority(configuration.getAdminRole());
     return new UsernamePasswordAuthenticationToken(
         "startup-import", null, List.of(new SimpleGrantedAuthority(role)));
   }

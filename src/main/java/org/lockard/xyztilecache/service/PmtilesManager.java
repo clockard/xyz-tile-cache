@@ -250,7 +250,7 @@ public class PmtilesManager {
 
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_ACL
+    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA
         || event.kind() == LayerChangedEvent.Kind.TILES_PURGED) {
       return;
     }

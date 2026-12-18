@@ -6,17 +6,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.Objects;
-import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.geocoder.GeocoderBuildService;
-import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadCreateRequest;
 import org.lockard.xyztilecache.model.PreloadInfo;
 import org.lockard.xyztilecache.service.LayerAccessService;
-import org.lockard.xyztilecache.service.PmtilesDownloader;
 import org.lockard.xyztilecache.service.PreloadService;
-import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,24 +38,18 @@ public class PreloadController {
 
   private final PreloadService preloadService;
   private final PreloadStore preloadStore;
-  private final XyzConfiguration xyzConfiguration;
   private final LayerAccessService layerAccessService;
-  private final LayerStore layerStore;
   private final ObjectProvider<GeocoderBuildService> geocoderBuilds;
 
   public PreloadController(
       PreloadService preloadService,
       PreloadStore preloadStore,
-      XyzConfiguration xyzConfiguration,
       LayerAccessService layerAccessService,
-      LayerStore layerStore,
       ObjectProvider<GeocoderBuildService> geocoderBuilds) {
     this.geocoderBuilds = geocoderBuilds;
     this.preloadService = preloadService;
     this.preloadStore = preloadStore;
-    this.xyzConfiguration = xyzConfiguration;
     this.layerAccessService = layerAccessService;
-    this.layerStore = layerStore;
   }
 
   @GetMapping
@@ -161,27 +150,14 @@ public class PreloadController {
   }
 
   private PreloadInfo toInfo(Preload p) {
-    Layer pmtilesLayer =
-        p.getLayers().stream()
-            .map(layerStore.getLayers()::get)
-            .filter(Objects::nonNull)
-            .filter(l -> l.sourceType() == Layer.SourceType.PMTILES)
-            .findFirst()
-            .orElse(null);
-
-    String pmtilesFilename =
-        pmtilesLayer != null ? PmtilesDownloader.outputFilename(p.getName()) : null;
+    Path extract = preloadService.pmtilesExtractPath(p);
+    String pmtilesFilename = extract == null ? null : extract.getFileName().toString();
     Long sizeBytes = null;
-    if (pmtilesFilename != null) {
-      Path path =
-          Path.of(
-              xyzConfiguration.getBaseTileDirectory(), pmtilesLayer.effectiveId(), pmtilesFilename);
-      if (Files.exists(path)) {
-        try {
-          sizeBytes = Files.size(path);
-        } catch (IOException e) {
-          LOGGER.debug("Could not size {}", path, e);
-        }
+    if (extract != null && Files.exists(extract)) {
+      try {
+        sizeBytes = Files.size(extract);
+      } catch (IOException e) {
+        LOGGER.debug("Could not size {}", extract, e);
       }
     }
     return new PreloadInfo(

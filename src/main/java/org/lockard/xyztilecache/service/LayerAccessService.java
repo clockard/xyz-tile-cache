@@ -6,6 +6,7 @@ import java.util.List;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.security.Roles;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -23,7 +24,7 @@ public class LayerAccessService {
   private final String adminAuthority;
 
   public LayerAccessService(XyzConfiguration configuration) {
-    this.adminAuthority = "ROLE_" + configuration.getAdminRole().toUpperCase();
+    this.adminAuthority = Roles.authority(configuration.getAdminRole());
   }
 
   public boolean canRead(Layer layer, Authentication auth) {

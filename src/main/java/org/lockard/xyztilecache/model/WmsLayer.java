@@ -207,4 +207,18 @@ public record WmsLayer(
     return String.format(
         java.util.Locale.US, "%.6f,%.6f,%.6f,%.6f", b.minX(), b.minY(), b.maxX(), b.maxY());
   }
+
+  @Override
+  public List<Object> sourceKey() {
+    return java.util.Arrays.asList(
+        sourceType(),
+        urlTemplate,
+        wmsLayers,
+        wmsStyles,
+        wmsFormat,
+        wmsVersion,
+        wmsTransparent,
+        wmsTileSize,
+        wmsExtraParams);
+  }
 }

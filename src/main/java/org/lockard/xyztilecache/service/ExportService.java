@@ -45,26 +45,28 @@ public class ExportService {
   private final ImportExportService importExportService;
   private final XyzConfiguration configuration;
   private final Clock clock;
-  private TileArchiveExporter archiveExporter;
+  private final TileArchiveExporter archiveExporter;
 
   private final ConcurrentHashMap<String, ExportJob> jobs = new ConcurrentHashMap<>();
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
   @Autowired
-  public ExportService(ImportExportService importExportService, XyzConfiguration configuration) {
-    this(importExportService, configuration, Clock.systemUTC());
+  public ExportService(
+      ImportExportService importExportService,
+      TileArchiveExporter archiveExporter,
+      XyzConfiguration configuration) {
+    this(importExportService, archiveExporter, configuration, Clock.systemUTC());
   }
 
   ExportService(
-      ImportExportService importExportService, XyzConfiguration configuration, Clock clock) {
+      ImportExportService importExportService,
+      TileArchiveExporter archiveExporter,
+      XyzConfiguration configuration,
+      Clock clock) {
     this.importExportService = importExportService;
+    this.archiveExporter = archiveExporter;
     this.configuration = configuration;
     this.clock = clock;
-  }
-
-  @Autowired(required = false)
-  void setArchiveExporter(TileArchiveExporter archiveExporter) {
-    this.archiveExporter = archiveExporter;
   }
 
   /**

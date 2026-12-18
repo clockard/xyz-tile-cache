@@ -56,7 +56,7 @@ public class TileCacheMetrics {
       case ADDED -> registerLayer(event.layerName());
       case REMOVED -> unregisterLayer(event.layerName());
       default -> {
-        // UPDATED_SOURCE / UPDATED_ACL: meters keep referencing the same LayerRuntimeState.
+        // UPDATED_SOURCE / UPDATED_METADATA: meters keep referencing the same LayerRuntimeState.
       }
     }
   }

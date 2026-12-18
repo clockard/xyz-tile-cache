@@ -111,7 +111,7 @@ public class XyzTileCacheApplication {
 
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_ACL) {
+    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA) {
       return;
     }
     // A STYLE layer's sub-source tiles are keyed "{layerId}/sources/{dir}".
@@ -147,11 +147,17 @@ public class XyzTileCacheApplication {
       return;
     }
     LOGGER.info("Starting init downloads for {} layer(s)...", initLayers.size());
+    // PmtilesDownloader runs one extract at a time, so PMTiles layers go one after another.
+    List<Layer> pmtilesLayers =
+        initLayers.stream().filter(l -> l.sourceType() == Layer.SourceType.PMTILES).toList();
+    if (!pmtilesLayers.isEmpty()) {
+      Thread.ofVirtual()
+          .name("init-pmtiles")
+          .start(() -> pmtilesLayers.forEach(this::initPmtilesLayerDownload));
+    }
     for (Layer layer : initLayers) {
       String layerId = layer.effectiveId();
-      if (layer.sourceType() == Layer.SourceType.PMTILES) {
-        Thread.ofVirtual().name("init-vec-" + layerId).start(() -> initPmtilesLayerDownload(layer));
-      } else {
+      if (layer.sourceType() != Layer.SourceType.PMTILES) {
         BoundingBox world = worldBbox(layer.initZoom());
         Thread.ofVirtual()
             .name("init-xyz-" + layerId)
@@ -204,15 +210,13 @@ public class XyzTileCacheApplication {
     preload.setBoundingBox(worldBbox(zoom));
     preload.setMaxZoom(zoom);
     try {
-      pmtilesDownloader
-          .startDownload(preload, layer)
-          .whenComplete(
-              (ok, error) -> {
-                if (error == null) initDownloadFinished(layer, zoom, Instant.now());
-              });
-      LOGGER.info("Started init download for PMTiles layer '{}' up to zoom {}", layerId, zoom);
+      LOGGER.info("Starting init download for PMTiles layer '{}' up to zoom {}", layerId, zoom);
+      pmtilesDownloader.startDownload(preload, layer).join();
+      if (Files.exists(outputPath)) {
+        initDownloadFinished(layer, zoom, Instant.now());
+      }
     } catch (Exception e) {
-      LOGGER.error("Failed to start init download for PMTiles layer '{}'", layerId, e);
+      LOGGER.error("Init download failed for PMTiles layer '{}'", layerId, e);
     }
   }
 

@@ -141,7 +141,8 @@ class XyzTileCacheApplicationOnlineTests {
     mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/test/5/1/1.png"))
         .andExpect(MockMvcResultMatchers.status().isOk());
 
-    // Non-source update (same urlTemplate/sourceType) → UPDATED_ACL; cached entries must survive
+    // Non-source update (same urlTemplate/sourceType) → UPDATED_METADATA; cached entries must
+    // survive
     // because the cache key is the layer id, not the Layer record.
     mvc.perform(
             MockMvcRequestBuilders.put("/layers/test")

@@ -217,7 +217,7 @@ public class SecurityConfig {
                     // Metrics carry per-layer identifiers/volumes that would leak private layer
                     // names; gate prometheus (and any other actuator endpoint) behind admin.
                     .requestMatchers("/actuator/**")
-                    .hasRole(configuration.getAdminRole().toUpperCase())
+                    .hasRole(Roles.name(configuration.getAdminRole()))
                     // Personal API tokens: any signed-in user manages their own.
                     .requestMatchers("/api-tokens", "/api-tokens/**")
                     .authenticated()
@@ -232,9 +232,9 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.POST, "/layers/geotiff")
                     .authenticated()
                     .requestMatchers(HttpMethod.POST, "/import")
-                    .hasRole(configuration.getAdminRole().toUpperCase())
+                    .hasRole(Roles.name(configuration.getAdminRole()))
                     .anyRequest()
-                    .hasRole(configuration.getAdminRole().toUpperCase()));
+                    .hasRole(Roles.name(configuration.getAdminRole())));
 
     // Personal API tokens act as their user (any endpoint); ahead of the JWT / admin-token
     // filters, which leave xyz_ tokens alone.
@@ -315,7 +315,7 @@ public class SecurityConfig {
       if (realmAccess != null && realmAccess.get("roles") instanceof List<?> roles) {
         for (Object role : roles) {
           if (role != null) {
-            authorities.add(new SimpleGrantedAuthority("ROLE_" + role.toString().toUpperCase()));
+            authorities.add(new SimpleGrantedAuthority(Roles.authority(role.toString())));
           }
         }
       }
