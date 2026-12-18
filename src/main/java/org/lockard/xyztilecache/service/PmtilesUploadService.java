@@ -8,16 +8,25 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.elevation.DemEncoding;
+import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
+import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
+import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Takes uploaded PMTiles (or MBTiles) files and installs them as a layer's archives.
@@ -49,12 +58,15 @@ public class PmtilesUploadService {
   private final MbtilesConverter mbtilesConverter;
   private final PmtilesManager pmtilesManager;
   private final TileInventoryStore inventory;
+  private final LayerStore layerStore;
 
   public PmtilesUploadService(
       XyzConfiguration configuration,
       MbtilesConverter mbtilesConverter,
       PmtilesManager pmtilesManager,
-      TileInventoryStore inventory) {
+      TileInventoryStore inventory,
+      LayerStore layerStore) {
+    this.layerStore = layerStore;
     this.configuration = configuration;
     this.mbtilesConverter = mbtilesConverter;
     this.pmtilesManager = pmtilesManager;
@@ -303,4 +315,105 @@ public class PmtilesUploadService {
     }
     return java.util.Arrays.equals(head, magic);
   }
+
+  private static final int DEFAULT_MAX_ZOOM = 15;
+
+  /**
+   * Creates a PMTiles layer whose archives are the uploaded files. The archives are installed
+   * before the layer is registered, so a rejected upload leaves no empty layer behind.
+   *
+   * @param maxZoom null or 0 to take the deepest zoom the archives hold
+   * @return the installed archives
+   */
+  public List<StagedArchive> createLayer(
+      String id,
+      String name,
+      Integer maxZoom,
+      String attribution,
+      List<String> allowedUsers,
+      List<String> allowedGroups,
+      List<MultipartFile> files)
+      throws IOException {
+    if (!LayerStore.SAFE_LAYER_ID.matcher(id).matches()) {
+      throw new IllegalArgumentException(
+          "Layer id must be 1-64 chars of letters, digits, '.', '-' or '_'"
+              + " (starting with a letter or digit).");
+    }
+    if (layerStore.getLayer(id).isPresent()) {
+      throw new LayerAlreadyExistsException("Layer '" + id + "' already exists.");
+    }
+    List<StagedArchive> installed = install(id, files, Optional.empty());
+    // An uploader should not have to know how deep their own file goes, and a layer claiming more
+    // zoom than it holds just serves blanks.
+    int effectiveMaxZoom =
+        maxZoom != null && maxZoom > 0
+            ? maxZoom
+            : installed.stream()
+                .mapToInt(StagedArchive::maxZoom)
+                .filter(z -> z > 0)
+                .max()
+                .orElse(DEFAULT_MAX_ZOOM);
+    Layer layer =
+        new PmtilesLayer(
+            id,
+            name == null || name.isBlank() ? id : name.trim(),
+            // No urlTemplate: the layer is served entirely from the archives in its directory.
+            null,
+            attribution == null || attribution.isBlank() ? null : attribution.trim(),
+            effectiveMaxZoom,
+            0,
+            0,
+            allowedUsers,
+            allowedGroups,
+            // An elevation archive exported by this cache (or Mapterhorn) names its encoding.
+            encodingOf(installed),
+            null);
+    layerStore.addLayer(layer);
+    pmtilesManager.initLayer(layer);
+    return installed;
+  }
+
+  /** Adds archives to an existing PMTiles layer; they must hold the layer's tile type. */
+  public List<StagedArchive> addArchives(String id, List<MultipartFile> files) throws IOException {
+    Layer existing =
+        layerStore
+            .getLayer(id)
+            .orElseThrow(() -> new NoSuchElementException("Layer '" + id + "' not found."));
+    if (existing.sourceType() != Layer.SourceType.PMTILES) {
+      throw new IllegalArgumentException(
+          "Layer '" + id + "' is not a PMTiles layer; archives cannot be added to it.");
+    }
+    return install(id, files, pmtilesManager.tileType(id));
+  }
+
+  /** What an upload response reports about the layer and its new archives. */
+  public Map<String, Object> summary(String layerId, List<StagedArchive> installed) {
+    PmtilesTileType type = pmtilesManager.tileType(layerId).orElse(installed.getFirst().tileType());
+    return Map.of(
+        "id", layerId,
+        "tileType", type.name(),
+        "tileExtension", type.extension(),
+        "maxZoom", layerStore.getLayer(layerId).map(Layer::maxZoom).orElse(0),
+        "archives",
+            installed.stream().map(a -> Map.of("name", a.fileName(), "bytes", a.bytes())).toList());
+  }
+
+  /** The DEM {@code encoding} in the first archive's metadata that has a valid one; else null. */
+  static String encodingOf(List<StagedArchive> archives) {
+    for (StagedArchive archive : archives) {
+      try (PmtilesReader reader = new PmtilesReader(archive.path())) {
+        byte[] json = reader.metadata();
+        if (json.length == 0) continue;
+        JsonNode encoding = METADATA.readTree(json).get("encoding");
+        if (encoding != null && DemEncoding.parse(encoding.asString()).isPresent()) {
+          return encoding.asString();
+        }
+      } catch (IOException | RuntimeException e) {
+        LOGGER.debug("Could not read metadata of {}: {}", archive.path(), e.getMessage());
+      }
+    }
+    return null;
+  }
+
+  private static final JsonMapper METADATA = JsonMapper.builder().build();
 }
