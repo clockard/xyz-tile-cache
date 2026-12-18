@@ -1,5 +1,6 @@
 package org.lockard.xyztilecache.export;
 
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
@@ -32,13 +33,16 @@ import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
+import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ExportService {
@@ -47,6 +51,7 @@ public class ExportService {
   private static final DateTimeFormatter FILENAME_TS =
       DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
   private static final Duration FAILED_RETENTION = Duration.ofHours(24);
+  static final String STAGING_DIR = ".exports";
 
   private final ZipPackageWriter zipWriter;
   private final XyzConfiguration configuration;
@@ -186,7 +191,7 @@ public class ExportService {
     String extension = bareFile ? format.extension() : "zip";
     String stem = bareFile ? layers.getFirst().effectiveId() : "tile-export";
     String filename = stem + "-" + FILENAME_TS.format(createdAt) + "." + extension;
-    Path tempFile = Files.createTempFile("tile-export-", "." + extension);
+    Path tempFile = Files.createTempFile(stagingDir(), "tile-export-", "." + extension);
     ExportJob job = new ExportJob(jobId, filename, tempFile, ownerName, createdAt);
     jobs.put(jobId, job);
 
@@ -221,6 +226,30 @@ public class ExportService {
     return statusFor(job);
   }
 
+  /**
+   * Where export files are written while they wait for download: {@code {base}/.exports}. Not the
+   * system temp dir, which is often a small tmpfs, and exports can be several GB. Refuses (507)
+   * when free space is already below {@code xyz.minFreeDiskBytes}.
+   */
+  Path stagingDir() throws IOException {
+    Path dir = Path.of(configuration.getBaseTileDirectory(), STAGING_DIR);
+    Files.createDirectories(dir);
+    if (FileOps.lowOnSpace(dir, configuration.getMinFreeDiskBytes())) {
+      throw new ResponseStatusException(
+          HttpStatus.INSUFFICIENT_STORAGE, "Not enough free disk space for an export.");
+    }
+    return dir;
+  }
+
+  /**
+   * Export jobs live only in memory, so files staged by an earlier run can never be downloaded:
+   * remove them.
+   */
+  @PostConstruct
+  void clearStaleStaging() {
+    FileOps.deleteTreeQuietly(Path.of(configuration.getBaseTileDirectory(), STAGING_DIR));
+  }
+
   /** One archive per layer, each written to a temp file and stored in the zip. */
   private void writeArchiveZip(
       List<Layer> layers,
@@ -233,7 +262,8 @@ public class ExportService {
     try (ZipOutputStream zos =
         new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(zip)))) {
       for (Layer layer : layers) {
-        Path part = Files.createTempFile("tile-export-part-", "." + format.extension());
+        Path part =
+            Files.createTempFile(zip.getParent(), "tile-export-part-", "." + format.extension());
         try {
           archiveExporter.write(layer, bbox, minZoom, maxZoom, format, part);
           zos.putNextEntry(new ZipEntry(layer.effectiveId() + "." + format.extension()));

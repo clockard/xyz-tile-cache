@@ -109,9 +109,6 @@ public class PreloadController {
             request.getLayers(),
             request.getAllowedUsers(),
             request.getAllowedGroups());
-    if (preload == null) {
-      return ResponseEntity.badRequest().body("No valid layers selected.");
-    }
     if (geocodeArea != null) {
       try {
         builds.createForPreload(preload.getId(), geocodeArea);

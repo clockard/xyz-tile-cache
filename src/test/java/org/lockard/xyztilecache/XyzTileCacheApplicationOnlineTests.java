@@ -90,9 +90,9 @@ class XyzTileCacheApplicationOnlineTests {
   }
 
   @Test
-  void return400WhenLayerIsUnknown(@Autowired final MockMvc mvc) throws Exception {
+  void return404WhenLayerIsUnknown(@Autowired final MockMvc mvc) throws Exception {
     mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/no-such-layer/1/0/0.png"))
-        .andExpect(MockMvcResultMatchers.status().isBadRequest());
+        .andExpect(MockMvcResultMatchers.status().isNotFound());
   }
 
   @Test

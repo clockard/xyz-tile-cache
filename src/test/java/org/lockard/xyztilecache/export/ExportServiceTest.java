@@ -1,6 +1,7 @@
 package org.lockard.xyztilecache.export;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doAnswer;
@@ -8,6 +9,7 @@ import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -15,10 +17,13 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
 import org.lockard.xyztilecache.model.JobStatus;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 class ExportServiceTest {
 
@@ -27,9 +32,13 @@ class ExportServiceTest {
   private MutableClock clock;
   private ExportService service;
 
+  @TempDir Path baseDir;
+
   @BeforeEach
   void setUp() {
     configuration = new XyzConfiguration();
+    configuration.setBaseTileDirectory(baseDir.toString());
+    configuration.setMinFreeDiskBytes(0);
     configuration.setExportRetentionMinutes(60);
     zipWriter = mock(ZipPackageWriter.class);
     clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
@@ -61,6 +70,44 @@ class ExportServiceTest {
     ExportJob job = service.getJob(status.id()).orElseThrow();
     ExportJobStatus refreshed = service.statusFor(job);
     assertThat(refreshed.expiresAt()).isEqualTo(job.getCreatedAt().plus(Duration.ofMinutes(60)));
+  }
+
+  @Test
+  void submit_stagesTheExportUnderTheBaseDirectory() throws Exception {
+    doAnswer(
+            inv -> {
+              OutputStream out = inv.getArgument(5);
+              out.write(new byte[] {1});
+              return null;
+            })
+        .when(zipWriter)
+        .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
+
+    ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
+    awaitStatus(status.id(), JobStatus.DONE);
+
+    Path tempFile = service.getJob(status.id()).orElseThrow().getTempFile();
+    assertThat(tempFile.getParent()).isEqualTo(baseDir.resolve(ExportService.STAGING_DIR));
+  }
+
+  @Test
+  void submit_refusesWithInsufficientStorage_whenDiskIsLow() {
+    configuration.setMinFreeDiskBytes(Long.MAX_VALUE);
+
+    assertThatThrownBy(() -> service.submit(java.util.List.of(), null, null, null, "alice"))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.INSUFFICIENT_STORAGE));
+  }
+
+  @Test
+  void startup_removesExportsLeftByAnEarlierRun() throws Exception {
+    Path stale = Files.createDirectories(baseDir.resolve(ExportService.STAGING_DIR));
+    Files.writeString(stale.resolve("tile-export-old.zip"), "x");
+
+    service.clearStaleStaging();
+
+    assertThat(stale).doesNotExist();
   }
 
   @Test

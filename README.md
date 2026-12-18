@@ -656,7 +656,7 @@ Errors use HTTP statuses consistently across endpoints: `400` invalid input, `40
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/tilesZYX/{layer}/{z}/{y}/{x}.{ext}` | per-layer | Fetch a tile (ZYX coordinate order). |
+| `GET` | `/tilesZYX/{layer}/{z}/{y}/{x}.{ext}` | per-layer | Fetch a tile (ZYX coordinate order). 404 for an unknown layer or a tile outside the grid or the layer's zoom range; 204 when the source has no tile. |
 | `GET` | `/tilesZXY/{layer}/{z}/{x}/{y}.{ext}` | per-layer | Fetch a tile (ZXY coordinate order). |
 
 Both endpoints serve raster (`.png`) and vector (`.mvt`) tiles depending on the layer's `sourceType`. The extension in the URL is accepted but not validated — the `Content-Type` is set by the handler from the tile's magic bytes.

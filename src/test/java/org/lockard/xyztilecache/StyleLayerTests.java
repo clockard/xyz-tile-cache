@@ -39,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.style.StyleFiles;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,6 +74,7 @@ class StyleLayerTests {
   @Autowired MockMvc mvc;
   @Autowired LayerStore layerStore;
   @Autowired StyleFiles styleFiles;
+  @Autowired LayerRuntimeRegistry runtime;
 
   @DynamicPropertySource
   static void props(DynamicPropertyRegistry registry) {
@@ -200,6 +202,22 @@ class StyleLayerTests {
         .andExpect(status().isNotFound());
     mvc.perform(get("/layers/chart/sources/nope/6/10/12.pbf")).andExpect(status().isNotFound());
     wireMock.verify(0, getRequestedFor(urlPathEqualTo("/seascape/3/1/1.pbf")));
+  }
+
+  @Test
+  void sourceTile_answeredLikeTileEndpoints() throws Exception {
+    create("chart", "");
+    long before = runtime.state("chart/sources/seascape-vector").getTilesServed();
+
+    mvc.perform(get("/layers/chart/sources/seascape-vector/6/10/12.pbf"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "public, max-age=86400"));
+    // Off the world grid: 404 before anything is resolved.
+    mvc.perform(get("/layers/chart/sources/seascape-vector/6/64/12.pbf"))
+        .andExpect(status().isNotFound());
+
+    assertThat(runtime.state("chart/sources/seascape-vector").getTilesServed())
+        .isEqualTo(before + 1);
   }
 
   @Test

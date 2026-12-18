@@ -43,18 +43,6 @@ class PreloadControllerExceptionTest {
   }
 
   @Test
-  void create_submitReturnsNull_returns400(@Autowired MockMvc mvc) throws Exception {
-    when(preloadService.submit(any(), any(), anyInt(), any(), any(), any())).thenReturn(null);
-
-    mvc.perform(
-            post("/preloads")
-                .with(admin("alice"))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(validRequest()))
-        .andExpect(status().isBadRequest());
-  }
-
-  @Test
   void create_submitThrowsIllegalArgument_returns400(@Autowired MockMvc mvc) throws Exception {
     when(preloadService.submit(any(), any(), anyInt(), any(), any(), any()))
         .thenThrow(new IllegalArgumentException("boundingBox is out of range"));
