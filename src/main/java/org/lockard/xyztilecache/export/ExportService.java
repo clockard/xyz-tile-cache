@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.export;
 
 import jakarta.annotation.PreDestroy;
 import java.io.BufferedOutputStream;
@@ -22,7 +22,6 @@ import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.export.TileArchiveExporter;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.ExportJob;
 import org.lockard.xyztilecache.model.ExportJobStatus;
@@ -42,7 +41,7 @@ public class ExportService {
       DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
   private static final Duration FAILED_RETENTION = Duration.ofHours(24);
 
-  private final ImportExportService importExportService;
+  private final ZipPackageWriter zipWriter;
   private final XyzConfiguration configuration;
   private final Clock clock;
   private final TileArchiveExporter archiveExporter;
@@ -52,18 +51,18 @@ public class ExportService {
 
   @Autowired
   public ExportService(
-      ImportExportService importExportService,
+      ZipPackageWriter zipWriter,
       TileArchiveExporter archiveExporter,
       XyzConfiguration configuration) {
-    this(importExportService, archiveExporter, configuration, Clock.systemUTC());
+    this(zipWriter, archiveExporter, configuration, Clock.systemUTC());
   }
 
   ExportService(
-      ImportExportService importExportService,
+      ZipPackageWriter zipWriter,
       TileArchiveExporter archiveExporter,
       XyzConfiguration configuration,
       Clock clock) {
-    this.importExportService = importExportService;
+    this.zipWriter = zipWriter;
     this.archiveExporter = archiveExporter;
     this.configuration = configuration;
     this.clock = clock;
@@ -132,12 +131,7 @@ public class ExportService {
           try {
             if (format == TileArchiveExporter.Format.ZIP) {
               try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(tempFile))) {
-                if (resolvedExtras.isEmpty()) {
-                  importExportService.streamExport(resolvedLayers, bbox, minZoom, maxZoom, out);
-                } else {
-                  importExportService.streamExport(
-                      resolvedLayers, bbox, minZoom, maxZoom, resolvedExtras, out);
-                }
+                zipWriter.write(resolvedLayers, bbox, minZoom, maxZoom, resolvedExtras, out);
               }
             } else if (bareFile) {
               archiveExporter.write(

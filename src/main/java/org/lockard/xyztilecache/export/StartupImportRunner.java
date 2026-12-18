@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.store;
+package org.lockard.xyztilecache.export;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,7 +12,6 @@ import java.util.Set;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.ImportSummary;
 import org.lockard.xyztilecache.security.Roles;
-import org.lockard.xyztilecache.service.ImportExportService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -29,11 +28,11 @@ public class StartupImportRunner {
   private static final String TRACKING_FILE = ".imported";
 
   private final XyzConfiguration configuration;
-  private final ImportExportService importExportService;
+  private final ZipPackageReader zipReader;
 
-  StartupImportRunner(XyzConfiguration configuration, ImportExportService importExportService) {
+  StartupImportRunner(XyzConfiguration configuration, ZipPackageReader zipReader) {
     this.configuration = configuration;
-    this.importExportService = importExportService;
+    this.zipReader = zipReader;
   }
 
   @EventListener(ApplicationReadyEvent.class)
@@ -72,7 +71,7 @@ public class StartupImportRunner {
     try {
       ImportSummary summary;
       try (InputStream in = Files.newInputStream(zip)) {
-        summary = importExportService.importZip(in, auth);
+        summary = zipReader.importZip(in, auth);
       }
       LOGGER.info(
           "Imported {}: {} layer(s) added, {} skipped, {} tile(s) written, {} pmtiles imported",

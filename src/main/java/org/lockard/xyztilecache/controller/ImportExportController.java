@@ -8,7 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import org.lockard.xyztilecache.export.ExportService;
+import org.lockard.xyztilecache.export.PackageSection;
 import org.lockard.xyztilecache.export.TileArchiveExporter;
+import org.lockard.xyztilecache.export.ZipPackageReader;
 import org.lockard.xyztilecache.geocoder.GeocoderArea;
 import org.lockard.xyztilecache.geocoder.GeocoderPackage;
 import org.lockard.xyztilecache.model.ExportJob;
@@ -17,10 +20,7 @@ import org.lockard.xyztilecache.model.ExportRequest;
 import org.lockard.xyztilecache.model.ExportStatus;
 import org.lockard.xyztilecache.model.ImportSummary;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.service.ExportService;
-import org.lockard.xyztilecache.service.ImportExportService;
 import org.lockard.xyztilecache.service.LayerAccessService;
-import org.lockard.xyztilecache.service.PackageSection;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,20 +46,20 @@ class ImportExportController {
 
   private final LayerStore layerStore;
   private final LayerAccessService layerAccessService;
-  private final ImportExportService importExportService;
+  private final ZipPackageReader zipReader;
   private final ExportService exportService;
   private final ObjectProvider<GeocoderPackage> geocoderPackage;
 
   ImportExportController(
       LayerStore layerStore,
       LayerAccessService layerAccessService,
-      ImportExportService importExportService,
+      ZipPackageReader zipReader,
       ExportService exportService,
       ObjectProvider<GeocoderPackage> geocoderPackage) {
     this.geocoderPackage = geocoderPackage;
     this.layerStore = layerStore;
     this.layerAccessService = layerAccessService;
-    this.importExportService = importExportService;
+    this.zipReader = zipReader;
     this.exportService = exportService;
   }
 
@@ -206,7 +206,7 @@ class ImportExportController {
     }
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     try (var in = file.getInputStream()) {
-      ImportSummary summary = importExportService.importZip(in, auth);
+      ImportSummary summary = zipReader.importZip(in, auth);
       return ResponseEntity.ok(summary);
     }
   }
