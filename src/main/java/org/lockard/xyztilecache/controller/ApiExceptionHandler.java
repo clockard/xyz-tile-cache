@@ -30,7 +30,6 @@ import org.springframework.web.server.ResponseStatusException;
  *   <tr><td>{@link IllegalArgumentException}, upload rejected</td><td>400</td></tr>
  *   <tr><td>{@link NoSuchElementException}, {@link TileNotFoundException}</td><td>404</td></tr>
  *   <tr><td>{@link IllegalStateException}, {@link LayerAlreadyExistsException}</td><td>409</td></tr>
- *   <tr><td>a required external tool is missing</td><td>422</td></tr>
  *   <tr><td>{@link HttpFetcher.FetchException} (an upstream we read from failed)</td><td>502</td></tr>
  *   <tr><td>{@link UpstreamUnavailableException} (source blocked or throttled)</td><td>503</td></tr>
  *   <tr><td>any other {@link IOException}</td><td>500</td></tr>
@@ -88,11 +87,6 @@ public class ApiExceptionHandler {
   @ExceptionHandler({IllegalStateException.class, LayerAlreadyExistsException.class})
   ResponseEntity<String> conflict(RuntimeException e) {
     return text(HttpStatus.CONFLICT, e.getMessage());
-  }
-
-  @ExceptionHandler(PmtilesUploadService.ConverterUnavailableException.class)
-  ResponseEntity<String> toolMissing(RuntimeException e) {
-    return text(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
   }
 
   @ExceptionHandler(HttpFetcher.FetchException.class)

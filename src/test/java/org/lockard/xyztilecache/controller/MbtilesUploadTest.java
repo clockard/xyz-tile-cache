@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.service.MbtilesConverter;
+import org.lockard.xyztilecache.export.MbtilesConverter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -53,7 +53,7 @@ class MbtilesUploadTest {
     @Bean
     @Primary
     MbtilesConverter mbtilesConverter() {
-      return new MbtilesConverter("unused") {
+      return new MbtilesConverter() {
         @Override
         public void convert(Path mbtiles, Path output) throws java.io.IOException {
           CONVERTED.set(true);

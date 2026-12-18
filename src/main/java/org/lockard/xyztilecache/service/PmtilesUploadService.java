@@ -13,6 +13,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.DemEncoding;
+import org.lockard.xyztilecache.export.MbtilesConverter;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
@@ -84,13 +85,6 @@ public class PmtilesUploadService {
     }
   }
 
-  /** The {@code pmtiles} CLI is needed for this upload but is not installed. */
-  public static class ConverterUnavailableException extends RuntimeException {
-    public ConverterUnavailableException(String message) {
-      super(message);
-    }
-  }
-
   /**
    * Validates uploads and installs them under {@code layerId}.
    *
@@ -156,13 +150,6 @@ public class PmtilesUploadService {
       archive = staging.resolve("converted-" + index + ".pmtiles");
       try {
         mbtilesConverter.convert(raw, archive);
-      } catch (MbtilesConverter.ConverterUnavailableException e) {
-        throw new ConverterUnavailableException(
-            "This instance cannot convert MBTiles: the 'pmtiles' command is not installed."
-                + " Upload a .pmtiles file instead.");
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        throw new IOException("Interrupted while converting " + originalName, e);
       } catch (IOException e) {
         LOGGER.warn("MBTiles conversion failed for '{}'", originalName, e);
         throw new UploadRejectedException(conversionFailureMessage(originalName, e.getMessage()));
@@ -189,11 +176,9 @@ public class PmtilesUploadService {
   }
 
   /**
-   * Turns the CLI's output into something a user can act on.
-   *
-   * <p>The raw text names the staging file rather than theirs and leads with Go stack noise, so a
-   * recognised cause is reported plainly and anything else is passed through with the internal
-   * paths stripped. The full output is in the log either way.
+   * Turns a conversion error into something a user can act on: a recognised cause is reported
+   * plainly, anything else passed through with internal paths stripped. The full error is in the
+   * log either way.
    */
   private static String conversionFailureMessage(String originalName, String cliOutput) {
     String output = cliOutput == null ? "" : cliOutput;
