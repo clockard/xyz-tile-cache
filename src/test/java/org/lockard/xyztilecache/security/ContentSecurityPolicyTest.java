@@ -11,8 +11,7 @@ class ContentSecurityPolicyTest {
 
   @Test
   void allowsTheKeycloakOriginForTokenRequests() {
-    String csp =
-        SecurityConfig.contentSecurityPolicy("http://localhost:8080/realms/xyz-tile-cache");
+    String csp = ContentSecurityPolicy.build("http://localhost:8080/realms/xyz-tile-cache");
     assertThat(csp)
         .contains("connect-src 'self' http://localhost:8080;")
         .contains("default-src 'self'")
@@ -24,18 +23,18 @@ class ContentSecurityPolicyTest {
 
   @Test
   void tokenModeAllowsOnlyThisOrigin() {
-    assertThat(SecurityConfig.contentSecurityPolicy("")).contains("connect-src 'self';");
-    assertThat(SecurityConfig.contentSecurityPolicy(null)).contains("connect-src 'self';");
+    assertThat(ContentSecurityPolicy.build("")).contains("connect-src 'self';");
+    assertThat(ContentSecurityPolicy.build(null)).contains("connect-src 'self';");
   }
 
   @Test
   void originOfKeepsSchemeHostAndPort() {
-    assertThat(SecurityConfig.originOf("https://sso.example.com/realms/x"))
+    assertThat(ContentSecurityPolicy.originOf("https://sso.example.com/realms/x"))
         .isEqualTo("https://sso.example.com");
-    assertThat(SecurityConfig.originOf("https://sso.example.com:8443/r"))
+    assertThat(ContentSecurityPolicy.originOf("https://sso.example.com:8443/r"))
         .isEqualTo("https://sso.example.com:8443");
-    assertThat(SecurityConfig.originOf("not a url")).isEmpty();
-    assertThat(SecurityConfig.originOf("/relative")).isEmpty();
+    assertThat(ContentSecurityPolicy.originOf("not a url")).isEmpty();
+    assertThat(ContentSecurityPolicy.originOf("/relative")).isEmpty();
   }
 
   @Test
@@ -46,7 +45,7 @@ class ContentSecurityPolicyTest {
     extra.put("frameAncestors", "https://other.example.com");
     extra.put("object-src", "https://plugins.example.com");
     extra.put("upgrade-insecure-requests", "");
-    String csp = SecurityConfig.contentSecurityPolicy("", extra);
+    String csp = ContentSecurityPolicy.build("", extra);
     assertThat(csp)
         .contains("frame-ancestors 'self' https://portal.example.com https://other.example.com;")
         .contains("script-src 'self' 'wasm-unsafe-eval' https://cdn.example.com;")
@@ -56,17 +55,16 @@ class ContentSecurityPolicyTest {
 
   @Test
   void rejectsUnknownDirectivesAndInjectedDirectives() {
-    assertThatThrownBy(() -> SecurityConfig.contentSecurityPolicy("", Map.of("scripts", "x")))
+    assertThatThrownBy(() -> ContentSecurityPolicy.build("", Map.of("scripts", "x")))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("unknown CSP directive");
     assertThatThrownBy(
             () ->
-                SecurityConfig.contentSecurityPolicy(
+                ContentSecurityPolicy.build(
                     "", Map.of("img-src", "https://a.example; script-src *")))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("img-src");
-    assertThatThrownBy(
-            () -> SecurityConfig.contentSecurityPolicy("", Map.of("img-src", "a.example, b")))
+    assertThatThrownBy(() -> ContentSecurityPolicy.build("", Map.of("img-src", "a.example, b")))
         .isInstanceOf(IllegalStateException.class);
   }
 }

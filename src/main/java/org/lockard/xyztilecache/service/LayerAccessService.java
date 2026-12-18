@@ -17,9 +17,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class LayerAccessService {
 
-  static final String USERNAME_CLAIM = "preferred_username";
-  static final String GROUPS_CLAIM = "groups";
-
   /** Granted to the renderer sidecar by {@code RenderTokenAuthFilter}: read-only, every layer. */
   public static final String RENDERER_AUTHORITY = "ROLE_RENDERER";
 
@@ -77,11 +74,11 @@ public class LayerAccessService {
     if (!(auth.getPrincipal() instanceof Jwt jwt)) {
       return false;
     }
-    String username = jwt.getClaimAsString(USERNAME_CLAIM);
+    String username = jwt.getClaimAsString(Roles.USERNAME_CLAIM);
     if (username != null && allowedUsers.contains(username)) {
       return true;
     }
-    List<String> groups = jwt.getClaimAsStringList(GROUPS_CLAIM);
+    List<String> groups = jwt.getClaimAsStringList(Roles.GROUPS_CLAIM);
     if (groups == null) {
       return false;
     }
