@@ -388,8 +388,7 @@ async function uploadPmtilesArchives(layerId, files) {
     body: form
   });
   if (resp.ok) return null;
-  if (resp.status === 401 || resp.status === 403) return 'Admin role required';
-  return (await resp.text()) || `Upload failed (${resp.status})`;
+  return errorMessage(resp, 'Upload');
 }
 
 /** Creates a PMTiles layer and its archives in one multipart request. */
@@ -458,11 +457,7 @@ async function saveLayer() {
       renderLayerManagerList();
       return;
     }
-    const text = await resp.text();
-    if (resp.status === 401 || resp.status === 403) showToast('Admin role required', 'error');
-    else if (resp.status === 409) showToast(text || 'Layer already exists', 'error');
-    else if (resp.status === 400) showToast(text || 'Invalid layer data', 'error');
-    else showToast(`Save failed (${resp.status})`, 'error');
+    showToast(await errorMessage(resp, 'Save'), 'error');
   } catch (e) {
     showToast('Network error saving layer', 'error');
   } finally {
@@ -488,8 +483,7 @@ async function executeClearCache(name, scope) {
     const base = `/layers/${encodeURIComponent(name)}/tiles`;
     const query = params.toString() ? `?${params}` : '';
     const resp = await authFetch(apiPath(base + query), { method: 'DELETE' });
-    if (resp.status === 401 || resp.status === 403) { showToast('Admin role required', 'error'); return; }
-    if (resp.status !== 202) { showToast(`Clear failed: ${await resp.text()}`, 'error'); return; }
+    if (resp.status !== 202) { showToast(await errorMessage(resp, 'Clear'), 'error'); return; }
     let job = await resp.json();
     for (let i = 0; i < 120 && (job.status === 'PENDING' || job.status === 'RUNNING'); i++) {
       await new Promise((r) => setTimeout(r, 500));
@@ -520,9 +514,7 @@ async function executeDeleteLayer(name) {
       renderLayerManagerList();
       return;
     }
-    if (resp.status === 401 || resp.status === 403) showToast('Admin role required', 'error');
-    else if (resp.status === 404) showToast('Layer not found', 'error');
-    else showToast(`Delete failed (${resp.status})`, 'error');
+    showToast(resp.status === 404 ? 'Layer not found' : await errorMessage(resp, 'Delete'), 'error');
   } catch (e) {
     showToast('Network error deleting layer', 'error');
   }

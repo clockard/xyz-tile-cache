@@ -332,29 +332,31 @@ function switchLayer(name) {
     // Drawn on demand by the renderer from the layer's style. tileSize is in CSS pixels; @2x
     // tiles carry twice the pixels for high-DPI screens.
     setMapTileLayer(
-      new ol.layer.Tile({
-        source: new ol.source.XYZ({
-          url: apiPath(`/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.${layer.format || 'png'}`),
-          crossOrigin: 'anonymous',
-          tileSize: layer.tileSize || 256,
-          tilePixelRatio: layer.scale > 1 ? layer.scale : 1,
-          maxZoom: layer.maxZoom || 22,
-          tileLoadFunction: authTileLoadFunction
-        })
+      xyzTileLayer(name, layer.format || 'png', {
+        tileSize: layer.tileSize || 256,
+        tilePixelRatio: layer.scale > 1 ? layer.scale : 1,
+        maxZoom: layer.maxZoom || 22
       })
     );
   } else {
-    setMapTileLayer(
-      new ol.layer.Tile({
-        source: new ol.source.XYZ({
-          url: apiPath(`/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.png`),
-          crossOrigin: 'anonymous',
-          tileLoadFunction: authTileLoadFunction
-        })
-      })
-    );
+    setMapTileLayer(xyzTileLayer(name, 'png'));
   }
   updateAttribution(layer.attribution || '');
+}
+
+/**
+ * A raster tile layer over this cache's /tilesZYX/{name}/... tiles. suffix is the extension
+ * (plus any query); options are passed to ol.source.XYZ (tileSize, maxZoom, ...).
+ */
+function xyzTileLayer(name, suffix, options = {}) {
+  return new ol.layer.Tile({
+    source: new ol.source.XYZ({
+      url: apiPath(`/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.${suffix}`),
+      crossOrigin: 'anonymous',
+      tileLoadFunction: authTileLoadFunction,
+      ...options
+    })
+  });
 }
 
 /** A STYLE variant or a PMTiles flavor: raster tiles drawn by the server's renderer. */
@@ -362,17 +364,10 @@ function switchToRenderedStyle(name, layer, style) {
   const isStyleLayer = layer.sourceType === 'STYLE';
   const ext = isStyleLayer ? (layer.format || 'png') : 'png';
   setMapTileLayer(
-    new ol.layer.Tile({
-      source: new ol.source.XYZ({
-        url: apiPath(
-          `/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.${ext}?style=${encodeURIComponent(style)}`
-        ),
-        crossOrigin: 'anonymous',
-        tileSize: isStyleLayer ? (layer.tileSize || 256) : 256,
-        tilePixelRatio: isStyleLayer && layer.scale > 1 ? layer.scale : 1,
-        maxZoom: isStyleLayer ? (layer.maxZoom || 22) : 22,
-        tileLoadFunction: authTileLoadFunction
-      })
+    xyzTileLayer(name, `${ext}?style=${encodeURIComponent(style)}`, {
+      tileSize: isStyleLayer ? (layer.tileSize || 256) : 256,
+      tilePixelRatio: isStyleLayer && layer.scale > 1 ? layer.scale : 1,
+      maxZoom: isStyleLayer ? (layer.maxZoom || 22) : 22
     })
   );
 }
@@ -380,16 +375,7 @@ function switchToRenderedStyle(name, layer, style) {
 /** A PMTiles layer whose archive holds raster tiles is drawn like any other raster source. */
 function switchToRasterPmtiles(name, layer) {
   const ext = layer.tileFormat || 'png';
-  setMapTileLayer(
-    new ol.layer.Tile({
-      source: new ol.source.XYZ({
-        url: apiPath(`/tilesZYX/${encodeURIComponent(name)}/{z}/{y}/{x}.${ext}`),
-        crossOrigin: 'anonymous',
-        maxZoom: layer.maxZoom || 15,
-        tileLoadFunction: authTileLoadFunction
-      })
-    })
-  );
+  setMapTileLayer(xyzTileLayer(name, ext, { maxZoom: layer.maxZoom || 15 }));
 }
 
 function switchToVectorPmtiles(name, layer) {
@@ -406,4 +392,37 @@ function switchToVectorPmtiles(name, layer) {
       style: vectorStyleFn
     })
   );
+}
+
+// ── Box drawing (preload and export areas) ────────────────────────────────────
+
+let boxDraw = null;
+
+/**
+ * Lets the user draw a rectangle on the map (replacing any drawing in progress) and hands its
+ * bounds to onBox as {north, south, east, west} in degrees.
+ */
+function drawBox(onBox) {
+  cancelBoxDraw();
+  drawSource.clear();
+  boxDraw = new ol.interaction.Draw({
+    source: drawSource,
+    type: 'Circle',
+    geometryFunction: ol.interaction.Draw.createBox()
+  });
+  boxDraw.on('drawend', (event) => {
+    cancelBoxDraw();
+    const extent = event.feature.getGeometry().getExtent();
+    const [west, south] = ol.proj.toLonLat([extent[0], extent[1]]);
+    const [east, north] = ol.proj.toLonLat([extent[2], extent[3]]);
+    onBox({ north, south, east, west });
+  });
+  map.addInteraction(boxDraw);
+}
+
+function cancelBoxDraw() {
+  if (boxDraw) {
+    map.removeInteraction(boxDraw);
+    boxDraw = null;
+  }
 }

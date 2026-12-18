@@ -301,13 +301,12 @@ async function executeDeletePreload(id) {
       await loadDownloads();
       return;
     }
-    if (resp.status === 401 || resp.status === 403) showToast('Admin role required', 'error');
-    else if (resp.status === 404) {
+    if (resp.status === 404) {
       // Someone else removed it, or the poll is showing a stale list — resync either way.
       showToast('Preload not found', 'error');
       preloadDeleteConfirm = null;
       await loadDownloads();
-    } else showToast(`Delete failed (${resp.status})`, 'error');
+    } else showToast(await errorMessage(resp, 'Delete'), 'error');
   } catch (e) {
     showToast('Network error deleting preload', 'error');
   }
