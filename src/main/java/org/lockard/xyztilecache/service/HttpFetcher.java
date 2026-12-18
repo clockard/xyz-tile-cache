@@ -8,7 +8,6 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Small GET client for style documents, TileJSON and style assets. */
@@ -41,11 +40,6 @@ public class HttpFetcher {
   private final HttpClient client;
   private final UpstreamThrottle throttle;
 
-  public HttpFetcher(XyzConfiguration configuration) {
-    this(configuration, new UpstreamThrottle(configuration));
-  }
-
-  @Autowired
   public HttpFetcher(XyzConfiguration configuration, UpstreamThrottle throttle) {
     this.throttle = throttle;
     this.client =
@@ -53,6 +47,30 @@ public class HttpFetcher {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.ofSeconds(Math.max(1, configuration.getTileTimeoutSeconds())))
             .build();
+  }
+
+  /**
+   * The one HTTP client for upstream requests (tile sources, PMTiles archives, styles, geocoder
+   * sources): follows redirects, connect timeout {@code xyz.tileTimeoutSeconds}.
+   */
+  public HttpClient client() {
+    return client;
+  }
+
+  /** The User-Agent upstream requests identify with (see {@link UpstreamThrottle#userAgent()}). */
+  public String userAgent() {
+    return throttle.userAgent();
+  }
+
+  /** A request to {@code uri} with the cache's User-Agent. */
+  public HttpRequest.Builder request(URI uri) {
+    return request(uri, null);
+  }
+
+  /** A request with {@code userAgent}, or the cache's own when that is null or blank. */
+  public HttpRequest.Builder request(URI uri, String userAgent) {
+    return HttpRequest.newBuilder(uri)
+        .header("User-Agent", userAgent == null || userAgent.isBlank() ? userAgent() : userAgent);
   }
 
   /** GETs {@code url}; any HTTP status is returned, only transport failures throw. */
@@ -66,12 +84,7 @@ public class HttpFetcher {
     if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) {
       throw new FetchException("Only http(s) URLs can be fetched: " + url, -1, null);
     }
-    HttpRequest request =
-        HttpRequest.newBuilder(uri)
-            .GET()
-            .timeout(REQUEST_TIMEOUT)
-            .header("User-Agent", throttle.userAgent())
-            .build();
+    HttpRequest request = request(uri).GET().timeout(REQUEST_TIMEOUT).build();
     try {
       HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
       return new Response(

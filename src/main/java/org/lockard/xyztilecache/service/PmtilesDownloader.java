@@ -1,24 +1,12 @@
 package org.lockard.xyztilecache.service;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
-import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Predicate;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
@@ -40,6 +28,7 @@ public class PmtilesDownloader {
   private final PmtilesManager pmtilesManager;
   private final PreloadStore preloadStore;
   private final TileInventoryStore inventory;
+  private final PmtilesSourceUrls sourceUrls;
 
   private final AtomicBoolean downloadInProgress = new AtomicBoolean(false);
 
@@ -50,7 +39,9 @@ public class PmtilesDownloader {
       XyzConfiguration xyzConfig,
       PmtilesManager pmtilesManager,
       PreloadStore preloadStore,
-      TileInventoryStore inventory) {
+      TileInventoryStore inventory,
+      PmtilesSourceUrls sourceUrls) {
+    this.sourceUrls = sourceUrls;
     this.xyzConfig = xyzConfig;
     this.pmtilesManager = pmtilesManager;
     this.preloadStore = preloadStore;
@@ -146,7 +137,7 @@ public class PmtilesDownloader {
     // path below deletes whatever is at outputPath. Both are byte deltas against this size.
     long previousSize = TileInventoryStore.sizeOrMissing(outputPath);
 
-    String sourceUrl = resolveSourceUrl(layer.urlTemplate());
+    String sourceUrl = sourceUrls.resolve(layer.urlTemplate());
     LOGGER.info("Starting pmtiles extract: source={} output={}", sourceUrl, outputPath);
 
     try {
@@ -287,78 +278,6 @@ public class PmtilesDownloader {
     // maxZoom, so cap independently here rather than clamping the shared job zoom on the client.
     int maxZoom = Math.min(PmtilesCli.requireValidMaxZoom(preload.getMaxZoom()), layer.maxZoom());
     return PmtilesCli.extract(
-        resolveSourceUrl(layer.urlTemplate()), outputPath, preload.getBoundingBox(), 0, maxZoom);
-  }
-
-  /** How many days back (from today, UTC) to look for a published dated build. */
-  static final int DATE_LOOKBACK_DAYS = 7;
-
-  private static final Duration RESOLVED_TTL = Duration.ofHours(1);
-  private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(10);
-  private static final Map<String, Resolved> RESOLVED = new ConcurrentHashMap<>();
-  private static final HttpClient PROBE_CLIENT =
-      HttpClient.newBuilder()
-          .followRedirects(HttpClient.Redirect.NORMAL)
-          .connectTimeout(PROBE_TIMEOUT)
-          .build();
-
-  private record Resolved(String url, Instant expires) {}
-
-  /**
-   * Substitutes {@code {date}} (YYYYMMDD) with the newest build that is actually published. Builds
-   * such as {@code https://build.protomaps.com/{date}.pmtiles} are not produced every day, so
-   * blindly taking yesterday's date can point at a missing file. Today (UTC) and up to {@link
-   * #DATE_LOOKBACK_DAYS} days before are probed with HEAD requests; a hit is remembered for an
-   * hour. When nothing answers (offline, upstream down) yesterday's date is used, as before.
-   */
-  public static String resolveSourceUrl(String sourceUrl) {
-    if (sourceUrl == null || !sourceUrl.contains("{date}")) {
-      return sourceUrl;
-    }
-    Resolved cached = RESOLVED.get(sourceUrl);
-    if (cached != null && Instant.now().isBefore(cached.expires())) {
-      return cached.url();
-    }
-    String resolved =
-        resolveSourceUrl(sourceUrl, LocalDate.now(ZoneOffset.UTC), PmtilesDownloader::isPublished);
-    if (resolved != null) {
-      RESOLVED.put(sourceUrl, new Resolved(resolved, Instant.now().plus(RESOLVED_TTL)));
-      return resolved;
-    }
-    return withDate(sourceUrl, LocalDate.now(ZoneOffset.UTC).minusDays(1));
-  }
-
-  /** The newest dated URL {@code published} accepts, or null when none of them does. */
-  static String resolveSourceUrl(String template, LocalDate today, Predicate<String> published) {
-    for (int daysBack = 0; daysBack <= DATE_LOOKBACK_DAYS; daysBack++) {
-      String candidate = withDate(template, today.minusDays(daysBack));
-      if (published.test(candidate)) {
-        return candidate;
-      }
-    }
-    LOGGER.warn(
-        "No published build found for {} in the last {} days.", template, DATE_LOOKBACK_DAYS);
-    return null;
-  }
-
-  private static String withDate(String template, LocalDate date) {
-    return template.replace("{date}", date.format(DateTimeFormatter.BASIC_ISO_DATE));
-  }
-
-  private static boolean isPublished(String url) {
-    try {
-      HttpRequest request =
-          HttpRequest.newBuilder(URI.create(url))
-              .method("HEAD", HttpRequest.BodyPublishers.noBody())
-              .timeout(PROBE_TIMEOUT)
-              .build();
-      int status = PROBE_CLIENT.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-      return status >= 200 && status < 300;
-    } catch (IOException | IllegalArgumentException e) {
-      return false;
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      return false;
-    }
+        sourceUrls.resolve(layer.urlTemplate()), outputPath, preload.getBoundingBox(), 0, maxZoom);
   }
 }

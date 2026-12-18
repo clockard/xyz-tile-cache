@@ -4,7 +4,6 @@ import com.github.benmanes.caffeine.cache.LoadingCache;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -88,6 +87,7 @@ public class StyleLayerService {
   private final ObjectMapper mapper;
   private final LoadingCache<Tile, byte[]> tileCache;
   private final PmtilesManager pmtilesManager;
+  private final PmtilesSourceUrls sourceUrls;
   private final ApplicationEventPublisher events;
 
   /**
@@ -104,7 +104,9 @@ public class StyleLayerService {
       ObjectMapper mapper,
       LoadingCache<Tile, byte[]> tileCache,
       PmtilesManager pmtilesManager,
+      PmtilesSourceUrls sourceUrls,
       ApplicationEventPublisher events) {
+    this.sourceUrls = sourceUrls;
     this.events = events;
     this.tileCache = tileCache;
     this.pmtilesManager = pmtilesManager;
@@ -795,17 +797,14 @@ public class StyleLayerService {
       warnings.add("Dropped source '" + name + "': only http(s) PMTiles archives are supported.");
       return Optional.empty();
     }
-    // Only the header is read here; the client is closed once it has been.
-    Optional<PmtilesHeader> maybeHeader;
-    try (HttpClient client =
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
-      maybeHeader =
-          new RemotePmtilesReader(
-                  () -> PmtilesDownloader.resolveSourceUrl(archiveUrl),
-                  client,
-                  Math.max(5, configuration.getTileTimeoutSeconds()))
-              .header();
-    }
+    // Only the header is read here.
+    Optional<PmtilesHeader> maybeHeader =
+        new RemotePmtilesReader(
+                () -> sourceUrls.resolve(archiveUrl),
+                http.client(),
+                http.userAgent(),
+                Math.max(5, configuration.getTileTimeoutSeconds()))
+            .header();
     PmtilesHeader header =
         maybeHeader.orElseThrow(
             () ->

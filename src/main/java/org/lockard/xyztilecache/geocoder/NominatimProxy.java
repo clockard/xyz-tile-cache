@@ -5,7 +5,6 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -23,8 +22,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import org.lockard.xyztilecache.cache.UpstreamThrottle;
+import org.lockard.xyztilecache.cache.RateLimiter;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -91,38 +91,28 @@ public class NominatimProxy {
 
   private final XyzConfiguration configuration;
   private final XyzConfiguration.GeocoderUpstream settings;
-  private final UpstreamThrottle throttle;
+  private final HttpFetcher http;
   private final GeocoderService geocoder;
-  private final HttpClient http;
   private final Clock clock;
+  private final RateLimiter limiter;
   private final Cache<String, Cached> memory = Caffeine.newBuilder().maximumSize(10_000).build();
-
-  private final Object slotLock = new Object();
-  private long nextSlotNanos = Long.MIN_VALUE;
 
   private record Cached(byte[] body, Instant fetchedAt) {}
 
   @Autowired
   public NominatimProxy(
-      XyzConfiguration configuration, UpstreamThrottle throttle, GeocoderService geocoder) {
-    this(configuration, throttle, geocoder, Clock.systemUTC());
+      XyzConfiguration configuration, HttpFetcher http, GeocoderService geocoder) {
+    this(configuration, http, geocoder, Clock.systemUTC());
   }
 
   NominatimProxy(
-      XyzConfiguration configuration,
-      UpstreamThrottle throttle,
-      GeocoderService geocoder,
-      Clock clock) {
+      XyzConfiguration configuration, HttpFetcher http, GeocoderService geocoder, Clock clock) {
     this.configuration = configuration;
     this.settings = configuration.getGeocoder().getUpstream();
-    this.throttle = throttle;
+    this.http = http;
     this.geocoder = geocoder;
     this.clock = clock;
-    this.http =
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(Math.max(1, settings.getTimeoutSeconds())))
-            .build();
+    this.limiter = RateLimiter.every(Duration.ofMillis(Math.max(0, settings.getMinIntervalMs())));
   }
 
   public boolean enabled() {
@@ -159,13 +149,13 @@ public class NominatimProxy {
     String url = settings.getUrl().replaceAll("/+$", "") + "/" + endpoint + "?" + query;
     try {
       HttpRequest request =
-          HttpRequest.newBuilder(URI.create(url))
+          http.request(URI.create(url), settings.getUserAgent())
               .GET()
               .timeout(Duration.ofSeconds(Math.max(1, settings.getTimeoutSeconds())))
-              .header("User-Agent", userAgent())
               .header("Accept", "application/json")
               .build();
-      HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+      HttpResponse<byte[]> response =
+          http.client().send(request, HttpResponse.BodyHandlers.ofByteArray());
       if (response.statusCode() != 200) {
         LOGGER.warn(
             "Upstream Nominatim answered HTTP {} for /{}.", response.statusCode(), endpoint);
@@ -180,11 +170,6 @@ public class NominatimProxy {
       Thread.currentThread().interrupt();
       return cached.map(c -> new Answer(c.body(), Origin.CACHE));
     }
-  }
-
-  private String userAgent() {
-    String configured = settings.getUserAgent();
-    return configured == null || configured.isBlank() ? throttle.userAgent() : configured;
   }
 
   /** The forwarded parameters, sorted (so equal queries share a cache entry), URL-encoded. */
@@ -219,25 +204,12 @@ public class NominatimProxy {
    * than {@code maxWaitMs}.
    */
   boolean awaitSlot() {
-    long interval = Duration.ofMillis(Math.max(0, settings.getMinIntervalMs())).toNanos();
-    long maxWait = Duration.ofMillis(Math.max(0, settings.getMaxWaitMs())).toNanos();
-    long now = System.nanoTime();
-    long slot;
-    synchronized (slotLock) {
-      slot = nextSlotNanos == Long.MIN_VALUE ? now : Math.max(now, nextSlotNanos);
-      if (slot - now > maxWait) return false;
-      nextSlotNanos = slot + interval;
+    try {
+      return limiter.await(Duration.ofMillis(Math.max(0, settings.getMaxWaitMs())));
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
     }
-    long wait = slot - now;
-    if (wait > 0) {
-      try {
-        Thread.sleep(Duration.ofNanos(wait));
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        return false;
-      }
-    }
-    return true;
   }
 
   // ── Disk cache ──────────────────────────────────────────────────────────

@@ -8,8 +8,6 @@ import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
@@ -28,6 +26,7 @@ import org.lockard.xyztilecache.model.WmsLayer;
 import org.lockard.xyztilecache.model.WmtsKvpLayer;
 import org.lockard.xyztilecache.model.WmtsRestLayer;
 import org.lockard.xyztilecache.model.XyzLayer;
+import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,7 +48,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
 
   private final TileWriter tileWriter;
 
-  private final HttpClient httpClient;
+  private final HttpFetcher http;
 
   private final MeterRegistry meterRegistry;
 
@@ -71,6 +70,23 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
         new UpstreamThrottle(configuration));
   }
 
+  private OnlineCacheLoader(
+      final XyzConfiguration configuration,
+      final TileWriter tileWriter,
+      final LayerStore layerStore,
+      final MeterRegistry meterRegistry,
+      final TileLayerResolver resolver,
+      final UpstreamThrottle throttle) {
+    this(
+        configuration,
+        tileWriter,
+        layerStore,
+        meterRegistry,
+        resolver,
+        throttle,
+        new HttpFetcher(configuration, throttle));
+  }
+
   @Autowired
   public OnlineCacheLoader(
       final XyzConfiguration configuration,
@@ -78,7 +94,9 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       final LayerStore layerStore,
       final MeterRegistry meterRegistry,
       final TileLayerResolver resolver,
-      final UpstreamThrottle throttle) {
+      final UpstreamThrottle throttle,
+      final HttpFetcher http) {
+    this.http = http;
     this.configuration = configuration;
     this.throttle = throttle;
     this.layerStore = layerStore;
@@ -86,11 +104,6 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     offlineCacheLoader = new OfflineCacheLoader(configuration, layerStore, resolver);
     this.tileWriter = tileWriter;
     this.meterRegistry = meterRegistry;
-    httpClient =
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.of(configuration.getTileTimeoutSeconds(), ChronoUnit.SECONDS))
-            .build();
   }
 
   @Override
@@ -271,18 +284,17 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
   private byte[] getTileFromSource(Tile tile, Layer layer, URI uri)
       throws InterruptedException, IOException {
     LOGGER.debug("Tile url for {}: {}", tile, uri);
+    // Identify the cache honestly (tile usage policies ask for it) unless the layer sets its own.
+    final var layerHeaders = new java.util.TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+    layerHeaders.putAll(layer.headers());
     final var requestBuilder =
-        HttpRequest.newBuilder(uri)
+        http.request(uri, layerHeaders.remove("User-Agent"))
             .GET()
             .timeout(Duration.of(configuration.getTileTimeoutSeconds(), ChronoUnit.SECONDS));
-    final var layerHeaders = layer.headers();
     layerHeaders.forEach(requestBuilder::header);
-    // Identify the cache honestly (tile usage policies ask for it) unless the layer sets its own.
-    if (layerHeaders.keySet().stream().noneMatch("User-Agent"::equalsIgnoreCase)) {
-      requestBuilder.header("User-Agent", throttle.userAgent());
-    }
 
-    var response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofByteArray());
+    var response =
+        http.client().send(requestBuilder.build(), HttpResponse.BodyHandlers.ofByteArray());
     int status = response.statusCode();
     if (status == 404) {
       throw new UpstreamTileNotFoundException("Upstream returned HTTP 404 for tile " + tile);

@@ -77,7 +77,11 @@ class GeocoderBuildServiceTest {
     when(vector.rebuildable()).thenReturn(true);
     when(vector.readsPreloadedTiles()).thenReturn(true);
     when(vector.startDownload(any())).thenReturn(java.util.Optional.empty());
-    files = new OsmExtractFiles(config, geocoder, new UpstreamThrottle(config));
+    files =
+        new OsmExtractFiles(
+            config,
+            geocoder,
+            new org.lockard.xyztilecache.service.HttpFetcher(config, new UpstreamThrottle(config)));
     GeocoderSources sources =
         new GeocoderSources(
             List.of(new PbfUrlConnector(files, config), new PbfUploadConnector(files), vector));

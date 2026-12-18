@@ -28,8 +28,8 @@ public class UpstreamThrottle {
 
   private final XyzConfiguration configuration;
   private final String defaultUserAgent;
-  private final Map<String, Limiter> layerRates = new ConcurrentHashMap<>();
-  private final Map<String, Limiter> hostRates = new ConcurrentHashMap<>();
+  private final Map<String, RateLimiter> layerRates = new ConcurrentHashMap<>();
+  private final Map<String, RateLimiter> hostRates = new ConcurrentHashMap<>();
   private final Map<String, Gate> layerGates = new ConcurrentHashMap<>();
 
   public UpstreamThrottle(XyzConfiguration configuration) {
@@ -111,10 +111,12 @@ public class UpstreamThrottle {
   }
 
   private static void reserve(
-      Map<String, Limiter> limiters, String key, double rate, long deadline, String layerId)
+      Map<String, RateLimiter> limiters, String key, double rate, long deadline, String layerId)
       throws UpstreamUnavailableException, InterruptedException {
-    Limiter limiter =
-        limiters.compute(key, (k, l) -> l != null && l.rate == rate ? l : new Limiter(rate));
+    RateLimiter wanted = RateLimiter.perSecond(rate);
+    RateLimiter limiter =
+        limiters.compute(
+            key, (k, l) -> l != null && l.intervalNanos() == wanted.intervalNanos() ? l : wanted);
     long wait = limiter.reserve(remaining(deadline));
     if (wait < 0) {
       throw throttled(layerId);
@@ -152,30 +154,6 @@ public class UpstreamThrottle {
     Gate(int size) {
       this.size = size;
       this.semaphore = new Semaphore(size, true);
-    }
-  }
-
-  /** Evenly spaced requests: each one reserves the next free slot, {@code 1/rate} apart. */
-  static final class Limiter {
-    final double rate;
-    private final long intervalNanos;
-    private long nextFree = System.nanoTime();
-
-    Limiter(double rate) {
-      this.rate = rate;
-      this.intervalNanos = (long) (TimeUnit.SECONDS.toNanos(1) / rate);
-    }
-
-    /** Nanoseconds to wait before the reserved slot, or -1 (nothing reserved) past {@code max}. */
-    synchronized long reserve(long maxWaitNanos) {
-      long now = System.nanoTime();
-      long start = Math.max(now, nextFree);
-      long wait = start - now;
-      if (wait > maxWaitNanos) {
-        return -1;
-      }
-      nextFree = start + intervalNanos;
-      return wait;
     }
   }
 }

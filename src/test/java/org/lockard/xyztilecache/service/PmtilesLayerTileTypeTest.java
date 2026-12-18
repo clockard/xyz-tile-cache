@@ -55,7 +55,10 @@ class PmtilesLayerTileTypeTest {
                 configuration,
                 JsonMapper.builder()
                     .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-                    .build()));
+                    .build()),
+            null,
+            null,
+            null);
   }
 
   private static byte[] fixture(String name) throws Exception {

@@ -71,7 +71,7 @@ class PmtilesDownloaderTest {
   @Test
   void resolveSourceUrl_noPlaceholder_unchanged() {
     String url = "https://example.com/planet.pmtiles";
-    assertThat(PmtilesDownloader.resolveSourceUrl(url)).isEqualTo(url);
+    assertThat(new PmtilesSourceUrls(null).resolve(url)).isEqualTo(url);
   }
 
   @Test
@@ -79,21 +79,21 @@ class PmtilesDownloaderTest {
     // 2026-12-04 was not published; today's build (12-05) is preferred when it exists.
     LocalDate today = LocalDate.of(2026, 12, 5);
     String template = "https://build.protomaps.com/{date}.pmtiles";
-    assertThat(PmtilesDownloader.resolveSourceUrl(template, today, u -> !u.contains("20261204")))
+    assertThat(PmtilesSourceUrls.resolve(template, today, u -> !u.contains("20261204")))
         .isEqualTo("https://build.protomaps.com/20261205.pmtiles");
     // Today's not out yet and yesterday's missing: falls back to the day before.
-    assertThat(PmtilesDownloader.resolveSourceUrl(template, today, u -> u.contains("20261203")))
+    assertThat(PmtilesSourceUrls.resolve(template, today, u -> u.contains("20261203")))
         .isEqualTo("https://build.protomaps.com/20261203.pmtiles");
     // Nothing within the look-back window.
-    assertThat(PmtilesDownloader.resolveSourceUrl(template, today, u -> false)).isNull();
+    assertThat(PmtilesSourceUrls.resolve(template, today, u -> false)).isNull();
     java.util.List<String> probed = new java.util.ArrayList<>();
-    PmtilesDownloader.resolveSourceUrl(template, today, u -> probed.add(u) && false);
-    assertThat(probed).hasSize(PmtilesDownloader.DATE_LOOKBACK_DAYS + 1);
+    PmtilesSourceUrls.resolve(template, today, u -> probed.add(u) && false);
+    assertThat(probed).hasSize(PmtilesSourceUrls.DATE_LOOKBACK_DAYS + 1);
   }
 
   @Test
   void resolveSourceUrl_null_returnsNull() {
-    assertThat(PmtilesDownloader.resolveSourceUrl(null)).isNull();
+    assertThat(new PmtilesSourceUrls(null).resolve(null)).isNull();
   }
 
   // ── CLI argument tests ────────────────────────────────────────────────────
@@ -108,7 +108,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory());
+            newInventory(),
+            new PmtilesSourceUrls(null));
     ProcessBuilder pb = downloader.buildProcess(p, l, tempDir.resolve("test.pmtiles"));
     assertThat(pb.command()).contains("pmtiles", "extract");
     assertThat(pb.command()).contains(l.urlTemplate());
@@ -126,7 +127,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory());
+            newInventory(),
+            new PmtilesSourceUrls(null));
     ProcessBuilder pb = downloader.buildProcess(p, l, tempDir.resolve("test.pmtiles"));
     String bboxArg = pb.command().stream().filter(a -> a.startsWith("--bbox=")).findFirst().get();
     assertThat(bboxArg).matches("--bbox=-?\\d+\\.\\d+,-?\\d+\\.\\d+,-?\\d+\\.\\d+,-?\\d+\\.\\d+");
@@ -144,7 +146,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory());
+            newInventory(),
+            new PmtilesSourceUrls(null));
     ProcessBuilder pb = downloader.buildProcess(p, l, tempDir.resolve("test.pmtiles"));
     assertThat(pb.command()).contains("--maxzoom=15");
     assertThat(pb.command()).doesNotContain("--maxzoom=20");
@@ -160,7 +163,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory());
+            newInventory(),
+            new PmtilesSourceUrls(null));
     ProcessBuilder pb = downloader.buildProcess(p, l, tempDir.resolve("test.pmtiles"));
     assertThat(pb.command()).contains("--maxzoom=10");
   }
@@ -188,7 +192,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory());
+            newInventory(),
+            new PmtilesSourceUrls(null));
     assertThatThrownBy(() -> downloader.buildProcess(p, l, Path.of("/tmp/evil;injected")))
         .isInstanceOf(IllegalArgumentException.class);
   }
@@ -208,7 +213,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             started.countDown();
@@ -242,7 +248,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("true");
@@ -264,7 +271,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            inventory) {
+            inventory,
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             // Stand in for the real extract: produce an archive of a known size at `out`.
@@ -290,7 +298,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            inventory) {
+            inventory,
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("false");
@@ -312,7 +321,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("false");
@@ -333,7 +343,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("false");
@@ -354,7 +365,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("__nonexistent_command_xyz_123456__");
@@ -378,7 +390,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             try {
@@ -411,7 +424,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             throw new IllegalArgumentException("boundingBox is out of range");
@@ -438,7 +452,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             manager,
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             started.countDown();
@@ -468,7 +483,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             mock(PmtilesManager.class),
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory());
+            newInventory(),
+            new PmtilesSourceUrls(null));
     assertThat(downloader.cancelDownload("anything")).isFalse();
   }
 
@@ -480,7 +496,8 @@ class PmtilesDownloaderTest {
             xyzConfig(),
             mock(PmtilesManager.class),
             mock(org.lockard.xyztilecache.store.PreloadStore.class),
-            newInventory()) {
+            newInventory(),
+            new PmtilesSourceUrls(null)) {
           @Override
           protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path out) {
             return new ProcessBuilder("true");
