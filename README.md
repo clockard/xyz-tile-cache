@@ -20,6 +20,11 @@ A caching proxy for map tiles. It sits between your map client and any tile sour
 
 ## How It Works
 
+Architecture diagrams (source: [`docs/architecture.drawio`](docs/architecture.drawio), editable in draw.io):
+[components](docs/architecture-1-components.png),
+[tile request flow](docs/architecture-2-tile-request-flow.png),
+[background jobs and events](docs/architecture-3-jobs-and-events.png).
+
 ```mermaid
 flowchart TD
     Client([Map Client]) -->|"GET /tilesZYX/#123;layer#125;/#123;z#125;/#123;y#125;/#123;x#125;.png"| App
