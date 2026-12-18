@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.elevation;
+package org.lockard.xyztilecache.geotiff;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -7,6 +7,9 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import org.lockard.xyztilecache.elevation.DemEncoding;
+import org.lockard.xyztilecache.elevation.DemGrid;
+import org.lockard.xyztilecache.elevation.DemTileDecoder;
 
 /**
  * Cuts a raw Float32 raster that is already aligned to the Web Mercator tile grid (as {@code

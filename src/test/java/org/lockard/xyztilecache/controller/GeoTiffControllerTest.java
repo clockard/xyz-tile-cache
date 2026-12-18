@@ -17,7 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.LayerProps;
-import org.lockard.xyztilecache.service.GeoTiffTiler;
+import org.lockard.xyztilecache.geotiff.GeoTiffTiler;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -67,7 +67,7 @@ class GeoTiffControllerTest {
   /** What the real tiler reports for an ordinary image; tests that reset the mock re-apply it. */
   private void stubImageryDetection() throws Exception {
     Mockito.when(tiler.detect(any(Path.class), Mockito.nullable(String.class)))
-        .thenReturn(new org.lockard.xyztilecache.elevation.DemDetector.Detection(false, "3 bands"));
+        .thenReturn(new org.lockard.xyztilecache.geotiff.DemDetector.Detection(false, "3 bands"));
   }
 
   @BeforeEach
@@ -279,7 +279,7 @@ class GeoTiffControllerTest {
   void uploadGeoTiff_auto_detectsElevationAndReportsIt(@Autowired MockMvc mvc) throws Exception {
     Mockito.when(tiler.detect(any(Path.class), Mockito.eq("lidar.tif")))
         .thenReturn(
-            new org.lockard.xyztilecache.elevation.DemDetector.Detection(
+            new org.lockard.xyztilecache.geotiff.DemDetector.Detection(
                 true, "single-band Float32, 788 to 1501"));
     Mockito.when(tiler.tileElevation(any(Path.class), any(Path.class), any()))
         .thenAnswer(

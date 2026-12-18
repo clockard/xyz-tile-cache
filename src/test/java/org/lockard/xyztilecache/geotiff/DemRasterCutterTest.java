@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.elevation;
+package org.lockard.xyztilecache.geotiff;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -11,6 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.elevation.DemEncoding;
+import org.lockard.xyztilecache.elevation.DemGrid;
+import org.lockard.xyztilecache.elevation.DemTileDecoder;
 
 class DemRasterCutterTest {
 
