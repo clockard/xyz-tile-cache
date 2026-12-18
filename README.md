@@ -673,13 +673,13 @@ For ad-hoc preloads use the `POST /preloads` API instead; those are persisted, c
 
 ## REST API
 
-Errors use HTTP statuses consistently across endpoints: `400` invalid input, `401` sign-in needed, `403` not allowed, `404` not found, `409` conflict (already exists, busy), `502` an upstream the request needed failed, `503` a source is temporarily blocked or throttled. Error bodies are the message as plain text (the elevation and Nominatim APIs keep their own formats).
+Errors use HTTP statuses consistently across endpoints: `400` invalid input, `401` sign-in needed, `403` not allowed, `404` not found, `409` conflict (already exists, busy), `502` an upstream or tile source the request needed failed, `503` a source is temporarily blocked or throttled. Every error body is JSON, `{"error": "<message>"}`; the one exception is "no such tile", a `404` with an empty body. The elevation, Nominatim and WMTS endpoints keep the formats of the APIs they imitate.
 
 ### Tile endpoints
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/tilesZYX/{layer}/{z}/{y}/{x}.{ext}` | per-layer | Fetch a tile (ZYX coordinate order). 404 for an unknown layer or a tile outside the grid or the layer's zoom range; 204 when the source has no tile. |
+| `GET` | `/tilesZYX/{layer}/{z}/{y}/{x}.{ext}` | per-layer | Fetch a tile (ZYX coordinate order). 404 for an unknown layer or a tile outside the grid or the layer's zoom range. A tile the source does not have is 404 for raster layers and 204 for PMTiles layers. 502 when the source failed. |
 | `GET` | `/tilesZXY/{layer}/{z}/{x}/{y}.{ext}` | per-layer | Fetch a tile (ZXY coordinate order). |
 
 Both endpoints serve raster (`.png`) and vector (`.mvt`) tiles depending on the layer's `sourceType`. The extension in the URL is accepted but not validated — the `Content-Type` is set by the handler from the tile's magic bytes.
@@ -689,7 +689,8 @@ Responses:
 - `Access-Control-Allow-Origin: *` on every tile response.
 - `Cache-Control` reflects the layer: `max-age=<tileExpirationMinutes>` (or `defaultCacheMaxAgeSeconds` when unset), `immutable` for local/vector tiles, and `public`/`private` matching the layer's ACL.
 - `401` for anonymous requests against a private layer; `403` when an authenticated principal lacks access.
-- `404` for a coordinate outside the valid range for its zoom, above the layer's `maxZoom`, or absent upstream. `503` when the source's circuit breaker is open (unless a stale disk tile can be served).
+- `404` (empty body) for a coordinate outside the valid range for its zoom, above the layer's `maxZoom`, or a tile the source does not have (upstream `404` or empty body, a disk-only layer, offline and not cached). PMTiles layers answer `204` for a tile the archive does not have.
+- `502` when the source failed (HTTP error, timeout). `503` when the source's circuit breaker is open or it asked us to back off. A stale disk tile, if there is one, is served instead of either.
 
 ### Layer management
 
