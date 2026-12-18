@@ -35,7 +35,6 @@ import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.style.StyleFiles;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -332,12 +331,7 @@ public class PreloadService {
     }
     return styleFiles
         .manifest(style.effectiveId())
-        .map(
-            m ->
-                m.allSources().stream()
-                    .filter(source -> !source.isPmtiles())
-                    .map(source -> source.toTileLayer(style))
-                    .toList())
+        .map(m -> m.tileLayers(style, false))
         .orElse(List.of());
   }
 
@@ -370,12 +364,7 @@ public class PreloadService {
     }
     return styleFiles
         .manifest(style.effectiveId())
-        .map(
-            m ->
-                m.allSources().stream()
-                    .filter(StyleSource::isPmtiles)
-                    .map(source -> source.toTileLayer(style))
-                    .toList())
+        .map(m -> m.tileLayers(style, true))
         .orElse(List.of());
   }
 

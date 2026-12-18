@@ -109,11 +109,7 @@ public class PmtilesManager {
     if (styleFiles == null) return;
     styleFiles
         .manifest(layer.effectiveId())
-        .ifPresent(
-            m ->
-                m.allSources().stream()
-                    .filter(StyleSource::isPmtiles)
-                    .forEach(s -> initLayer(s.toTileLayer(layer))));
+        .ifPresent(m -> m.tileLayers(layer, true).forEach(this::initLayer));
   }
 
   /** Closes every PMTiles source of a STYLE layer (before its files are replaced or removed). */

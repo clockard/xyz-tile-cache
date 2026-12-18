@@ -196,10 +196,8 @@ class StyleLayerController {
     }
     StyleManifest root = files.manifest(id).orElse(r.manifest());
     String own = style == null ? "" : "/" + StyleFiles.STYLES + "/" + style;
-    boolean sharedGlyphs = java.util.Objects.equals(r.manifest().glyphsUrl(), root.glyphsUrl());
-    boolean sharedSprites =
-        r.manifest().sprites().equals(root.sprites())
-            && r.manifest().spriteArray() == root.spriteArray();
+    boolean sharedGlyphs = r.manifest().sharesGlyphsWith(root);
+    boolean sharedSprites = r.manifest().sharesSpritesWith(root);
     ObjectNode served =
         StyleRewriter.rewrite(
             upstream,
