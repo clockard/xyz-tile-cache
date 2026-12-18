@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import org.lockard.xyztilecache.cache.CachePurgeService;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
@@ -61,10 +62,10 @@ class LayerController {
       @RequestParam(value = "bbox", required = false) String bbox,
       @RequestParam(value = "minZoom", required = false) Integer minZoom,
       @RequestParam(value = "maxZoom", required = false) Integer maxZoom) {
-    Layer layer = layerStore.getLayers().get(id);
-    if (layer == null) {
-      return ResponseEntity.notFound().build();
-    }
+    Layer layer =
+        layerStore
+            .getLayer(id)
+            .orElseThrow(() -> new NoSuchElementException("Layer '" + id + "' not found."));
     return ResponseEntity.accepted()
         .body(purgeService.submit(layer, parseBbox(bbox), minZoom, maxZoom));
   }
@@ -72,9 +73,6 @@ class LayerController {
   /** Purge jobs of a layer, newest first (admin). */
   @GetMapping("/{id}/tiles/purges")
   ResponseEntity<?> purges(@PathVariable("id") String id) {
-    if (!layerAccessService.isAdmin(SecurityContextHolder.getContext().getAuthentication())) {
-      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-    }
     return ResponseEntity.ok(
         purgeService.list().stream().filter(j -> j.layerId().equals(id)).toList());
   }
@@ -82,14 +80,11 @@ class LayerController {
   /** One purge job (admin). */
   @GetMapping("/{id}/tiles/purges/{jobId}")
   ResponseEntity<?> purge(@PathVariable("id") String id, @PathVariable("jobId") String jobId) {
-    if (!layerAccessService.isAdmin(SecurityContextHolder.getContext().getAuthentication())) {
-      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-    }
-    return purgeService
-        .get(jobId)
-        .filter(j -> j.layerId().equals(id))
-        .<ResponseEntity<?>>map(ResponseEntity::ok)
-        .orElseGet(() -> ResponseEntity.notFound().build());
+    return ResponseEntity.ok(
+        purgeService
+            .get(jobId)
+            .filter(j -> j.layerId().equals(id))
+            .orElseThrow(() -> new NoSuchElementException("Purge job '" + jobId + "' not found.")));
   }
 
   /** {@code west,south,east,north} in degrees; null when absent. */

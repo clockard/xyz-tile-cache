@@ -31,7 +31,7 @@ class GeoTiffController {
       @Nullable @RequestParam(value = "encoding", required = false) String encoding)
       throws IOException {
     if (file == null || file.isEmpty()) {
-      return ResponseEntity.badRequest().body("file is required");
+      throw new IllegalArgumentException("file is required");
     }
     GeoTiffUploadService.Uploaded uploaded =
         uploads.upload(

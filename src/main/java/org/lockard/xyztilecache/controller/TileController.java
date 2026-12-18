@@ -3,6 +3,7 @@ package org.lockard.xyztilecache.controller;
 import java.io.IOException;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.TileResult;
@@ -69,7 +70,7 @@ class TileController {
   private ResponseEntity<byte[]> serveTile(
       String layerName, int z, int x, int y, String ext, String style) throws IOException {
     if (TileResponses.isOutsideGrid(z, x, y)) {
-      return ResponseEntity.notFound().build();
+      throw new TileNotFoundException();
     }
     Layer layer =
         layerStore
@@ -91,7 +92,7 @@ class TileController {
       // Out-of-range zooms never reach the source: upstream 404s would feed the circuit breaker.
       LOGGER.debug(
           "Zoom {} outside {}..{} for layer {}", z, layer.effectiveMinZoom(), maxZoom, layerName);
-      return ResponseEntity.notFound().build();
+      throw new TileNotFoundException();
     }
 
     if (styled) {

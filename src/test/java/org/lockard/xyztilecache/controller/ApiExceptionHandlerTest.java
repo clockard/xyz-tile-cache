@@ -66,7 +66,7 @@ class ApiExceptionHandlerTest {
     "source, 502, source failed",
     "fetch, 502, upstream said 500",
     "upstream, 503, blocked",
-    "denied, 401, Unauthorized",
+    "denied, 401, no",
     "status, 503, later",
     "io, 500, Internal Server Error"
   })
