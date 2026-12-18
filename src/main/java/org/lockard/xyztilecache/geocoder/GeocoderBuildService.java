@@ -197,23 +197,7 @@ public class GeocoderBuildService {
           "id must be 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit.");
     }
     String name = r.name() == null || r.name().isBlank() ? id : r.name().trim();
-    GeocoderArea area =
-        validate(
-            new GeocoderArea(
-                id,
-                name,
-                r.bbox(),
-                r.source(),
-                blankToNull(r.pbfUrl()),
-                blankToNull(r.vectorLayerId()),
-                r.vectorMaxZoom(),
-                r.allowedUsers(),
-                r.allowedGroups(),
-                Status.PENDING,
-                null,
-                0,
-                null,
-                null));
+    GeocoderArea area = validate(toArea(id, r));
     SourceConnector connector = sources.get(area.source());
     if (!connector.buildsOnCreate() || Boolean.FALSE.equals(r.build())) {
       store.add(area);
@@ -252,7 +236,7 @@ public class GeocoderBuildService {
     GeocoderArea current = store.find(id).orElseThrow(() -> notFound(id));
     GeocoderArea changed =
         validate(
-            new GeocoderArea(
+            GeocoderArea.pending(
                 id,
                 r.name() == null || r.name().isBlank() ? current.name() : r.name().trim(),
                 r.bbox() == null ? current.bbox() : r.bbox(),
@@ -263,30 +247,8 @@ public class GeocoderBuildService {
                     : blankToNull(r.vectorLayerId()),
                 r.vectorMaxZoom() == null ? current.vectorMaxZoom() : r.vectorMaxZoom(),
                 r.allowedUsers() == null ? current.allowedUsers() : r.allowedUsers(),
-                r.allowedGroups() == null ? current.allowedGroups() : r.allowedGroups(),
-                current.status(),
-                current.error(),
-                current.featureCount(),
-                current.builtAt(),
-                current.preloadId()));
-    return store.update(
-        id,
-        stored ->
-            new GeocoderArea(
-                id,
-                changed.name(),
-                changed.bbox(),
-                changed.source(),
-                changed.pbfUrl(),
-                changed.vectorLayerId(),
-                changed.vectorMaxZoom(),
-                changed.allowedUsers(),
-                changed.allowedGroups(),
-                stored.status(),
-                stored.error(),
-                stored.featureCount(),
-                stored.builtAt(),
-                stored.preloadId()));
+                r.allowedGroups() == null ? current.allowedGroups() : r.allowedGroups()));
+    return store.update(id, stored -> stored.withSettingsOf(changed));
   }
 
   /** Stops any build and deletes the area with its index and extract. */
@@ -434,7 +396,7 @@ public class GeocoderBuildService {
   }
 
   private static GeocoderArea toArea(String id, AreaRequest r) {
-    return new GeocoderArea(
+    return GeocoderArea.pending(
         id,
         r.name() == null || r.name().isBlank() ? id : r.name().trim(),
         r.bbox(),
@@ -443,12 +405,7 @@ public class GeocoderBuildService {
         blankToNull(r.vectorLayerId()),
         r.vectorMaxZoom(),
         r.allowedUsers(),
-        r.allowedGroups(),
-        Status.PENDING,
-        null,
-        0,
-        null,
-        null);
+        r.allowedGroups());
   }
 
   /** Builds the areas waiting on a finished preload (or fails them if it failed). */
@@ -601,24 +558,7 @@ public class GeocoderBuildService {
     files.receive(id, in);
     // An uploaded extract makes it an upload area.
     if (area.source() != Source.PBF_UPLOAD) {
-      store.update(
-          id,
-          a ->
-              new GeocoderArea(
-                  a.id(),
-                  a.name(),
-                  a.bbox(),
-                  Source.PBF_UPLOAD,
-                  null,
-                  null,
-                  null,
-                  a.allowedUsers(),
-                  a.allowedGroups(),
-                  a.status(),
-                  a.error(),
-                  a.featureCount(),
-                  a.builtAt(),
-                  a.preloadId()));
+      store.update(id, GeocoderArea::asUpload);
     }
     return build(id);
   }

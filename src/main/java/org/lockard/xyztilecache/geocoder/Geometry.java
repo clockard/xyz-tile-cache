@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.lockard.xyztilecache.XyzUtil;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -359,15 +360,7 @@ public sealed interface Geometry {
   }
 
   static double haversine(double lat1, double lon1, double lat2, double lon2) {
-    double dLat = Math.toRadians(lat2 - lat1);
-    double dLon = Math.toRadians(lon2 - lon1);
-    double a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2)
-            + Math.cos(Math.toRadians(lat1))
-                * Math.cos(Math.toRadians(lat2))
-                * Math.sin(dLon / 2)
-                * Math.sin(dLon / 2);
-    return 2 * EARTH_RADIUS * Math.asin(Math.min(1, Math.sqrt(a)));
+    return XyzUtil.haversine(lat1, lon1, lat2, lon2);
   }
 
   private static double length(double[][] line) {

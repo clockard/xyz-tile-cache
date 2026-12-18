@@ -57,7 +57,78 @@ public record GeocoderArea(
     status = status == null ? Status.PENDING : status;
   }
 
+  /** A new area as configured, not built yet. */
+  public static GeocoderArea pending(
+      String id,
+      String name,
+      GeoBox bbox,
+      Source source,
+      String pbfUrl,
+      String vectorLayerId,
+      Integer vectorMaxZoom,
+      List<String> allowedUsers,
+      List<String> allowedGroups) {
+    return new GeocoderArea(
+        id,
+        name,
+        bbox,
+        source,
+        pbfUrl,
+        vectorLayerId,
+        vectorMaxZoom,
+        allowedUsers,
+        allowedGroups,
+        Status.PENDING,
+        null,
+        0,
+        null,
+        null);
+  }
+
+  /** This area's build state with {@code other}'s settings (name, bbox, source, ACL). */
+  public GeocoderArea withSettingsOf(GeocoderArea other) {
+    return other.withState(status, error, featureCount, builtAt, preloadId);
+  }
+
   public GeocoderArea withStatus(Status newStatus, String newError) {
+    return withState(newStatus, newError, featureCount, builtAt, preloadId);
+  }
+
+  public GeocoderArea built(long count, Instant at) {
+    return withState(Status.READY, null, count, at, null);
+  }
+
+  public GeocoderArea withPreload(String newPreloadId) {
+    return withState(status, error, featureCount, builtAt, newPreloadId);
+  }
+
+  public GeocoderArea withBbox(GeoBox newBbox) {
+    return withSettingsOf(
+        pending(
+            id,
+            name,
+            newBbox,
+            source,
+            pbfUrl,
+            vectorLayerId,
+            vectorMaxZoom,
+            allowedUsers,
+            allowedGroups));
+  }
+
+  /** The area as an upload area: its extract is the uploaded file, not a URL or a layer. */
+  public GeocoderArea asUpload() {
+    return withSettingsOf(
+        pending(id, name, bbox, Source.PBF_UPLOAD, null, null, null, allowedUsers, allowedGroups));
+  }
+
+  public GeocoderArea withVectorMaxZoom(Integer zoom) {
+    return withSettingsOf(
+        pending(id, name, bbox, source, pbfUrl, vectorLayerId, zoom, allowedUsers, allowedGroups));
+  }
+
+  private GeocoderArea withState(
+      Status newStatus, String newError, long count, Instant at, String newPreloadId) {
     return new GeocoderArea(
         id,
         name,
@@ -70,62 +141,8 @@ public record GeocoderArea(
         allowedGroups,
         newStatus,
         newError,
-        featureCount,
-        builtAt,
-        preloadId);
-  }
-
-  public GeocoderArea built(long count, Instant at) {
-    return new GeocoderArea(
-        id,
-        name,
-        bbox,
-        source,
-        pbfUrl,
-        vectorLayerId,
-        vectorMaxZoom,
-        allowedUsers,
-        allowedGroups,
-        Status.READY,
-        null,
         count,
         at,
-        null);
-  }
-
-  public GeocoderArea withBbox(GeoBox newBbox) {
-    return new GeocoderArea(
-        id,
-        name,
-        newBbox,
-        source,
-        pbfUrl,
-        vectorLayerId,
-        vectorMaxZoom,
-        allowedUsers,
-        allowedGroups,
-        status,
-        error,
-        featureCount,
-        builtAt,
-        preloadId);
-  }
-
-  public GeocoderArea withPreload(String newPreloadId) {
-    return new GeocoderArea(
-        id,
-        name,
-        bbox,
-        source,
-        pbfUrl,
-        vectorLayerId,
-        vectorMaxZoom,
-        allowedUsers,
-        allowedGroups,
-        status,
-        error,
-        featureCount,
-        builtAt,
         newPreloadId);
   }
 
