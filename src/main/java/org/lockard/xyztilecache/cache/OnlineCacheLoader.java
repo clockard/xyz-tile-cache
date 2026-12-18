@@ -16,16 +16,10 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.model.FetchedLayer;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
-import org.lockard.xyztilecache.model.LocalLayer;
-import org.lockard.xyztilecache.model.PmtilesLayer;
-import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.Tile;
-import org.lockard.xyztilecache.model.WmsLayer;
-import org.lockard.xyztilecache.model.WmtsKvpLayer;
-import org.lockard.xyztilecache.model.WmtsRestLayer;
-import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
@@ -95,13 +89,11 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       LOGGER.debug("Failed to load tile {} from local file cache.", tile, e);
     }
 
-    if (layer instanceof LocalLayer) {
-      throw new IOException("Tile %s not present for LOCAL layer.".formatted(tile));
-    }
-
-    if (layer instanceof PmtilesLayer) {
+    if (!(layer instanceof FetchedLayer fetched)) {
+      // LOCAL tiles are only on disk; PMTiles and STYLE layers are served by their own handlers.
       throw new IOException(
-          "PMTILES layers are not served through the raster tile cache: %s".formatted(layer));
+          "Tile %s is not on disk, and %s layers have no source to fetch it from."
+              .formatted(tile, layer.sourceType()));
     }
 
     if (configuration.isOffline()) {
@@ -112,7 +104,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     LayerRuntimeState state = layerStore.getRuntimeState(layerId);
     final var requestStrategy = state.requestStrategy();
     if (requestStrategy == Layer.RequestStrategy.PROCEED) {
-      return loadOnlineOrStale(tile, layer, state, staleBytes);
+      return loadOnlineOrStale(tile, fetched, state, staleBytes);
     }
     if (requestStrategy == Layer.RequestStrategy.BLOCK) {
       throw blockedOrStale(layerId, staleBytes);
@@ -125,7 +117,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     if (existing == null) {
       LOGGER.info("Retrying source for layer {}.", layerId);
       try {
-        return loadOnlineOrStale(tile, layer, state, staleBytes);
+        return loadOnlineOrStale(tile, fetched, state, staleBytes);
       } finally {
         retryLatches.remove(layerId);
         ourLatch.countDown();
@@ -139,7 +131,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     }
     Layer.RequestStrategy after = state.requestStrategy();
     if (after == Layer.RequestStrategy.PROCEED) {
-      return loadOnlineOrStale(tile, layer, state, staleBytes);
+      return loadOnlineOrStale(tile, fetched, state, staleBytes);
     }
     throw blockedOrStale(layerId, staleBytes);
   }
@@ -149,7 +141,10 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
    * exist, throws {@link StaleTileException} so the handler serves them without caching.
    */
   private byte[] loadOnlineOrStale(
-      final Tile tile, final Layer layer, final LayerRuntimeState state, final byte[] staleBytes)
+      final Tile tile,
+      final FetchedLayer layer,
+      final LayerRuntimeState state,
+      final byte[] staleBytes)
       throws InterruptedException, IOException, URISyntaxException {
     try {
       return loadTileOnline(tile, layer, state);
@@ -172,7 +167,8 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     return staleBytes != null ? new StaleTileException(staleBytes, blocked) : blocked;
   }
 
-  private byte[] loadTileOnline(final Tile tile, final Layer layer, final LayerRuntimeState state)
+  private byte[] loadTileOnline(
+      final Tile tile, final FetchedLayer layer, final LayerRuntimeState state)
       throws InterruptedException, IOException, URISyntaxException {
     LOGGER.debug("Loading tile {} from an online source.", tile);
     final URI uri = new URI(buildTileUrl(tile, layer));
@@ -225,22 +221,9 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
         .register(meterRegistry);
   }
 
-  private String buildTileUrl(Tile tile, Layer layer) {
+  private String buildTileUrl(Tile tile, FetchedLayer layer) {
     String timeStr = layer.doesUrlHaveTime() ? currentTimeString(layer.timeFormat()) : null;
-    return switch (layer) {
-      case XyzLayer xyz -> xyz.buildUrl(tile.z(), tile.x(), tile.y(), timeStr);
-      case WmtsRestLayer wmts -> wmts.buildUrl(tile.z(), tile.x(), tile.y(), timeStr);
-      case WmtsKvpLayer wmts -> wmts.buildUrl(tile.z(), tile.x(), tile.y(), timeStr);
-      case WmsLayer wms -> wms.buildUrl(tile.z(), tile.x(), tile.y(), timeStr);
-      case LocalLayer ignored ->
-          throw new IllegalStateException("LOCAL layers should not reach buildTileUrl: " + layer);
-      case StyleLayer ignored ->
-          throw new IllegalStateException(
-              "STYLE layers are drawn by the renderer; their sub-sources are fetched: " + layer);
-      case PmtilesLayer ignored ->
-          throw new IllegalStateException(
-              "PMTILES layers are not served through the raster tile cache: " + layer);
-    };
+    return layer.buildUrl(tile.z(), tile.x(), tile.y(), timeStr);
   }
 
   private static String currentTimeString(String pattern) {

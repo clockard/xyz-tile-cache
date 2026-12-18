@@ -20,7 +20,6 @@ import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileFormat;
-import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.pmtiles.PmtilesHeader;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
@@ -159,7 +158,7 @@ public class TileArchiveExporter {
         default -> PmtilesTileType.UNKNOWN;
       };
     }
-    if (layer instanceof XyzLayer xyz && "pbf".equals(xyz.tileFileExtension())) {
+    if ("pbf".equals(layer.tileFileExtension())) {
       return PmtilesTileType.MVT;
     }
     return PmtilesTileType.UNKNOWN;
@@ -287,10 +286,8 @@ public class TileArchiveExporter {
 
     private Object vectorLayers(Layer layer) {
       if (vectorLayers != null) return vectorLayers;
-      if (layer instanceof XyzLayer xyz
-          && xyz.sourceInfo() != null
-          && xyz.sourceInfo().vectorLayers() != null) {
-        return xyz.sourceInfo().vectorLayers();
+      if (layer.sourceInfo() != null && layer.sourceInfo().vectorLayers() != null) {
+        return layer.sourceInfo().vectorLayers();
       }
       return new ArrayList<>();
     }

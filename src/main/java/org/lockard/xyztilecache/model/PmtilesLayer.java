@@ -66,4 +66,9 @@ public record PmtilesLayer(
         encoding,
         sourceResolution);
   }
+
+  @Override
+  public boolean storesOwnTiles() {
+    return true;
+  }
 }

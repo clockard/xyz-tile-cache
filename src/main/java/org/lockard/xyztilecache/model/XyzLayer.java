@@ -25,7 +25,7 @@ public record XyzLayer(
     @JsonProperty("timeFormat") String timeFormat,
     @JsonProperty("sourceInfo") TileSourceInfo sourceInfo,
     @JsonProperty("policy") LayerPolicy policy)
-    implements Layer {
+    implements FetchedLayer {
 
   public XyzLayer {
     policy = LayerPolicy.orNull(policy);
@@ -89,6 +89,7 @@ public record XyzLayer(
   }
 
   /** Builds the upstream tile URL by substituting z/x/y/time. {@code y} is always XYZ order. */
+  @Override
   public String buildUrl(int z, int x, int y, String timeString) {
     long upstreamY = sourceInfo != null && sourceInfo.isTms() ? (1L << z) - 1 - y : y;
     String url =

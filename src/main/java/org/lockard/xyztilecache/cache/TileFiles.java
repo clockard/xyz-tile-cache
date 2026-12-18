@@ -42,9 +42,7 @@ public final class TileFiles {
    * LOCAL layers hold uploaded data; PMTILES layers are served from their archives.
    */
   public static boolean isEvictable(Layer layer) {
-    return layer != null
-        && layer.sourceType() != Layer.SourceType.LOCAL
-        && layer.sourceType() != Layer.SourceType.PMTILES;
+    return layer != null && !layer.storesOwnTiles();
   }
 
   /** Walks the tile files under {@code layerDir}; a missing directory has none. */
