@@ -7,18 +7,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
-import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.RasterTileHandler;
 import org.lockard.xyztilecache.handler.StyledTileService;
-import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.StyleManifest;
 import org.lockard.xyztilecache.model.StyleSource;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
-import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.service.PmtilesManager;
 import org.lockard.xyztilecache.service.ProtomapsFlavors;
@@ -26,8 +23,6 @@ import org.lockard.xyztilecache.service.StyleFiles;
 import org.lockard.xyztilecache.service.StyleLayerService;
 import org.lockard.xyztilecache.service.StyleRewriter;
 import org.lockard.xyztilecache.store.LayerStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -40,6 +35,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -57,7 +53,6 @@ import tools.jackson.databind.node.ObjectNode;
 @RequestMapping("/layers/{id}")
 class StyleLayerController {
 
-  private static final Logger LOGGER = LoggerFactory.getLogger(StyleLayerController.class);
   private static final MediaType PROTOBUF = MediaType.parseMediaType("application/x-protobuf");
   private static final long ASSET_MAX_AGE_SECONDS = 86_400L;
   private static final int MAX_ZOOM = 30;
@@ -97,8 +92,8 @@ class StyleLayerController {
     this.mapper = mapper;
   }
 
-  /** A readable STYLE layer and its manifest, or the response to send instead. */
-  private record Resolved(StyleLayer layer, StyleManifest manifest, ResponseEntity<?> error) {}
+  /** A readable STYLE layer and its manifest. */
+  private record Resolved(StyleLayer layer, StyleManifest manifest) {}
 
   /**
    * A readable layer with styled assets and the manifest of the requested style: a STYLE layer's
@@ -106,74 +101,59 @@ class StyleLayerController {
    *
    * @param root directory the style's own fonts and sprites are stored under
    */
-  private record Styled(Layer layer, StyleManifest manifest, Path root, ResponseEntity<?> error) {}
+  private record Styled(Layer layer, StyleManifest manifest, Path root) {}
 
-  private ResponseEntity<?> denied(Layer layer) {
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (accessService.canRead(layer, auth)) return null;
-    boolean anonymous =
-        auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal());
-    return ResponseEntity.status(anonymous ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN)
-        .build();
+  private Layer readable(String id) {
+    Layer layer = layerStore.getLayers().get(id);
+    if (layer == null) throw new NoSuchElementException();
+    accessService.requireRead(layer);
+    return layer;
   }
 
   private Resolved resolve(String id) {
     if (!(layerStore.getLayers().get(id) instanceof StyleLayer layer)) {
-      return new Resolved(null, null, ResponseEntity.notFound().build());
+      throw new NoSuchElementException();
     }
-    ResponseEntity<?> denied = denied(layer);
-    if (denied != null) return new Resolved(null, null, denied);
-    Optional<StyleManifest> manifest = files.manifest(id);
-    if (manifest.isEmpty()) {
-      return new Resolved(
-          null,
-          null,
-          ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-              .body("The style for layer '" + id + "' has not been imported yet."));
-    }
-    return new Resolved(layer, manifest.get(), null);
+    accessService.requireRead(layer);
+    StyleManifest manifest =
+        files
+            .manifest(id)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "The style for layer '" + id + "' has not been imported yet."));
+    return new Resolved(layer, manifest);
   }
 
   /**
    * @param style {@code null}/{@code "default"} for a STYLE layer's own style or a variant name;
    *     ignored for PMTiles layers, whose flavors share one set of fonts and sprites
    */
-  private Styled resolveStyled(String id, String style) {
+  private Styled resolveStyled(String id, String style) throws IOException {
     Layer layer = layerStore.getLayers().get(id);
     if (layer instanceof StyleLayer) {
       Resolved r = resolve(id);
-      if (r.error() != null) return new Styled(null, null, null, r.error());
-      Optional<StyleManifest> variant = r.manifest().variant(style);
-      if (variant.isEmpty()) {
-        return new Styled(
-            null,
-            null,
-            null,
-            ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body("Layer '" + id + "' has no imported style '" + style + "'."));
-      }
-      return new Styled(layer, variant.get(), files.styleRoot(id, style), null);
+      StyleManifest variant =
+          r.manifest()
+              .variant(style)
+              .orElseThrow(
+                  () ->
+                      new NoSuchElementException(
+                          "Layer '" + id + "' has no imported style '" + style + "'."));
+      return new Styled(layer, variant, files.styleRoot(id, style));
     }
     if (layer == null || style != null || flavors.flavors(layer).isEmpty()) {
-      return new Styled(null, null, null, ResponseEntity.notFound().build());
+      throw new NoSuchElementException();
     }
-    ResponseEntity<?> denied = denied(layer);
-    if (denied != null) return new Styled(null, null, null, denied);
-    try {
-      return new Styled(layer, flavors.manifest(), files.layerDir(id), null);
-    } catch (IOException e) {
-      LOGGER.error("Bundled Protomaps styles are unreadable.", e);
-      return new Styled(null, null, null, ResponseEntity.internalServerError().build());
-    }
+    accessService.requireRead(layer);
+    return new Styled(layer, flavors.manifest(), files.layerDir(id));
   }
 
   /** The styles tiles of any layer can be requested in with {@code ?style=}. */
   @GetMapping(value = "/styles", produces = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<?> styles(@PathVariable("id") String id) {
-    Layer layer = layerStore.getLayers().get(id);
-    if (layer == null) return ResponseEntity.notFound().build();
-    ResponseEntity<?> denied = denied(layer);
-    if (denied != null) return denied;
+    Layer layer = readable(id);
     return ResponseEntity.ok(
         Map.of(
             "default",
@@ -191,7 +171,8 @@ class StyleLayerController {
   ResponseEntity<?> styleJson(
       @PathVariable("id") String id,
       @RequestParam(name = "internal", defaultValue = "false") boolean internal,
-      @RequestParam(name = "style", required = false) String style) {
+      @RequestParam(name = "style", required = false) String style)
+      throws IOException {
     if (style != null && (style.isBlank() || style.equals(StyleManifest.DEFAULT_STYLE))) {
       style = null;
     }
@@ -213,16 +194,14 @@ class StyleLayerController {
       return flavorStyle(any, style, internal, query);
     }
     Styled r = resolveStyled(id, style);
-    if (r.error() != null) return r.error();
     StyleLayer layer = (StyleLayer) r.layer();
     ObjectNode upstream;
     try {
       JsonNode node = mapper.readTree(r.root().resolve(StyleFiles.STYLE_JSON).toFile());
       if (!(node instanceof ObjectNode obj)) throw new IOException("style.json is not an object");
       upstream = obj;
-    } catch (IOException | JacksonException e) {
-      LOGGER.error("Failed to read stored style '{}' of layer '{}'.", style, id, e);
-      return ResponseEntity.internalServerError().body("Stored style is unreadable.");
+    } catch (JacksonException e) {
+      throw new IOException("Stored style '" + style + "' of layer '" + id + "' is unreadable", e);
     }
     StyleManifest root = files.manifest(id).orElse(r.manifest());
     String own = style == null ? "" : "/" + StyleFiles.STYLES + "/" + style;
@@ -246,25 +225,18 @@ class StyleLayerController {
 
   /** A Protomaps flavor of a PMTiles basemap layer, drawn from the layer's own vector tiles. */
   private ResponseEntity<?> flavorStyle(
-      Layer layer, String style, boolean internal, Map<String, String> query) {
+      Layer layer, String style, boolean internal, Map<String, String> query) throws IOException {
     List<String> available = flavors.flavors(layer);
     if (style == null || !available.contains(style)) {
-      return ResponseEntity.status(HttpStatus.NOT_FOUND)
-          .body(
-              available.isEmpty()
-                  ? "Layer '" + layer.effectiveId() + "' has no predefined styles."
-                  : "Unknown style. Available: " + String.join(", ", available) + ".");
+      throw new NoSuchElementException(
+          available.isEmpty()
+              ? "Layer '" + layer.effectiveId() + "' has no predefined styles."
+              : "Unknown style. Available: " + String.join(", ", available) + ".");
     }
-    ResponseEntity<?> denied = denied(layer);
-    if (denied != null) return denied;
-    try {
-      return ResponseEntity.ok()
-          .header(HttpHeaders.CACHE_CONTROL, visibility(layer) + ", no-cache")
-          .body(flavors.style(layer, style, baseUrl(internal), query));
-    } catch (IOException e) {
-      LOGGER.error("Bundled Protomaps style '{}' is unreadable.", style, e);
-      return ResponseEntity.internalServerError().build();
-    }
+    accessService.requireRead(layer);
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, visibility(layer) + ", no-cache")
+        .body(flavors.style(layer, style, baseUrl(internal), query));
   }
 
   /** A cached sub-source tile, fetched from upstream on a miss like any XYZ tile. */
@@ -274,12 +246,12 @@ class StyleLayerController {
       @PathVariable("source") String source,
       @PathVariable("z") int z,
       @PathVariable("x") int x,
-      @PathVariable("y") int y) {
+      @PathVariable("y") int y)
+      throws IOException {
     if (z < 0 || z > MAX_ZOOM || x < 0 || y < 0 || x >= (1L << z) || y >= (1L << z)) {
       return ResponseEntity.notFound().build();
     }
     Resolved r = resolve(id);
-    if (r.error() != null) return r.error();
     Optional<StyleSource> src = r.manifest().sourceByDir(source);
     if (src.isEmpty()) return ResponseEntity.notFound().build();
     StyleSource styleSource = src.get();
@@ -288,23 +260,12 @@ class StyleLayerController {
     if (z > styleSource.maxZoom() || (minZoom != null && z < minZoom)) {
       return ResponseEntity.notFound().build();
     }
-    Optional<TileResult> result;
-    try {
-      // PMTiles sources: local archives in the source's directory, cached tiles, then the remote
-      // archive (PmtilesManager). XYZ sources: the XYZ tile cache.
-      result =
-          styleSource.isPmtiles()
-              ? pmtilesManager.getTile(tileLayer.effectiveId(), z, x, y)
-              : rasterTileHandler.getTile(tileLayer, z, x, y);
-    } catch (UpstreamUnavailableException e) {
-      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-    } catch (TileNotFoundException e) {
-      return ResponseEntity.notFound().build();
-    } catch (IOException e) {
-      LOGGER.warn(
-          "Error reading source tile {}/{}/{}/{}/{}: {}", id, source, z, x, y, e.getMessage());
-      return ResponseEntity.internalServerError().build();
-    }
+    // PMTiles sources: local archives in the source's directory, cached tiles, then the remote
+    // archive (PmtilesManager). XYZ sources: the XYZ tile cache.
+    Optional<TileResult> result =
+        styleSource.isPmtiles()
+            ? pmtilesManager.getTile(tileLayer.effectiveId(), z, x, y)
+            : rasterTileHandler.getTile(tileLayer, z, x, y);
     if (result.isEmpty()) return ResponseEntity.noContent().build();
     TileResult tile = result.get();
     HttpHeaders headers = new HttpHeaders();
@@ -323,7 +284,8 @@ class StyleLayerController {
       @PathVariable("id") String id,
       @PathVariable(name = "style", required = false) String style,
       @PathVariable("fontstack") String fontstack,
-      @PathVariable("range") String range) {
+      @PathVariable("range") String range)
+      throws IOException {
     if (!StyleFiles.isSafeFontstack(fontstack) || !StyleFiles.isValidRange(range)) {
       return ResponseEntity.badRequest().build();
     }
@@ -331,17 +293,7 @@ class StyleLayerController {
       return ResponseEntity.badRequest().build();
     }
     Styled r = resolveStyled(id, style);
-    if (r.error() != null) return r.error();
-    try {
-      return asset(r.layer(), PROTOBUF, service.glyphs(r.root(), r.manifest(), fontstack, range));
-    } catch (HttpFetcher.FetchException e) {
-      LOGGER.debug(
-          "Glyphs {} {} for layer '{}' unavailable: {}", fontstack, range, id, e.getMessage());
-      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
-    } catch (IOException e) {
-      LOGGER.warn("Failed to serve glyphs {} {} for layer '{}'.", fontstack, range, id, e);
-      return ResponseEntity.internalServerError().build();
-    }
+    return asset(r.layer(), PROTOBUF, service.glyphs(r.root(), r.manifest(), fontstack, range));
   }
 
   /**
@@ -353,7 +305,8 @@ class StyleLayerController {
       @PathVariable("id") String id,
       @PathVariable(name = "style", required = false) String style,
       @PathVariable("name") String name,
-      @PathVariable("ext") String ext) {
+      @PathVariable("ext") String ext)
+      throws IOException {
     String ratio = name.endsWith("@2x") ? "@2x" : "";
     String spriteId = name.substring(0, name.length() - ratio.length());
     if (!StyleFiles.isSafeSpriteId(spriteId) || !(ext.equals("json") || ext.equals("png"))) {
@@ -363,49 +316,29 @@ class StyleLayerController {
       return ResponseEntity.badRequest().build();
     }
     Styled r = resolveStyled(id, style);
-    if (r.error() != null) return r.error();
     MediaType type = ext.equals("json") ? MediaType.APPLICATION_JSON : MediaType.IMAGE_PNG;
-    try {
-      Optional<byte[]> data =
-          r.layer() instanceof StyleLayer
-              ? service.sprite(r.root(), r.manifest(), spriteId, ratio, ext)
-              : flavors.bundledSprite(spriteId, ratio, ext);
-      return data.<ResponseEntity<?>>map(d -> asset(r.layer(), type, d))
-          .orElseGet(() -> ResponseEntity.notFound().build());
-    } catch (HttpFetcher.FetchException e) {
-      LOGGER.debug("Sprite {} for layer '{}' unavailable: {}", name, id, e.getMessage());
-      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
-    } catch (IOException e) {
-      LOGGER.warn("Failed to serve sprite {} for layer '{}'.", name, id, e);
-      return ResponseEntity.internalServerError().build();
-    }
+    Optional<byte[]> data =
+        r.layer() instanceof StyleLayer
+            ? service.sprite(r.root(), r.manifest(), spriteId, ratio, ext)
+            : flavors.bundledSprite(spriteId, ratio, ext);
+    return data.<ResponseEntity<?>>map(d -> asset(r.layer(), type, d))
+        .orElseGet(() -> ResponseEntity.notFound().build());
   }
 
   @GetMapping("/data/{file:.+}")
-  ResponseEntity<?> data(@PathVariable("id") String id, @PathVariable("file") String file) {
+  ResponseEntity<?> data(@PathVariable("id") String id, @PathVariable("file") String file)
+      throws IOException {
     if (!StyleFiles.isSafeDataFile(file)) {
       return ResponseEntity.badRequest().build();
     }
     Resolved r = resolve(id);
-    if (r.error() != null) return r.error();
     return file(r.layer(), files.data(id, file), dataType(file));
   }
 
   /** Re-imports the style from its URL (admin). Cached tiles of unchanged sources are kept. */
   @PostMapping("/refresh")
-  ResponseEntity<?> refresh(@PathVariable("id") String id) {
-    try {
-      return ResponseEntity.ok(service.refresh(id));
-    } catch (NoSuchElementException e) {
-      return ResponseEntity.notFound().build();
-    } catch (IllegalArgumentException | IllegalStateException e) {
-      return ResponseEntity.badRequest().body(e.getMessage());
-    } catch (HttpFetcher.FetchException e) {
-      return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(e.getMessage());
-    } catch (IOException e) {
-      LOGGER.error("Failed to refresh style layer '{}'.", id, e);
-      return ResponseEntity.internalServerError().body("Failed to refresh style.");
-    }
+  ResponseEntity<?> refresh(@PathVariable("id") String id) throws IOException {
+    return ResponseEntity.ok(service.refresh(id));
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -420,16 +353,11 @@ class StyleLayerController {
     return ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
   }
 
-  private ResponseEntity<?> file(Layer layer, Path path, MediaType type) {
+  private ResponseEntity<?> file(Layer layer, Path path, MediaType type) throws IOException {
     if (!Files.isRegularFile(path)) {
       return ResponseEntity.notFound().build();
     }
-    try {
-      return asset(layer, type, Files.readAllBytes(path));
-    } catch (IOException e) {
-      LOGGER.warn("Failed to read style asset {}.", path, e);
-      return ResponseEntity.internalServerError().build();
-    }
+    return asset(layer, type, Files.readAllBytes(path));
   }
 
   private static ResponseEntity<?> asset(Layer layer, MediaType type, byte[] data) {

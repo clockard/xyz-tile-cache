@@ -29,7 +29,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -72,12 +71,7 @@ class ImportExportController {
     if (!hasLayers) {
       return ResponseEntity.badRequest().body("layers must be specified");
     }
-    TileArchiveExporter.Format format;
-    try {
-      format = TileArchiveExporter.Format.parse(request.getFormat());
-    } catch (IllegalArgumentException e) {
-      return ResponseEntity.badRequest().body(e.getMessage());
-    }
+    TileArchiveExporter.Format format = TileArchiveExporter.Format.parse(request.getFormat());
 
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     List<Layer> resolved = new ArrayList<>();
@@ -86,14 +80,9 @@ class ImportExportController {
       if (id == null || id.isBlank()) {
         return ResponseEntity.badRequest().body("Layer id must not be blank.");
       }
-      Optional<Layer> opt = layerStore.getLayer(id);
-      if (opt.isEmpty()) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Layer not found");
-      }
-      Layer layer = opt.get();
-      if (!layerAccessService.canRead(layer, auth)) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied to layer");
-      }
+      Layer layer =
+          layerStore.getLayer(id).orElseThrow(() -> new NoSuchElementException("Layer not found"));
+      layerAccessService.requireRead(layer);
       resolved.add(layer);
     }
 
@@ -102,33 +91,23 @@ class ImportExportController {
     GeocoderPackage geocoder = geocoderPackage.getIfAvailable();
     if (geocoder != null
         && (format == TileArchiveExporter.Format.ZIP || request.getGeocoderAreas() != null)) {
-      List<GeocoderArea> areas;
-      try {
-        areas = geocoder.forExport(request.getGeocoderAreas(), request.getBoundingBox(), auth);
-      } catch (NoSuchElementException e) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
-      } catch (IllegalArgumentException e) {
-        return ResponseEntity.badRequest().body(e.getMessage());
-      }
+      List<GeocoderArea> areas =
+          geocoder.forExport(request.getGeocoderAreas(), request.getBoundingBox(), auth);
       if (!areas.isEmpty()) {
         extras.add(geocoder.export(areas));
       }
     }
 
-    try {
-      ExportJobStatus status =
-          exportService.submit(
-              resolved,
-              request.getBoundingBox(),
-              request.getMinZoom(),
-              request.getMaxZoom(),
-              format,
-              extras,
-              auth.getName());
-      return ResponseEntity.accepted().body(status);
-    } catch (IllegalArgumentException e) {
-      return ResponseEntity.badRequest().body(e.getMessage());
-    }
+    ExportJobStatus status =
+        exportService.submit(
+            resolved,
+            request.getBoundingBox(),
+            request.getMinZoom(),
+            request.getMaxZoom(),
+            format,
+            extras,
+            auth.getName());
+    return ResponseEntity.accepted().body(status);
   }
 
   @GetMapping("/exports")
@@ -221,7 +200,7 @@ class ImportExportController {
   }
 
   @PostMapping(value = "/import", consumes = "multipart/form-data")
-  ResponseEntity<?> importZip(@RequestParam("file") MultipartFile file) {
+  ResponseEntity<?> importZip(@RequestParam("file") MultipartFile file) throws IOException {
     if (file == null || file.isEmpty()) {
       return ResponseEntity.badRequest().body("file is required");
     }
@@ -229,13 +208,6 @@ class ImportExportController {
     try (var in = file.getInputStream()) {
       ImportSummary summary = importExportService.importZip(in, auth);
       return ResponseEntity.ok(summary);
-    } catch (AccessDeniedException e) {
-      return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
-    } catch (IllegalArgumentException e) {
-      return ResponseEntity.badRequest().body(e.getMessage());
-    } catch (IOException e) {
-      LOGGER.error("Failed to import zip.", e);
-      return ResponseEntity.internalServerError().body("Failed to import: " + e.getMessage());
     }
   }
 
@@ -246,9 +218,7 @@ class ImportExportController {
   }
 
   private static boolean isRealUser(Authentication auth) {
-    return auth != null
-        && auth.isAuthenticated()
-        && !"anonymousUser".equals(String.valueOf(auth.getPrincipal()));
+    return !LayerAccessService.isAnonymous(auth);
   }
 
   private static void writeError(HttpServletResponse response, HttpStatus status, String message)

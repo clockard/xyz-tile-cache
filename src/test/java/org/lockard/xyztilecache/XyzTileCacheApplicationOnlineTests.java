@@ -169,34 +169,6 @@ class XyzTileCacheApplicationOnlineTests {
   }
 
   @Test
-  void preloadReturns200ForValidLayer(@Autowired final MockMvc mvc) throws Exception {
-    String body =
-        "{\"layers\":[\"test\"],"
-            + "\"boundingBox\":{\"north\":1,\"south\":-1,\"east\":1,\"west\":-1,"
-            + "\"maxZoom\":0}}";
-    mvc.perform(
-            MockMvcRequestBuilders.post("/preload")
-                .with(admin("alice"))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(body))
-        .andExpect(MockMvcResultMatchers.status().isOk());
-  }
-
-  @Test
-  void preloadReturns200ForUnknownLayer(@Autowired final MockMvc mvc) throws Exception {
-    String body =
-        "{\"layers\":[\"nonexistent\"],"
-            + "\"boundingBox\":{\"north\":1,\"south\":-1,\"east\":1,\"west\":-1,"
-            + "\"maxZoom\":0}}";
-    mvc.perform(
-            MockMvcRequestBuilders.post("/preload")
-                .with(admin("alice"))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(body))
-        .andExpect(MockMvcResultMatchers.status().isOk());
-  }
-
-  @Test
   void offlineModeRuntimeToggleBlocksOnlineFetch(@Autowired final MockMvc mvc) throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.put("/config/offline")

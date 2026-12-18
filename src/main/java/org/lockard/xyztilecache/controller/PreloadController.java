@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.NoSuchElementException;
 import org.lockard.xyztilecache.geocoder.GeocoderBuildService;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadCreateRequest;
@@ -81,71 +80,55 @@ public class PreloadController {
   }
 
   @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-  public ResponseEntity<?> create(@RequestBody PreloadCreateRequest request) {
+  public ResponseEntity<?> create(@RequestBody PreloadCreateRequest request) throws IOException {
     if (request.getBoundingBox() == null) {
       return ResponseEntity.badRequest().body("boundingBox is required");
     }
-    try {
-      // Validate the geocode block before any tiles are fetched.
-      GeocoderBuildService.AreaRequest geocodeArea = null;
-      GeocoderBuildService builds = geocoderBuilds.getIfAvailable();
-      if (request.getGeocode() != null) {
-        if (builds == null) {
-          return ResponseEntity.badRequest().body("geocode: the geocoder is not available.");
-        }
-        geocodeArea =
-            builds.preloadArea(
-                request.getGeocode(),
-                request.getName(),
-                request.getBoundingBox(),
-                request.getMaxZoom(),
-                request.getLayers(),
-                request.getAllowedUsers(),
-                request.getAllowedGroups());
+    // Validate the geocode block before any tiles are fetched.
+    GeocoderBuildService.AreaRequest geocodeArea = null;
+    GeocoderBuildService builds = geocoderBuilds.getIfAvailable();
+    if (request.getGeocode() != null) {
+      if (builds == null) {
+        return ResponseEntity.badRequest().body("geocode: the geocoder is not available.");
       }
-      Preload preload =
-          preloadService.submit(
+      geocodeArea =
+          builds.preloadArea(
+              request.getGeocode(),
               request.getName(),
               request.getBoundingBox(),
               request.getMaxZoom(),
               request.getLayers(),
               request.getAllowedUsers(),
               request.getAllowedGroups());
-      if (preload == null) {
-        return ResponseEntity.badRequest().body("No valid layers selected.");
-      }
-      if (geocodeArea != null) {
-        try {
-          builds.createForPreload(preload.getId(), geocodeArea);
-        } catch (IOException | RuntimeException e) {
-          // The tiles are still worth fetching; the area can be created again by hand.
-          LOGGER.warn("Preload {}: geocoder area not created: {}", preload.getId(), e.getMessage());
-        }
-      }
-      return ResponseEntity.status(HttpStatus.ACCEPTED).body(toInfo(preload));
-    } catch (IllegalArgumentException e) {
-      return ResponseEntity.badRequest().body(e.getMessage());
-    } catch (IllegalStateException e) {
-      return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
-    } catch (IOException e) {
-      LOGGER.error("Failed to persist preload", e);
-      return ResponseEntity.internalServerError().body("Failed to persist preload.");
     }
+    Preload preload =
+        preloadService.submit(
+            request.getName(),
+            request.getBoundingBox(),
+            request.getMaxZoom(),
+            request.getLayers(),
+            request.getAllowedUsers(),
+            request.getAllowedGroups());
+    if (preload == null) {
+      return ResponseEntity.badRequest().body("No valid layers selected.");
+    }
+    if (geocodeArea != null) {
+      try {
+        builds.createForPreload(preload.getId(), geocodeArea);
+      } catch (IOException | RuntimeException e) {
+        // The tiles are still worth fetching; the area can be created again by hand.
+        LOGGER.warn("Preload {}: geocoder area not created: {}", preload.getId(), e.getMessage());
+      }
+    }
+    return ResponseEntity.status(HttpStatus.ACCEPTED).body(toInfo(preload));
   }
 
   @DeleteMapping("/{id}")
-  public ResponseEntity<?> delete(@PathVariable("id") String id) {
+  public ResponseEntity<?> delete(@PathVariable("id") String id) throws IOException {
     // Stop the work before dropping the record: otherwise the job keeps fetching tiles (and keeps
     // an extract process running) long after the caller was told the preload was gone.
     preloadService.cancel(id);
-    try {
-      preloadStore.removePreload(id);
-    } catch (NoSuchElementException e) {
-      return ResponseEntity.notFound().build();
-    } catch (IOException e) {
-      LOGGER.error("Failed to remove preload '{}'.", id, e);
-      return ResponseEntity.internalServerError().body("Failed to remove preload.");
-    }
+    preloadStore.removePreload(id);
     return ResponseEntity.noContent().build();
   }
 

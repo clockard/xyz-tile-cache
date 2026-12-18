@@ -87,7 +87,7 @@ class SecurityConfigTest {
 
   @Test
   void preload_anonymous_returns401(@Autowired MockMvc mvc) throws Exception {
-    mvc.perform(post("/preload").contentType(MediaType.APPLICATION_JSON).content("{}"))
+    mvc.perform(post("/preloads").contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isUnauthorized());
   }
 

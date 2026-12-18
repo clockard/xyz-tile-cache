@@ -2,30 +2,20 @@ package org.lockard.xyztilecache.controller;
 
 import java.io.IOException;
 import java.util.Optional;
-import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.StyledTileService;
-import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.handler.TileSourceHandlerRegistry;
-import org.lockard.xyztilecache.handler.UnknownStyleException;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.PreloadRequest;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.service.LayerAccessService;
-import org.lockard.xyztilecache.service.PreloadService;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -39,7 +29,6 @@ class TileController {
 
   private final LayerStore layerStore;
   private final LayerAccessService layerAccessService;
-  private final PreloadService preloadService;
   private final TileSourceHandlerRegistry handlerRegistry;
   private final XyzConfiguration configuration;
   private final StyledTileService styledTiles;
@@ -47,39 +36,14 @@ class TileController {
   TileController(
       LayerStore layerStore,
       LayerAccessService layerAccessService,
-      PreloadService preloadService,
       TileSourceHandlerRegistry handlerRegistry,
       XyzConfiguration configuration,
       StyledTileService styledTiles) {
     this.styledTiles = styledTiles;
     this.layerStore = layerStore;
     this.layerAccessService = layerAccessService;
-    this.preloadService = preloadService;
     this.handlerRegistry = handlerRegistry;
     this.configuration = configuration;
-  }
-
-  /** Legacy endpoint — prefer POST /preloads for new integrations. */
-  @PostMapping(value = "/preload", consumes = MediaType.APPLICATION_JSON_VALUE)
-  ResponseEntity<?> preloadLegacy(@RequestBody PreloadRequest preloadRequest) {
-    if (preloadRequest.getBoundingBox() == null) {
-      return ResponseEntity.badRequest().body("boundingBox is required");
-    }
-    try {
-      preloadService.submit(
-          null,
-          preloadRequest.getBoundingBox(),
-          preloadRequest.getBoundingBox().getMaxZoom(),
-          preloadRequest.getLayers(),
-          null,
-          null);
-    } catch (IOException e) {
-      LOGGER.error("Failed to persist preload", e);
-      return ResponseEntity.internalServerError().body("Failed to persist preload.");
-    } catch (IllegalArgumentException | IllegalStateException e) {
-      return ResponseEntity.badRequest().body(e.getMessage());
-    }
-    return ResponseEntity.ok().build();
   }
 
   @GetMapping("/tilesZYX/{layer}/{z}/{y}/{x}.{ext}")
@@ -89,7 +53,8 @@ class TileController {
       @PathVariable("y") int y,
       @PathVariable("x") int x,
       @PathVariable("ext") String ext,
-      @RequestParam(name = "style", required = false) String style) {
+      @RequestParam(name = "style", required = false) String style)
+      throws IOException {
     return serveTile(layerName, z, x, y, ext, style);
   }
 
@@ -100,7 +65,8 @@ class TileController {
       @PathVariable("x") int x,
       @PathVariable("y") int y,
       @PathVariable("ext") String ext,
-      @RequestParam(name = "style", required = false) String style) {
+      @RequestParam(name = "style", required = false) String style)
+      throws IOException {
     return tilesZYX(layerName, z, y, x, ext, style);
   }
 
@@ -110,7 +76,7 @@ class TileController {
    *     own tiles
    */
   private ResponseEntity<byte[]> serveTile(
-      String layerName, int z, int x, int y, String ext, String style) {
+      String layerName, int z, int x, int y, String ext, String style) throws IOException {
     // Reject out-of-range coordinates before they reach the handlers: garbage requests must not
     // generate upstream fetches (whose failures would feed the layer's circuit breaker).
     if (z < 0 || z > MAX_SUPPORTED_ZOOM || x < 0 || y < 0 || x >= (1L << z) || y >= (1L << z)) {
@@ -122,13 +88,7 @@ class TileController {
           .body(("Layer " + layerName + " not configured").getBytes());
     }
 
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (!layerAccessService.canRead(layer, auth)) {
-      if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-      }
-      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-    }
+    layerAccessService.requireRead(layer);
 
     if (style != null && (style.isBlank() || style.equals(StyledTileService.defaultStyle(layer)))) {
       style = null;
@@ -147,22 +107,7 @@ class TileController {
     }
 
     if (styled) {
-      Optional<TileResult> rendered;
-      try {
-        rendered = styledTiles.getTile(layer, style, ext, z, x, y);
-      } catch (UnknownStyleException e) {
-        return ResponseEntity.badRequest().body(e.getMessage().getBytes());
-      } catch (UpstreamUnavailableException e) {
-        LOGGER.debug("Renderer unavailable for layer {}: {}", layerName, e.getMessage());
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-      } catch (TileNotFoundException e) {
-        return ResponseEntity.notFound().build();
-      } catch (IOException e) {
-        LOGGER.warn(
-            "Error rendering tile for layer {} {}/{}/{}: {}", layerName, z, x, y, e.getMessage());
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-      }
-      return respond(layer, rendered, true);
+      return respond(layer, styledTiles.getTile(layer, style, ext, z, x, y), true);
     }
 
     var handler = handlerRegistry.getHandler(layer.sourceType());
@@ -170,21 +115,7 @@ class TileController {
       return ResponseEntity.badRequest()
           .body(("No handler for layer type " + layer.sourceType()).getBytes());
     }
-
-    Optional<TileResult> result;
-    try {
-      result = handler.get().getTile(layer, z, x, y);
-    } catch (UpstreamUnavailableException e) {
-      LOGGER.debug("Upstream blocked for layer {}: {}", layerName, e.getMessage());
-      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-    } catch (TileNotFoundException e) {
-      return ResponseEntity.notFound().build();
-    } catch (IOException e) {
-      LOGGER.warn(
-          "Error reading tile for layer {} {}/{}/{}: {}", layerName, z, x, y, e.getMessage());
-      return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-    }
-
+    Optional<TileResult> result = handler.get().getTile(layer, z, x, y);
     return respond(layer, result, layer.sourceType() == Layer.SourceType.STYLE);
   }
 
