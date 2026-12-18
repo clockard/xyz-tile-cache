@@ -1,16 +1,24 @@
 package org.lockard.xyztilecache;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.ok;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.config.LayerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -22,6 +30,12 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 class XyzTileCacheApplicationOfflineTests {
 
   @TempDir static File tileDir;
+
+  @RegisterExtension
+  static WireMockExtension wireMock =
+      WireMockExtension.newInstance()
+          .options(wireMockConfig().dynamicPort().gzipDisabled(true))
+          .build();
 
   @DynamicPropertySource
   static void testProperties(final DynamicPropertyRegistry registry) {
@@ -37,7 +51,10 @@ class XyzTileCacheApplicationOfflineTests {
           expiring.setName("exp");
           expiring.setUrlTemplate("http://localhost/{z}/{y}/{x}");
           expiring.setTileExpirationMinutes(1);
-          return List.of(layer, expiring);
+          final var live = new LayerProperties();
+          live.setName("live");
+          live.setUrlTemplate(wireMock.baseUrl() + "/{z}/{y}/{x}");
+          return List.of(layer, expiring, live);
         });
   }
 
@@ -75,5 +92,34 @@ class XyzTileCacheApplicationOfflineTests {
     mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/exp/3/2/1.png"))
         .andExpect(MockMvcResultMatchers.status().isOk())
         .andExpect(MockMvcResultMatchers.content().bytes(new byte[] {4, 5, 6}));
+  }
+
+  @Test
+  void switchingOnlineAtRuntimeFetchesFromSource(@Autowired final MockMvc mvc) throws Exception {
+    // The offline flag is a runtime toggle (PUT /config/offline), so the loader must not be chosen
+    // once at startup: after switching online a missing tile is fetched from the source.
+    wireMock.stubFor(WireMock.get("/4/5/6").willReturn(ok().withBody(new byte[] {7, 7, 7})));
+    mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/live/4/5/6.png"))
+        .andExpect(MockMvcResultMatchers.status().isNotFound());
+    try {
+      setOffline(mvc, false);
+      mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/live/4/5/6.png"))
+          .andExpect(MockMvcResultMatchers.status().isOk())
+          .andExpect(MockMvcResultMatchers.content().bytes(new byte[] {7, 7, 7}));
+    } finally {
+      setOffline(mvc, true);
+    }
+  }
+
+  private static void setOffline(final MockMvc mvc, final boolean offline) throws Exception {
+    mvc.perform(
+            MockMvcRequestBuilders.put("/config/offline")
+                .with(
+                    jwt()
+                        .jwt(j -> j.subject("admin"))
+                        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"offline\":" + offline + "}"))
+        .andExpect(MockMvcResultMatchers.status().isOk());
   }
 }

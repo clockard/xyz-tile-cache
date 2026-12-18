@@ -11,12 +11,11 @@ import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 
-@Component
-@ConditionalOnProperty(name = "xyz.offline", havingValue = "true")
+/**
+ * Reads tiles from the disk cache. Not a bean: {@link OnlineCacheLoader} is the only cache loader
+ * and checks the runtime offline flag itself, so toggling {@code /config/offline} takes effect.
+ */
 public class OfflineCacheLoader implements CacheLoader<Tile, byte[]> {
   private static final Logger LOGGER = LoggerFactory.getLogger(OfflineCacheLoader.class);
 
@@ -28,7 +27,6 @@ public class OfflineCacheLoader implements CacheLoader<Tile, byte[]> {
     this(configuration, layerStore, new TileLayerResolver(layerStore, null));
   }
 
-  @Autowired
   public OfflineCacheLoader(
       final XyzConfiguration configuration,
       final LayerStore layerStore,

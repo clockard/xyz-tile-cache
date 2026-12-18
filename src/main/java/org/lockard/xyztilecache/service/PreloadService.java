@@ -339,6 +339,25 @@ public class PreloadService {
         .orElse(List.of());
   }
 
+  /**
+   * Where the PMTiles extract of a preload lands (the first archive it extracts from, which may be
+   * a STYLE layer's sub-source), or null when it extracts none.
+   */
+  public java.nio.file.Path pmtilesExtractPath(Preload preload) {
+    return preload.getLayers().stream()
+        .map(layerStore.getLayers()::get)
+        .filter(java.util.Objects::nonNull)
+        .flatMap(layer -> pmtilesTargets(layer).stream())
+        .findFirst()
+        .map(
+            target ->
+                java.nio.file.Path.of(
+                    configuration.getBaseTileDirectory(),
+                    target.effectiveId(),
+                    PmtilesDownloader.outputFilename(preload.getName())))
+        .orElse(null);
+  }
+
   /** PMTiles archives a preload of {@code layer} extracts from: itself, or a STYLE's sources. */
   private List<Layer> pmtilesTargets(Layer layer) {
     if (layer.sourceType() == Layer.SourceType.PMTILES) {

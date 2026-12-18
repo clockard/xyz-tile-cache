@@ -156,7 +156,7 @@ public class TerrainService {
   /** Drops a layer's meshes when its source or contents change. */
   @EventListener
   public void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_ACL) {
+    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA) {
       return;
     }
     String prefix = event.layerName() + "/";

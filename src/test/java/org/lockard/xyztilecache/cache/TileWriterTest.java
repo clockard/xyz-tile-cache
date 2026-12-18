@@ -223,7 +223,7 @@ class TileWriterTest {
     inventory.recordWrite("test", 1, 3);
 
     TileWriter writer = new TileWriter(configuration, layerStore, inventory);
-    writer.onLayerChanged(new LayerChangedEvent("test", LayerChangedEvent.Kind.UPDATED_ACL));
+    writer.onLayerChanged(new LayerChangedEvent("test", LayerChangedEvent.Kind.UPDATED_METADATA));
 
     assertThat(tileFile).exists();
     assertThat(inventory.tiles("test")).isEqualTo(1);

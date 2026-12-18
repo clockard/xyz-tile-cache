@@ -2200,14 +2200,14 @@ function preloadProgressHtml(p) {
     ? ` &bull; ${formatCount(progress.failedTiles)} failed`
     : '';
   if (p.status === 'DONE') {
-    return `<div class="preload-progress-text">${formatCount(progress.completedTiles)} tiles cached${failedNote}</div>`;
+    return `<div class="preload-progress-text">${formatCount(progress.completedTiles ?? 0)} tiles cached${failedNote}</div>`;
   }
   const percent = Math.max(0, Math.min(100, progress.percentComplete || 0));
   const barClass = p.status === 'FAILED' ? 'preload-progress-bar failed' : 'preload-progress-bar';
   return `<div class="preload-progress">
       <div class="preload-progress-track"><div class="${barClass}" data-percent="${percent}"></div></div>
       <div class="preload-progress-text">
-        ${percent}% &bull; ${formatCount(progress.completedTiles)} / ${formatCount(progress.totalTiles)} tiles${failedNote}
+        ${percent}% &bull; ${formatCount(progress.completedTiles ?? 0)} / ${formatCount(progress.totalTiles)} tiles${failedNote}
       </div>
     </div>`;
 }
@@ -2266,9 +2266,6 @@ async function executeDeletePreload(id) {
   }
 }
 
-function formatCount(n) {
-  return Number(n || 0).toLocaleString();
-}
 
 function buildLayerLabels(p) {
   if (!Array.isArray(p.layers)) return [];

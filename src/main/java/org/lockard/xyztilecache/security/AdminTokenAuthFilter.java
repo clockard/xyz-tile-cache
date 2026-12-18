@@ -33,7 +33,7 @@ public class AdminTokenAuthFilter extends OncePerRequestFilter {
     // -e flag or $(cat token.txt) is impossible for any client to reproduce, because HTTP strips
     // trailing whitespace from header values in transit. Untrimmed, such a token can never match.
     this.expectedToken = expectedToken == null ? "" : expectedToken.trim();
-    this.adminAuthority = "ROLE_" + adminRole.toUpperCase();
+    this.adminAuthority = Roles.authority(adminRole);
   }
 
   @Override

@@ -156,7 +156,7 @@ class CacheEvictionServiceTest {
     assertThat(old).doesNotExist();
 
     Path again = write("a", "4/1/0.png", 200, Duration.ofHours(3));
-    eviction.onLayerChanged(new LayerChangedEvent("a", LayerChangedEvent.Kind.UPDATED_ACL));
+    eviction.onLayerChanged(new LayerChangedEvent("a", LayerChangedEvent.Kind.UPDATED_METADATA));
     deadline = System.currentTimeMillis() + 5000;
     while (Files.exists(again) && System.currentTimeMillis() < deadline) {
       Thread.sleep(20);

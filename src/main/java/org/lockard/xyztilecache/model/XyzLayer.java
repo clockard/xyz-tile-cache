@@ -192,4 +192,11 @@ public record XyzLayer(
       };
     }
   }
+
+  @Override
+  public List<Object> sourceKey() {
+    String scheme = sourceInfo == null ? null : sourceInfo.scheme();
+    String format = sourceInfo == null ? null : sourceInfo.format();
+    return java.util.Arrays.asList(sourceType(), urlTemplate, scheme, format);
+  }
 }

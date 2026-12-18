@@ -51,7 +51,7 @@ class DemTileServiceTest {
     service.grid(dem, 1, 0, 1);
     verify(handler, times(1)).getTile(dem, 1, 0, 1);
 
-    service.onLayerChanged(new LayerChangedEvent("dem", LayerChangedEvent.Kind.UPDATED_ACL));
+    service.onLayerChanged(new LayerChangedEvent("dem", LayerChangedEvent.Kind.UPDATED_METADATA));
     service.grid(dem, 1, 0, 1);
     verify(handler, times(1)).getTile(dem, 1, 0, 1);
 
