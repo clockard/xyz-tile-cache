@@ -51,14 +51,17 @@ class PmtilesLayerTileTypeTest {
         new PmtilesManager(
             layerStore,
             configuration,
-            new TileInventoryStore(
+            null,
+            null,
+            null,
+            new org.lockard.xyztilecache.cache.TileStorage(
                 configuration,
-                JsonMapper.builder()
-                    .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-                    .build()),
-            null,
-            null,
-            null);
+                new TileInventoryStore(
+                    configuration,
+                    JsonMapper.builder()
+                        .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                        .build()),
+                null));
   }
 
   private static byte[] fixture(String name) throws Exception {

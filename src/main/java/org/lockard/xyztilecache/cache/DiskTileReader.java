@@ -1,42 +1,34 @@
 package org.lockard.xyztilecache.cache;
 
-import com.github.benmanes.caffeine.cache.CacheLoader;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.nio.file.Paths;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
-import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reads tiles from the disk cache. Not a bean: {@link OnlineCacheLoader} is the only cache loader
- * and checks the runtime offline flag itself, so toggling {@code /config/offline} takes effect.
+ * Reads tiles from the disk cache for {@link OnlineCacheLoader}, the only cache loader, which
+ * checks the runtime offline flag itself (so toggling {@code /config/offline} takes effect).
  */
-public class OfflineCacheLoader implements CacheLoader<Tile, byte[]> {
-  private static final Logger LOGGER = LoggerFactory.getLogger(OfflineCacheLoader.class);
+public class DiskTileReader {
+  private static final Logger LOGGER = LoggerFactory.getLogger(DiskTileReader.class);
 
-  protected final XyzConfiguration configuration;
-  protected final LayerStore layerStore;
+  private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final TileLayerResolver resolver;
 
-  public OfflineCacheLoader(final XyzConfiguration configuration, final LayerStore layerStore) {
-    this(configuration, layerStore, new TileLayerResolver(layerStore, null));
-  }
-
-  public OfflineCacheLoader(
+  public DiskTileReader(
       final XyzConfiguration configuration,
-      final LayerStore layerStore,
+      final TileStorage storage,
       final TileLayerResolver resolver) {
     this.configuration = configuration;
-    this.layerStore = layerStore;
+    this.storage = storage;
     this.resolver = resolver;
   }
 
-  @Override
   public byte[] load(final Tile tile) throws Exception {
     LOGGER.debug("Loading tile {} from local file cache.", tile);
     final Layer layer = requireLayer(tile);
@@ -63,12 +55,10 @@ public class OfflineCacheLoader implements CacheLoader<Tile, byte[]> {
 
   public File toFile(final Tile tile) {
     String ext = requireLayer(tile).tileFileExtension();
-    File preferred = tilePath(tile, ext);
-    if (preferred.exists() || ext.equals("png")) {
-      return preferred;
-    }
-    File pngFallback = tilePath(tile, "png");
-    return pngFallback.exists() ? pngFallback : preferred;
+    return storage
+        .findTile(tile.layerId(), tile.z(), tile.x(), tile.y(), ext)
+        .orElse(storage.tileFile(tile.layerId(), tile.z(), tile.x(), tile.y(), ext))
+        .toFile();
   }
 
   private Layer requireLayer(final Tile tile) {
@@ -78,15 +68,5 @@ public class OfflineCacheLoader implements CacheLoader<Tile, byte[]> {
             () ->
                 new IllegalArgumentException(
                     "Layer %s is not configured.".formatted(tile.layerId())));
-  }
-
-  private File tilePath(final Tile tile, final String ext) {
-    return Paths.get(
-            configuration.getBaseTileDirectory(),
-            tile.layerId(),
-            String.valueOf(tile.z()),
-            String.valueOf(tile.x()),
-            tile.y() + "." + ext)
-        .toFile();
   }
 }

@@ -3,7 +3,6 @@ package org.lockard.xyztilecache.cache;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
@@ -11,7 +10,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
 import org.slf4j.Logger;
@@ -33,13 +31,13 @@ public class TileAccessRecorder {
   /** Bound on remembered tiles between flushes; past it, further serves are not recorded. */
   static final int MAX_PENDING = 200_000;
 
-  private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final TileLayerResolver resolver;
   private volatile Set<Tile> pending = ConcurrentHashMap.newKeySet();
   private final AtomicInteger size = new AtomicInteger();
 
-  public TileAccessRecorder(XyzConfiguration configuration, TileLayerResolver resolver) {
-    this.configuration = configuration;
+  public TileAccessRecorder(TileStorage storage, TileLayerResolver resolver) {
+    this.storage = storage;
     this.resolver = resolver;
   }
 
@@ -84,11 +82,8 @@ public class TileAccessRecorder {
   private Path fileOf(Tile tile) {
     Layer layer = resolver.resolve(tile.layerId()).orElse(null);
     if (layer == null || !TileFiles.isEvictable(layer)) return null;
-    Path base = Paths.get(configuration.getBaseTileDirectory(), tile.layerId());
-    Path dir = base.resolve(String.valueOf(tile.z())).resolve(String.valueOf(tile.x()));
-    Path preferred = dir.resolve(tile.y() + "." + layer.tileFileExtension());
-    if (Files.exists(preferred)) return preferred;
-    Path png = dir.resolve(tile.y() + ".png");
-    return Files.exists(png) ? png : null;
+    return storage
+        .findTile(tile.layerId(), tile.z(), tile.x(), tile.y(), layer.tileFileExtension())
+        .orElse(null);
   }
 }

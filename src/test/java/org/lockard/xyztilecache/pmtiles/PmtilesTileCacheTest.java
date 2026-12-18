@@ -39,8 +39,12 @@ class PmtilesTileCacheTest {
 
   private PmtilesTileCache cache(Path dir, long minFreeBytes, PmtilesTileType tileType) {
     XyzConfiguration xConfig = new XyzConfiguration();
+    xConfig.setBaseTileDirectory(dir.toString());
     xConfig.setMinFreeDiskBytes(minFreeBytes);
-    return new PmtilesTileCache(dir, xConfig, "vec", inventory, () -> tileType);
+    return new PmtilesTileCache(
+        new org.lockard.xyztilecache.cache.TileStorage(xConfig, inventory, null),
+        "vec",
+        () -> tileType);
   }
 
   // ── get() ─────────────────────────────────────────────────────────────────
@@ -144,7 +148,7 @@ class PmtilesTileCacheTest {
   @Test
   void cachePath_returnsExpectedPath() {
     PmtilesTileCache c = cache(tempDir, 0);
-    Path expected = tempDir.resolve("4").resolve("5").resolve("6.pbf");
+    Path expected = tempDir.resolve("vec").resolve("4").resolve("5").resolve("6.pbf");
     assertThat(c.cachePath(4, 5, 6)).isEqualTo(expected);
   }
 

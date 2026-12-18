@@ -5,22 +5,22 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.function.Supplier;
-import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
-import org.lockard.xyztilecache.store.TileInventoryStore;
-import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * Tiles of a PMTiles layer fetched from its remote archive, kept as individual files in the layer's
+ * directory (see {@link TileStorage}) so they serve offline.
+ */
 public class PmtilesTileCache {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(PmtilesTileCache.class);
 
-  private final Path cacheDir;
-  private final XyzConfiguration xyzConfig;
-  private final String layerId;
-  private final TileInventoryStore inventory;
+  private final TileStorage storage;
+  private final String tileLayerId;
 
   /**
    * The layer's tile type, read on each use rather than captured: a layer backed only by a remote
@@ -30,15 +30,9 @@ public class PmtilesTileCache {
   private final Supplier<PmtilesTileType> tileType;
 
   public PmtilesTileCache(
-      Path cacheDir,
-      XyzConfiguration xyzConfig,
-      String layerId,
-      TileInventoryStore inventory,
-      Supplier<PmtilesTileType> tileType) {
-    this.cacheDir = cacheDir;
-    this.xyzConfig = xyzConfig;
-    this.layerId = layerId;
-    this.inventory = inventory;
+      TileStorage storage, String tileLayerId, Supplier<PmtilesTileType> tileType) {
+    this.storage = storage;
+    this.tileLayerId = tileLayerId;
     this.tileType = tileType;
   }
 
@@ -58,38 +52,10 @@ public class PmtilesTileCache {
   }
 
   public void store(int z, int x, int y, TileResult result) {
-    try {
-      long freeBytes = FileOps.usableSpace(cacheDir);
-      if (freeBytes < xyzConfig.getMinFreeDiskBytes()) {
-        LOGGER.warn(
-            "Free disk space ({} MB) below minimum; vector tile {}/{}/{} not cached.",
-            freeBytes / (1024 * 1024),
-            z,
-            x,
-            y);
-        return;
-      }
-    } catch (IOException e) {
-      LOGGER.warn("Could not check disk space — proceeding with vector tile cache write.", e);
-    }
-
-    Path path = cachePath(z, x, y);
-    try {
-      Files.createDirectories(path.getParent());
-      long previous = TileInventoryStore.sizeOrMissing(path);
-      Files.write(path, result.data());
-      inventory.recordWrite(
-          layerId, previous < 0 ? 1 : 0, result.data().length - Math.max(previous, 0));
-      LOGGER.debug("Cached remote vector tile {}/{}/{}", z, x, y);
-    } catch (IOException e) {
-      LOGGER.debug("Failed to cache vector tile {}/{}/{}: {}", z, x, y, e.getMessage());
-    }
+    storage.write(tileLayerId, cachePath(z, x, y), result.data());
   }
 
   public Path cachePath(int z, int x, int y) {
-    return cacheDir
-        .resolve(String.valueOf(z))
-        .resolve(String.valueOf(x))
-        .resolve(y + "." + tileType.get().extension());
+    return storage.tileFile(tileLayerId, z, x, y, tileType.get().extension());
   }
 }

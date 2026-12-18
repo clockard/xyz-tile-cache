@@ -18,13 +18,13 @@ import org.lockard.xyztilecache.store.LayerStore;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-class OfflineCacheLoaderTest {
+class DiskTileReaderTest {
 
   @TempDir File tempDir;
 
   private XyzConfiguration configuration;
   private LayerStore layerStore;
-  private OfflineCacheLoader loader;
+  private DiskTileReader loader;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -39,7 +39,11 @@ class OfflineCacheLoaderTest {
                 .build(),
             event -> {});
     layerStore.init();
-    loader = new OfflineCacheLoader(configuration, layerStore);
+    loader =
+        new DiskTileReader(
+            configuration,
+            new TileStorage(configuration, null, null),
+            new TileLayerResolver(layerStore, null));
   }
 
   @AfterEach

@@ -46,8 +46,17 @@ class OnlineCacheLoaderTest {
     layerStore.init();
 
     tileWriter = Mockito.mock(TileWriter.class);
+    UpstreamThrottle throttle = new UpstreamThrottle(configuration);
     loader =
-        new OnlineCacheLoader(configuration, tileWriter, layerStore, new SimpleMeterRegistry());
+        new OnlineCacheLoader(
+            configuration,
+            tileWriter,
+            layerStore,
+            new SimpleMeterRegistry(),
+            new TileLayerResolver(layerStore, null),
+            throttle,
+            new org.lockard.xyztilecache.service.HttpFetcher(configuration, throttle),
+            new TileStorage(configuration, null, null));
   }
 
   @AfterEach
