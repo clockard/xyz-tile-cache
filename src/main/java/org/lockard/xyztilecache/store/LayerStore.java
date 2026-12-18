@@ -1,6 +1,10 @@
 package org.lockard.xyztilecache.store;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -8,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.config.LayerConfig;
 import org.lockard.xyztilecache.config.XyzConfiguration;
@@ -40,6 +45,16 @@ public class LayerStore extends JsonFileStore<Layer> {
 
   private final Map<String, Layer> layers = new ConcurrentHashMap<>();
 
+  /**
+   * Name of the file in a layer's directory through which {@link #contentChanged} reaches the other
+   * instances: it holds a token that is new for every change. {@code layers.json} cannot carry
+   * these changes, because the layer's definition stays the same.
+   */
+  public static final String CONTENT_MARKER = ".content-changed";
+
+  /** Per layer, the last content token this instance wrote or saw. */
+  private final Map<String, String> contentTokens = new ConcurrentHashMap<>();
+
   public LayerStore(
       XyzConfiguration configuration,
       ObjectMapper objectMapper,
@@ -51,9 +66,46 @@ public class LayerStore extends JsonFileStore<Layer> {
 
   // ── Cross-instance sync ───────────────────────────────────────────────────
 
+  /** Whatever is on disk at startup is what this instance opens: nothing to catch up with. */
+  @Override
+  public void init() throws IOException {
+    super.init();
+    layers.keySet().forEach(id -> readContentToken(id).ifPresent(t -> contentTokens.put(id, t)));
+  }
+
+  /**
+   * Picks up what other instances did: first changes to the layers themselves, then changes to
+   * their files, in that order, so that a layer is known here before its content is announced.
+   */
   @Scheduled(fixedDelayString = "${xyz.layerSyncSeconds:10}000")
   public void syncLayers() {
     syncIfChanged();
+    syncContentMarkers();
+  }
+
+  private void syncContentMarkers() {
+    contentTokens.keySet().retainAll(layers.keySet());
+    layers.forEach(
+        (id, layer) -> {
+          String token = readContentToken(id).orElse(null);
+          if (token != null && !token.equals(contentTokens.put(id, token))) {
+            logger.info("Content of layer '{}' changed on another instance.", id);
+            eventPublisher.publishEvent(LayerChangedEvent.contentChanged(layer).remotely());
+          }
+        });
+  }
+
+  private Path contentMarker(String id) {
+    return Paths.get(configuration.getBaseTileDirectory(), id, CONTENT_MARKER);
+  }
+
+  private Optional<String> readContentToken(String id) {
+    try {
+      return Optional.of(Files.readString(contentMarker(id)));
+    } catch (IOException e) {
+      // No marker: the layer's content has not changed since its directory was created.
+      return Optional.empty();
+    }
   }
 
   // ── CRUD ──────────────────────────────────────────────────────────────────
@@ -115,11 +167,27 @@ public class LayerStore extends JsonFileStore<Layer> {
   /**
    * Announces that the layer's files changed while its definition did not (tiles purged or
    * imported, a style re-imported, an archive added), so that everything held in memory of them is
-   * dropped and read again. Does nothing for an unknown layer.
+   * dropped and read again: here at once, on the other instances at their next sync. Does nothing
+   * for an unknown layer.
    */
   public void contentChanged(String id) {
-    getLayer(id)
-        .ifPresent(layer -> eventPublisher.publishEvent(LayerChangedEvent.contentChanged(layer)));
+    Layer layer = layers.get(id);
+    if (layer == null) {
+      return;
+    }
+    String token = UUID.randomUUID().toString();
+    // Remembered before it is written, so that this instance's own sync does not report it.
+    contentTokens.put(id, token);
+    Path marker = contentMarker(id);
+    try {
+      Files.createDirectories(marker.getParent());
+      Path tmp = Files.createTempFile(marker.getParent(), CONTENT_MARKER, ".tmp");
+      Files.writeString(tmp, token);
+      Files.move(tmp, marker, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } catch (IOException e) {
+      logger.warn("Could not tell other instances that layer '{}' changed: {}", id, e.toString());
+    }
+    eventPublisher.publishEvent(LayerChangedEvent.contentChanged(layer));
   }
 
   // ── JsonFileStore hooks ───────────────────────────────────────────────────

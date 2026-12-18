@@ -208,7 +208,6 @@ class MultiInstanceHazardTests extends TwoInstanceTestBase {
   }
 
   @Test
-  @KnownHazard("H12, fixed in 1.5")
   void aPurgeOnOneInstanceReachesTheOthersMemoryCache() throws Exception {
     Instance a = start();
     Instance b = start();
