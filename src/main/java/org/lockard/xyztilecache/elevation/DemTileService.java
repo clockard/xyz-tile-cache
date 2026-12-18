@@ -143,12 +143,12 @@ public class DemTileService {
   /** Drops a layer's decoded tiles when its source, encoding or contents change. */
   @EventListener
   public void onLayerChanged(LayerChangedEvent event) {
-    if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA) {
+    if (!event.contentChanged()) {
       return;
     }
-    String prefix = event.layerName() + "/";
+    String prefix = event.layerId() + "/";
     grids.asMap().keySet().removeIf(k -> k.startsWith(prefix));
-    tileSizes.remove(event.layerName());
+    tileSizes.remove(event.layerId());
   }
 
   /** The tile size of a layer as seen in decoded tiles; empty until one has been decoded. */

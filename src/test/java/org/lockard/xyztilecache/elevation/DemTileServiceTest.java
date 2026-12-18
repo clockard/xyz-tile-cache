@@ -20,7 +20,6 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.handler.TileSourceHandler;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.TileResult;
 
 class DemTileServiceTest {
@@ -46,11 +45,11 @@ class DemTileServiceTest {
     service.grid(dem, 1, 0, 1);
     verify(handler, times(1)).getTile(dem, 1, 0, 1);
 
-    service.onLayerChanged(new LayerChangedEvent("dem", LayerChangedEvent.Kind.UPDATED_METADATA));
+    service.onLayerChanged(TestLayers.metadataChanged("dem"));
     service.grid(dem, 1, 0, 1);
     verify(handler, times(1)).getTile(dem, 1, 0, 1);
 
-    service.onLayerChanged(new LayerChangedEvent("dem", LayerChangedEvent.Kind.UPDATED_SOURCE));
+    service.onLayerChanged(TestLayers.sourceChanged("dem"));
     service.grid(dem, 1, 0, 1);
     verify(handler, times(2)).getTile(dem, 1, 0, 1);
   }

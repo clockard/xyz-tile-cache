@@ -98,7 +98,7 @@ public class CacheEvictionService {
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
     if (event.kind() == LayerChangedEvent.Kind.UPDATED_METADATA) {
-      afterWrite(event.layerName());
+      afterWrite(event.layerId());
     }
   }
 

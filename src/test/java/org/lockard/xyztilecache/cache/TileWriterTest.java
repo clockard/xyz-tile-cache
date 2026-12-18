@@ -13,7 +13,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -199,7 +198,7 @@ class TileWriterTest {
     inventory.recordWrite("ghost", 1, 3);
 
     TileWriter writer = newWriter();
-    writer.onLayerChanged(new LayerChangedEvent("ghost", LayerChangedEvent.Kind.REMOVED));
+    writer.onLayerChanged(TestLayers.removed("ghost"));
 
     assertThat(layerDir).doesNotExist();
     assertThat(inventory.tiles("ghost")).isZero();
@@ -215,7 +214,7 @@ class TileWriterTest {
     inventory.recordWrite("test", 1, 3);
 
     TileWriter writer = newWriter();
-    writer.onLayerChanged(new LayerChangedEvent("test", LayerChangedEvent.Kind.UPDATED_SOURCE));
+    writer.onLayerChanged(TestLayers.sourceChanged("test"));
 
     assertThat(layerDir).doesNotExist();
     assertThat(inventory.tiles("test")).isZero();
@@ -231,7 +230,7 @@ class TileWriterTest {
     inventory.recordWrite("test", 1, 3);
 
     TileWriter writer = newWriter();
-    writer.onLayerChanged(new LayerChangedEvent("test", LayerChangedEvent.Kind.UPDATED_METADATA));
+    writer.onLayerChanged(TestLayers.metadataChanged("test"));
 
     assertThat(tileFile).exists();
     assertThat(inventory.tiles("test")).isEqualTo(1);
@@ -246,7 +245,7 @@ class TileWriterTest {
     Files.write(tileFile, new byte[] {1, 2, 3});
 
     TileWriter writer = newWriter();
-    writer.onLayerChanged(new LayerChangedEvent("test", LayerChangedEvent.Kind.ADDED));
+    writer.onLayerChanged(TestLayers.added("test"));
 
     assertThat(tileFile).exists();
   }

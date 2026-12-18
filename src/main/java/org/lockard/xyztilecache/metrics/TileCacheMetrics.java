@@ -59,10 +59,10 @@ public class TileCacheMetrics {
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
     switch (event.kind()) {
-      case ADDED -> registerLayer(event.layerName());
-      case REMOVED -> unregisterLayer(event.layerName());
+      case ADDED -> registerLayer(event.layerId());
+      case REMOVED -> unregisterLayer(event.layerId());
       default -> {
-        // UPDATED_SOURCE / UPDATED_METADATA: meters keep referencing the same LayerRuntimeState.
+        // Any other change: meters keep referencing the same LayerRuntimeState.
       }
     }
   }

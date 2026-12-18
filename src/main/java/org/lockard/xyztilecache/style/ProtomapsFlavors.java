@@ -212,6 +212,6 @@ public class ProtomapsFlavors {
   /** A changed layer may point at another archive: detect again. */
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    detected.remove(event.layerName());
+    detected.remove(event.layerId());
   }
 }

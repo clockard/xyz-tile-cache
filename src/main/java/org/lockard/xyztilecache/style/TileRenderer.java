@@ -193,10 +193,13 @@ public class TileRenderer {
         + (margin > 0 ? "&margin=" + margin : "");
   }
 
-  /** Rendered tiles of a changed layer must not come from the memory cache. */
+  /**
+   * Rendered tiles of a changed layer must not come from the memory cache. Every change counts: an
+   * image depends on the layer's settings (size, scale, excluded layers) as well as on its files.
+   */
   @EventListener
   void onLayerChanged(LayerChangedEvent event) {
-    evict(event.layerName());
+    evict(event.layerId());
   }
 
   /** Nor those of a layer whose style was re-imported. */

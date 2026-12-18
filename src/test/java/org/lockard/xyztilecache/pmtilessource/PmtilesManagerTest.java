@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.LayerProps;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.pmtiles.TestRangeResponseTransformer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -137,8 +137,7 @@ class PmtilesManagerTest {
     assertThat(manager.getTile("event-close-test", 0, 0, 0)).isPresent();
 
     // Fire event for a layer not in the store → should close
-    manager.onLayerChanged(
-        new LayerChangedEvent("event-close-test", LayerChangedEvent.Kind.UPDATED_SOURCE));
+    manager.onLayerChanged(TestLayers.sourceChanged("event-close-test"));
 
     assertThat(manager.getTile("event-close-test", 0, 0, 0)).isEmpty();
   }

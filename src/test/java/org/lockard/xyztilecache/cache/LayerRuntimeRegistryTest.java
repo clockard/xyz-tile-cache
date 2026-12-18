@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
 
 class LayerRuntimeRegistryTest {
@@ -16,11 +16,11 @@ class LayerRuntimeRegistryTest {
     var sub = registry.state("base/sources/tiles");
     sub.incrementTilesServed();
 
-    registry.onLayerChanged(new LayerChangedEvent("other", LayerChangedEvent.Kind.REMOVED));
-    registry.onLayerChanged(new LayerChangedEvent("base", LayerChangedEvent.Kind.UPDATED_SOURCE));
+    registry.onLayerChanged(TestLayers.removed("other"));
+    registry.onLayerChanged(TestLayers.sourceChanged("base"));
     assertThat(registry.state("base/sources/tiles")).isSameAs(sub);
 
-    registry.onLayerChanged(new LayerChangedEvent("base", LayerChangedEvent.Kind.REMOVED));
+    registry.onLayerChanged(TestLayers.removed("base"));
     assertThat(registry.state("base/sources/tiles")).isNotSameAs(sub);
   }
 
@@ -35,10 +35,10 @@ class LayerRuntimeRegistryTest {
       state.sourceThrottled(Duration.ofMinutes(5));
     }
 
-    registry.onLayerChanged(new LayerChangedEvent("base", LayerChangedEvent.Kind.UPDATED_METADATA));
+    registry.onLayerChanged(TestLayers.metadataChanged("base"));
     assertThat(layer.requestStrategy()).isEqualTo(Layer.RequestStrategy.BLOCK);
 
-    registry.onLayerChanged(new LayerChangedEvent("base", LayerChangedEvent.Kind.UPDATED_SOURCE));
+    registry.onLayerChanged(TestLayers.sourceChanged("base"));
     assertThat(layer.requestStrategy()).isEqualTo(Layer.RequestStrategy.PROCEED);
     assertThat(sub.requestStrategy()).isEqualTo(Layer.RequestStrategy.PROCEED);
     assertThat(other.requestStrategy()).isEqualTo(Layer.RequestStrategy.BLOCK);

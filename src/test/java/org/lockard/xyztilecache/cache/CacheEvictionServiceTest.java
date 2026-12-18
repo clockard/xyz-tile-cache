@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerPolicy;
 import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -157,7 +156,7 @@ class CacheEvictionServiceTest {
     assertThat(old).doesNotExist();
 
     Path again = write("a", "4/1/0.png", 200, Duration.ofHours(3));
-    eviction.onLayerChanged(new LayerChangedEvent("a", LayerChangedEvent.Kind.UPDATED_METADATA));
+    eviction.onLayerChanged(TestLayers.metadataChanged("a"));
     deadline = System.currentTimeMillis() + 5000;
     while (Files.exists(again) && System.currentTimeMillis() < deadline) {
       Thread.sleep(20);

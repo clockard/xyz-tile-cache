@@ -48,7 +48,6 @@ class MultiInstanceHazardTests extends TwoInstanceTestBase {
   }
 
   @Test
-  @KnownHazard("H1, fixed in 1.2")
   void aSourceChangeWipesTheLayerDirectoryOnce() throws Exception {
     Instance a = start();
     Instance b = start();
