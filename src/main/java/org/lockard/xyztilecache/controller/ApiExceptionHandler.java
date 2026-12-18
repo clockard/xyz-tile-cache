@@ -2,8 +2,9 @@ package org.lockard.xyztilecache.controller;
 
 import java.io.IOException;
 import java.util.NoSuchElementException;
+import org.lockard.xyztilecache.cache.TileNotFoundException;
+import org.lockard.xyztilecache.cache.TileSourceException;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
-import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.pmtilessource.PmtilesUploadService;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.service.LayerAccessService;
@@ -30,7 +31,8 @@ import org.springframework.web.server.ResponseStatusException;
  *   <tr><td>{@link IllegalArgumentException}, upload rejected</td><td>400</td></tr>
  *   <tr><td>{@link NoSuchElementException}, {@link TileNotFoundException}</td><td>404</td></tr>
  *   <tr><td>{@link IllegalStateException}, {@link LayerAlreadyExistsException}</td><td>409</td></tr>
- *   <tr><td>{@link HttpFetcher.FetchException} (an upstream we read from failed)</td><td>502</td></tr>
+ *   <tr><td>{@link HttpFetcher.FetchException}, {@link TileSourceException} (an upstream or tile
+ *   source failed)</td><td>502</td></tr>
  *   <tr><td>{@link UpstreamUnavailableException} (source blocked or throttled)</td><td>503</td></tr>
  *   <tr><td>any other {@link IOException}</td><td>500</td></tr>
  * </table>
@@ -89,8 +91,8 @@ public class ApiExceptionHandler {
     return text(HttpStatus.CONFLICT, e.getMessage());
   }
 
-  @ExceptionHandler(HttpFetcher.FetchException.class)
-  ResponseEntity<String> badGateway(HttpFetcher.FetchException e) {
+  @ExceptionHandler({HttpFetcher.FetchException.class, TileSourceException.class})
+  ResponseEntity<String> badGateway(IOException e) {
     return text(HttpStatus.BAD_GATEWAY, e.getMessage());
   }
 

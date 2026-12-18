@@ -9,8 +9,9 @@ import java.util.NoSuchElementException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.lockard.xyztilecache.cache.TileNotFoundException;
+import org.lockard.xyztilecache.cache.TileSourceException;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
-import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -33,8 +34,9 @@ class ApiExceptionHandlerTest {
       throw switch (kind) {
         case "iae" -> new IllegalArgumentException("bad input");
         case "nse" -> new NoSuchElementException("no such thing");
-        case "tile" -> new TileNotFoundException(new IOException("x"));
+        case "tile" -> new TileNotFoundException("x");
         case "ise" -> new IllegalStateException("busy");
+        case "source" -> new TileSourceException("source failed", null);
         case "fetch" -> new HttpFetcher.FetchException("upstream said 500", 500, null);
         case "upstream" -> new UpstreamUnavailableException("blocked");
         case "denied" -> new AccessDeniedException("no");
@@ -60,6 +62,7 @@ class ApiExceptionHandlerTest {
     "nse, 404, no such thing",
     "tile, 404, ''",
     "ise, 409, busy",
+    "source, 502, source failed",
     "fetch, 502, upstream said 500",
     "upstream, 503, ''",
     "denied, 401, ''",

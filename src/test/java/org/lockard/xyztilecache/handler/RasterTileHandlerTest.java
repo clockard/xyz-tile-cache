@@ -10,6 +10,8 @@ import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.cache.TileNotFoundException;
+import org.lockard.xyztilecache.cache.TileSourceException;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileResult;
@@ -174,18 +176,29 @@ class RasterTileHandlerTest {
   }
 
   @Test
-  void getTile_cacheMiss_throwsTileNotFoundWithCause() throws Exception {
+  void getTile_sourceFailure_isRethrownNotTurnedIntoNotFound() throws Exception {
     @SuppressWarnings("unchecked")
     LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
     Layer layer = testLayer();
-    RuntimeException cause = new RuntimeException("upstream 404");
+    TileSourceException cause = new TileSourceException("HTTP 500", null);
     when(cache.get(new Tile("test", 1, 2, 3))).thenThrow(new CompletionException(cause));
 
     RasterTileHandler handler = new RasterTileHandler(cache);
 
+    assertThatThrownBy(() -> handler.getTile(layer, 3, 1, 2)).isSameAs(cause);
+  }
+
+  @Test
+  void getTile_noSuchTile_propagates() throws Exception {
+    @SuppressWarnings("unchecked")
+    LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
+    Layer layer = testLayer();
+    when(cache.get(new Tile("test", 1, 2, 3))).thenThrow(new TileNotFoundException("404"));
+
+    RasterTileHandler handler = new RasterTileHandler(cache);
+
     assertThatThrownBy(() -> handler.getTile(layer, 3, 1, 2))
-        .isInstanceOf(TileNotFoundException.class)
-        .hasCause(cause);
+        .isInstanceOf(TileNotFoundException.class);
   }
 
   private static Layer testLayer() {

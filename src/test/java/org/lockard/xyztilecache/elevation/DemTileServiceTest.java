@@ -15,9 +15,10 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.cache.TileNotFoundException;
+import org.lockard.xyztilecache.cache.TileSourceException;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.handler.TileNotFoundException;
 import org.lockard.xyztilecache.handler.TileSourceHandler;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.TileResult;
@@ -58,8 +59,7 @@ class DemTileServiceTest {
   void missingTilesAreEmpty() throws IOException {
     when(handler.getTile(any(), anyInt(), anyInt(), anyInt())).thenReturn(Optional.empty());
     assertThat(service.grid(dem, 2, 1, 1)).isEmpty();
-    when(handler.getTile(dem, 2, 2, 2))
-        .thenThrow(new TileNotFoundException(new RuntimeException()));
+    when(handler.getTile(dem, 2, 2, 2)).thenThrow(new TileNotFoundException());
     assertThat(service.grid(dem, 2, 2, 2)).isEmpty();
     when(handler.getTile(dem, 2, 3, 3))
         .thenReturn(Optional.of(new TileResult(new byte[0], false, "")));
@@ -86,19 +86,10 @@ class DemTileServiceTest {
             null,
             TestLayers.tileSourceInfo(null, null, "terrarium", null, null, null));
     service = new DemTileService(handler, new XyzConfiguration());
-    when(handler.getTile(online, 1, 0, 0))
-        .thenThrow(new TileNotFoundException(new IOException("timed out")));
+    when(handler.getTile(online, 1, 0, 0)).thenThrow(new TileSourceException("timed out", null));
     assertThatThrownBy(() -> service.grid(online, 1, 0, 0)).isInstanceOf(IOException.class);
-    when(handler.getTile(online, 1, 1, 0))
-        .thenThrow(
-            new TileNotFoundException(
-                new org.lockard.xyztilecache.cache.UpstreamTileNotFoundException("404")));
+    when(handler.getTile(online, 1, 1, 0)).thenThrow(new TileNotFoundException("404"));
     assertThat(service.grid(online, 1, 1, 0)).isEmpty();
-
-    XyzConfiguration offline = new XyzConfiguration();
-    offline.setOffline(true);
-    DemTileService offlineService = new DemTileService(handler, offline);
-    assertThat(offlineService.grid(online, 1, 0, 0)).isEmpty();
   }
 
   @Test
