@@ -121,7 +121,6 @@ public class PmtilesManager {
     ids.stream().filter(id -> id.startsWith(prefix)).forEach(this::closeLayer);
   }
 
-  /** The PMTiles layer for a STYLE sub-source id, if that source exists and is a PMTiles one. */
   /** A STYLE layer's PMTiles sub-source, as a PMTiles layer under its composite id. */
   private Optional<Layer> styleSourceLayer(String compositeId) {
     if (StyleSource.parseCompositeId(compositeId).isEmpty()) return Optional.empty();
@@ -141,7 +140,7 @@ public class PmtilesManager {
 
     if (source == null || source.isBlank()) {
       openLocalReaders(layerId, pmtilesFiles, null);
-      LOGGER.warn("VECTOR_PMTILES layer '{}' has no urlTemplate; no reader opened", layerId);
+      LOGGER.warn("PMTiles layer '{}' has no urlTemplate; no reader opened", layerId);
       return;
     }
 

@@ -1,9 +1,8 @@
 package org.lockard.xyztilecache.controller;
 
 import java.io.IOException;
+import java.util.NoSuchElementException;
 import java.util.Optional;
-import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
-import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.TileResult;
@@ -11,8 +10,6 @@ import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,26 +20,21 @@ import org.springframework.web.bind.annotation.RestController;
 class TileController {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(TileController.class);
-  private static final long IMMUTABLE_MAX_AGE_SECONDS = 31_536_000L;
-  private static final int MAX_SUPPORTED_ZOOM = 30;
 
   private final LayerStore layerStore;
-  private final LayerRuntimeRegistry runtime;
   private final LayerAccessService layerAccessService;
-  private final XyzConfiguration configuration;
   private final TileService tiles;
+  private final TileResponses responses;
 
   TileController(
       LayerStore layerStore,
-      LayerRuntimeRegistry runtime,
       LayerAccessService layerAccessService,
-      XyzConfiguration configuration,
-      TileService tiles) {
+      TileService tiles,
+      TileResponses responses) {
     this.tiles = tiles;
     this.layerStore = layerStore;
-    this.runtime = runtime;
     this.layerAccessService = layerAccessService;
-    this.configuration = configuration;
+    this.responses = responses;
   }
 
   @GetMapping("/tilesZYX/{layer}/{z}/{y}/{x}.{ext}")
@@ -76,16 +68,13 @@ class TileController {
    */
   private ResponseEntity<byte[]> serveTile(
       String layerName, int z, int x, int y, String ext, String style) throws IOException {
-    // Reject out-of-range coordinates before they reach the handlers: garbage requests must not
-    // generate upstream fetches (whose failures would feed the layer's circuit breaker).
-    if (z < 0 || z > MAX_SUPPORTED_ZOOM || x < 0 || y < 0 || x >= (1L << z) || y >= (1L << z)) {
+    if (TileResponses.isOutsideGrid(z, x, y)) {
       return ResponseEntity.notFound().build();
     }
-    Layer layer = layerStore.getLayers().get(layerName);
-    if (layer == null) {
-      return ResponseEntity.badRequest()
-          .body(("Layer " + layerName + " not configured").getBytes());
-    }
+    Layer layer =
+        layerStore
+            .getLayer(layerName)
+            .orElseThrow(() -> new NoSuchElementException("Layer " + layerName + " not found."));
 
     layerAccessService.requireRead(layer);
 
@@ -106,43 +95,9 @@ class TileController {
     }
 
     if (styled) {
-      return respond(layer, tiles.getTile(layer, style, ext, z, x, y), true);
+      return responses.respond(layer, tiles.getTile(layer, style, ext, z, x, y), true);
     }
     Optional<TileResult> result = tiles.getTile(layer, z, x, y);
-    return respond(layer, result, layer.sourceType() == Layer.SourceType.STYLE);
-  }
-
-  private ResponseEntity<byte[]> respond(
-      Layer layer, Optional<TileResult> result, boolean rendered) {
-    if (result.isEmpty()) {
-      return ResponseEntity.noContent().build();
-    }
-
-    runtime.state(layer.effectiveId()).incrementTilesServed();
-    TileResult tile = result.get();
-    HttpHeaders headers = new HttpHeaders();
-    headers.add("Content-Type", tile.contentType());
-    headers.add(HttpHeaders.CACHE_CONTROL, cacheControlFor(layer, rendered));
-    if (tile.gzipped()) {
-      headers.add("Content-Encoding", "gzip");
-    }
-    return new ResponseEntity<>(tile.data(), headers, HttpStatus.OK);
-  }
-
-  private String cacheControlFor(Layer layer, boolean rendered) {
-    String visibility = layer.isPublic() ? "public" : "private";
-    if (rendered) {
-      // Short-lived: rendered tiles change as soon as their style or source data does.
-      return visibility + ", max-age=" + Math.max(0, configuration.getRender().getMaxAgeSeconds());
-    }
-    int expirationMinutes = layer.tileExpirationMinutes();
-    if (expirationMinutes == 0 && layer.storesOwnTiles()) {
-      return visibility + ", immutable, max-age=" + IMMUTABLE_MAX_AGE_SECONDS;
-    }
-    long maxAge =
-        expirationMinutes > 0
-            ? expirationMinutes * 60L
-            : configuration.getDefaultCacheMaxAgeSeconds();
-    return visibility + ", max-age=" + maxAge;
+    return responses.respond(layer, result, layer.sourceType() == Layer.SourceType.STYLE);
   }
 }

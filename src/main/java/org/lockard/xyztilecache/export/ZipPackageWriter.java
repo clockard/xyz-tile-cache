@@ -290,7 +290,11 @@ public class ZipPackageWriter {
       int minZoom,
       int maxZoom)
       throws IOException {
-    Path tmpDir = Files.createTempDirectory("xyz-pmtiles-export-");
+    // Next to the export itself, not in the system temp dir (often a small tmpfs).
+    Path staging =
+        Files.createDirectories(
+            Path.of(configuration.getBaseTileDirectory(), ExportService.STAGING_DIR));
+    Path tmpDir = Files.createTempDirectory(staging, "pmtiles-extract-");
     Path tmpFile = tmpDir.resolve(pmtilesPath.getFileName());
     try {
       ExternalTool.Result result =

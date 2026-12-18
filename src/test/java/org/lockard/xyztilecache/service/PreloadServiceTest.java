@@ -196,21 +196,27 @@ class PreloadServiceTest {
   // ── no-op paths ────────────────────────────────────────────────────────────
 
   @Test
-  void submit_nullLayers_returnsNull() throws Exception {
+  void submit_nullLayers_throwsIllegalArgument() {
     when(layerStore.getLayers()).thenReturn(Map.of());
-    assertThat(service.submit("t", bbox(), 5, null, null, null)).isNull();
+    assertThatThrownBy(() -> service.submit("t", bbox(), 5, null, null, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("No valid layers");
   }
 
   @Test
-  void submit_emptyLayers_returnsNull() throws Exception {
+  void submit_emptyLayers_throwsIllegalArgument() {
     when(layerStore.getLayers()).thenReturn(Map.of());
-    assertThat(service.submit("t", bbox(), 5, Set.of(), null, null)).isNull();
+    assertThatThrownBy(() -> service.submit("t", bbox(), 5, Set.of(), null, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("No valid layers");
   }
 
   @Test
-  void submit_allLayersUnknown_returnsNull() throws Exception {
+  void submit_allLayersUnknown_throwsIllegalArgument() {
     when(layerStore.getLayers()).thenReturn(Map.of());
-    assertThat(service.submit("t", bbox(), 5, Set.of("ghost"), null, null)).isNull();
+    assertThatThrownBy(() -> service.submit("t", bbox(), 5, Set.of("ghost"), null, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("No valid layers");
   }
 
   // ── happy paths ────────────────────────────────────────────────────────────

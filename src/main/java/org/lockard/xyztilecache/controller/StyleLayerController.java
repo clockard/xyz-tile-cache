@@ -11,7 +11,6 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -51,7 +50,6 @@ class StyleLayerController {
 
   private static final MediaType PROTOBUF = MediaType.parseMediaType("application/x-protobuf");
   private static final long ASSET_MAX_AGE_SECONDS = 86_400L;
-  private static final int MAX_ZOOM = 30;
 
   private final LayerStore layerStore;
   private final LayerAccessService accessService;
@@ -61,6 +59,7 @@ class StyleLayerController {
   private final XyzConfiguration configuration;
   private final ProtomapsFlavors flavors;
   private final TileService tiles;
+  private final TileResponses responses;
 
   StyleLayerController(
       LayerStore layerStore,
@@ -70,7 +69,9 @@ class StyleLayerController {
       StyleAssets assets,
       XyzConfiguration configuration,
       ProtomapsFlavors flavors,
-      TileService tiles) {
+      TileService tiles,
+      TileResponses responses) {
+    this.responses = responses;
     this.flavors = flavors;
     this.tiles = tiles;
     this.layerStore = layerStore;
@@ -208,40 +209,32 @@ class StyleLayerController {
         .body(flavors.style(layer, style, baseUrl(internal), query));
   }
 
-  /** A cached sub-source tile, fetched from upstream on a miss like any XYZ tile. */
+  /**
+   * A cached sub-source tile, fetched from upstream on a miss like any XYZ tile. The sub-source is
+   * an XYZ or PMTiles layer of its own (see {@link StyleSource#toTileLayer}), carrying the STYLE
+   * layer's ACL and expiration, and is answered like {@code /tilesZYX}.
+   */
   @GetMapping("/sources/{source}/{z}/{x}/{y}.{ext}")
-  ResponseEntity<?> sourceTile(
+  ResponseEntity<byte[]> sourceTile(
       @PathVariable("id") String id,
       @PathVariable("source") String source,
       @PathVariable("z") int z,
       @PathVariable("x") int x,
       @PathVariable("y") int y)
       throws IOException {
-    if (z < 0 || z > MAX_ZOOM || x < 0 || y < 0 || x >= (1L << z) || y >= (1L << z)) {
+    if (TileResponses.isOutsideGrid(z, x, y)) {
       return ResponseEntity.notFound().build();
     }
     Resolved r = resolve(id);
     Optional<StyleSource> src = r.manifest().sourceByDir(source);
     if (src.isEmpty()) return ResponseEntity.notFound().build();
     StyleSource styleSource = src.get();
-    var tileLayer = styleSource.toTileLayer(r.layer());
     Integer minZoom = styleSource.sourceInfo() != null ? styleSource.sourceInfo().minZoom() : null;
     if (z > styleSource.maxZoom() || (minZoom != null && z < minZoom)) {
       return ResponseEntity.notFound().build();
     }
-    // A sub-source is an XYZ or PMTiles layer of its own (see StyleSource.toTileLayer).
-    Optional<TileResult> result = tiles.getTile(tileLayer, z, x, y);
-    if (result.isEmpty()) return ResponseEntity.noContent().build();
-    TileResult tile = result.get();
-    HttpHeaders headers = new HttpHeaders();
-    headers.add(HttpHeaders.CONTENT_TYPE, tile.contentType());
-    headers.add(
-        HttpHeaders.CACHE_CONTROL,
-        visibility(r.layer()) + ", max-age=" + configuration.getDefaultCacheMaxAgeSeconds());
-    if (tile.gzipped()) {
-      headers.add(HttpHeaders.CONTENT_ENCODING, "gzip");
-    }
-    return new ResponseEntity<>(tile.data(), headers, HttpStatus.OK);
+    Layer tileLayer = styleSource.toTileLayer(r.layer());
+    return responses.respond(tileLayer, tiles.getTile(tileLayer, z, x, y), false);
   }
 
   @GetMapping({"/fonts/{fontstack}/{range}.pbf", "/styles/{style}/fonts/{fontstack}/{range}.pbf"})

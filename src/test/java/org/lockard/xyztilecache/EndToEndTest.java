@@ -197,11 +197,11 @@ class EndToEndTest {
   }
 
   @Test
-  void getTile_unknownLayer_returns400() {
+  void getTile_unknownLayer_returns404() {
     ResponseEntity<String> response =
         http.getForEntity("/tilesZYX/no-such-layer/1/0/0.png", String.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   @Test

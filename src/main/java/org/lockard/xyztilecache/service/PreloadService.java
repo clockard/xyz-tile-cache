@@ -131,7 +131,7 @@ public class PreloadService {
                 .collect(Collectors.toSet());
 
     if (validLayers.isEmpty()) {
-      return null;
+      throw new IllegalArgumentException("No valid layers selected.");
     }
     List<String> forbidden =
         validLayers.stream()
@@ -168,9 +168,7 @@ public class PreloadService {
     if (pmtilesLayer != null) {
       if (pmtilesLayer.urlTemplate() == null || pmtilesLayer.urlTemplate().isBlank()) {
         throw new IllegalArgumentException(
-            "VECTOR_PMTILES layer '"
-                + pmtilesLayer.effectiveId()
-                + "' has no urlTemplate configured");
+            "PMTiles layer '" + pmtilesLayer.effectiveId() + "' has no urlTemplate configured");
       }
       if (pmtilesDownloader.isDownloadInProgress()) {
         throw new IllegalStateException("A PMTiles download is already in progress");
@@ -320,10 +318,6 @@ public class PreloadService {
     xyzExecutor.submit(() -> runXyzPreload(preload, layers, bbox, tracker, cancelled));
   }
 
-  /**
-   * Runs the raster half of a preload and reports its outcome to {@code tracker}, which owns the
-   * status: a job that also has a PMTiles download is DONE only once that half has finished too.
-   */
   private static boolean servesZoom(Layer layer, int zoom) {
     return zoom >= layer.effectiveMinZoom() && zoom <= layer.maxZoom();
   }
@@ -376,6 +370,10 @@ public class PreloadService {
         .orElse(List.of());
   }
 
+  /**
+   * Runs the raster half of a preload and reports its outcome to {@code tracker}, which owns the
+   * status: a job that also has a PMTiles download is DONE only once that half has finished too.
+   */
   private void runXyzPreload(
       Preload preload,
       Set<String> layers,

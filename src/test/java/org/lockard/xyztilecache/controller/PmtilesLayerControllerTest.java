@@ -117,9 +117,9 @@ class PmtilesLayerControllerTest {
   }
 
   @Test
-  void getTile_unknownLayer_returns400(@Autowired MockMvc mvc) throws Exception {
+  void getTile_unknownLayer_returns404(@Autowired MockMvc mvc) throws Exception {
     mvc.perform(MockMvcRequestBuilders.get("/tilesZYX/no-such-layer/0/0/0.mvt"))
-        .andExpect(MockMvcResultMatchers.status().isBadRequest());
+        .andExpect(MockMvcResultMatchers.status().isNotFound());
   }
 
   @Test
