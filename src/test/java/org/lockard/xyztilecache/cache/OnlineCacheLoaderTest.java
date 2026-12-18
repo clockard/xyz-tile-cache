@@ -52,7 +52,7 @@ class OnlineCacheLoaderTest {
         new OnlineCacheLoader(
             configuration,
             tileWriter,
-            layerStore,
+            new LayerRuntimeRegistry(),
             new SimpleMeterRegistry(),
             new TileLayerResolver(layerStore, null),
             throttle,

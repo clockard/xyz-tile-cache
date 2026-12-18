@@ -13,7 +13,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
@@ -25,7 +25,6 @@ import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.service.StyleRewriter;
-import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -51,14 +50,13 @@ public class TileRenderer {
   public record Request(String style, String format, int tileSize, int scale, String version) {}
 
   private final XyzConfiguration configuration;
-  private final LayerStore layerStore;
+  private final LayerRuntimeRegistry runtime;
   private final HttpClient client;
   private final Cache<String, TileResult> memoryCache;
-  private final Map<String, LayerRuntimeState> renderStates = new ConcurrentHashMap<>();
 
-  public TileRenderer(XyzConfiguration configuration, LayerStore layerStore) {
+  public TileRenderer(XyzConfiguration configuration, LayerRuntimeRegistry runtime) {
     this.configuration = configuration;
-    this.layerStore = layerStore;
+    this.runtime = runtime;
     this.client =
         HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(Math.max(1, configuration.getTileTimeoutSeconds())))
@@ -147,10 +145,7 @@ public class TileRenderer {
   }
 
   private LayerRuntimeState stateFor(Layer layer) {
-    if (layer.sourceType() == Layer.SourceType.STYLE) {
-      return layerStore.getRuntimeState(layer.effectiveId());
-    }
-    return renderStates.computeIfAbsent(layer.effectiveId(), k -> new LayerRuntimeState());
+    return runtime.renderState(layer);
   }
 
   /** URL of the internal style the renderer loads, with the service token when one is set. */
@@ -213,7 +208,7 @@ public class TileRenderer {
   }
 
   private void evict(String layerId) {
-    renderStates.remove(layerId);
+    runtime.resetRenderState(layerId);
     if (memoryCache == null) return;
     String prefix = layerId + "/";
     memoryCache.asMap().keySet().removeIf(k -> k.startsWith(prefix));

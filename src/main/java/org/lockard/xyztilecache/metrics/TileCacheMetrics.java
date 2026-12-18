@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -35,13 +36,18 @@ public class TileCacheMetrics {
 
   private final MeterRegistry registry;
   private final LayerStore layerStore;
+  private final LayerRuntimeRegistry runtime;
   private final TileInventoryStore inventory;
   private final Map<String, List<Meter.Id>> perLayerMeters = new ConcurrentHashMap<>();
 
   public TileCacheMetrics(
-      MeterRegistry registry, LayerStore layerStore, TileInventoryStore inventory) {
+      MeterRegistry registry,
+      LayerStore layerStore,
+      LayerRuntimeRegistry runtime,
+      TileInventoryStore inventory) {
     this.registry = registry;
     this.layerStore = layerStore;
+    this.runtime = runtime;
     this.inventory = inventory;
   }
 
@@ -65,7 +71,7 @@ public class TileCacheMetrics {
     perLayerMeters.computeIfAbsent(
         layerId,
         id -> {
-          LayerRuntimeState state = layerStore.getRuntimeState(id);
+          LayerRuntimeState state = runtime.state(id);
           List<Meter.Id> ids = new ArrayList<>(4);
           ids.add(
               Gauge.builder(CACHED_TILES, inventory, inv -> inv.tiles(id))

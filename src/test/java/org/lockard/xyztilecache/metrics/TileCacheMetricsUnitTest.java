@@ -21,6 +21,7 @@ class TileCacheMetricsUnitTest {
   @org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir;
 
   private MeterRegistry registry;
+  private org.lockard.xyztilecache.cache.LayerRuntimeRegistry runtime;
   private LayerStore layerStore;
   private LayerRuntimeState osmState;
   private TileInventoryStore inventory;
@@ -29,6 +30,7 @@ class TileCacheMetricsUnitTest {
   @BeforeEach
   void setUp() {
     registry = new SimpleMeterRegistry();
+    runtime = new org.lockard.xyztilecache.cache.LayerRuntimeRegistry();
     layerStore = mock(LayerStore.class);
 
     Layer osm =
@@ -46,8 +48,7 @@ class TileCacheMetricsUnitTest {
             null);
 
     when(layerStore.getLayers()).thenReturn(Map.of("osm", osm));
-    osmState = new LayerRuntimeState();
-    when(layerStore.getRuntimeState("osm")).thenReturn(osmState);
+    osmState = runtime.state("osm");
 
     org.lockard.xyztilecache.config.XyzConfiguration inventoryConfig =
         new org.lockard.xyztilecache.config.XyzConfiguration();
@@ -58,7 +59,7 @@ class TileCacheMetricsUnitTest {
     } catch (java.io.IOException e) {
       throw new java.io.UncheckedIOException(e);
     }
-    metrics = new TileCacheMetrics(registry, layerStore, inventory);
+    metrics = new TileCacheMetrics(registry, layerStore, runtime, inventory);
     metrics.registerExistingLayers();
   }
 
@@ -87,8 +88,7 @@ class TileCacheMetricsUnitTest {
 
   @Test
   void onLayerChanged_addedRegistersGauges_removedUnregisters() {
-    LayerRuntimeState newState = new LayerRuntimeState();
-    when(layerStore.getRuntimeState("new")).thenReturn(newState);
+    LayerRuntimeState newState = runtime.state("new");
 
     metrics.onLayerChanged(new LayerChangedEvent("new", LayerChangedEvent.Kind.ADDED));
     assertThat(registry.find(TileCacheMetrics.CACHED_TILES).tag("layer", "new").gauge())

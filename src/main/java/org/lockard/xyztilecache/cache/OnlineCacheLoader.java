@@ -21,7 +21,6 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.service.HttpFetcher;
-import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -34,7 +33,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
   static final String THROTTLED_COUNTER = "xyz_upstream_throttled_total";
 
   private final XyzConfiguration configuration;
-  private final LayerStore layerStore;
+  private final LayerRuntimeRegistry runtime;
   private final TileLayerResolver resolver;
 
   private final DiskTileReader disk;
@@ -52,7 +51,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
   public OnlineCacheLoader(
       final XyzConfiguration configuration,
       final TileWriter tileWriter,
-      final LayerStore layerStore,
+      final LayerRuntimeRegistry runtime,
       final MeterRegistry meterRegistry,
       final TileLayerResolver resolver,
       final UpstreamThrottle throttle,
@@ -61,7 +60,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     this.http = http;
     this.configuration = configuration;
     this.throttle = throttle;
-    this.layerStore = layerStore;
+    this.runtime = runtime;
     this.resolver = resolver;
     disk = new DiskTileReader(configuration, storage, resolver);
     this.tileWriter = tileWriter;
@@ -101,7 +100,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     }
 
     String layerId = layer.effectiveId();
-    LayerRuntimeState state = layerStore.getRuntimeState(layerId);
+    LayerRuntimeState state = runtime.state(layerId);
     final var requestStrategy = state.requestStrategy();
     if (requestStrategy == Layer.RequestStrategy.PROCEED) {
       return loadOnlineOrStale(tile, fetched, state, staleBytes);

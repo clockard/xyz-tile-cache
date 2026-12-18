@@ -6,6 +6,7 @@ import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.List;
 import org.lockard.xyztilecache.cache.CacheEvictionService;
+import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StatsResponse;
@@ -33,6 +34,7 @@ class StatsController {
 
   private final XyzConfiguration configuration;
   private final LayerStore layerStore;
+  private final LayerRuntimeRegistry runtime;
   private final LayerAccessService layerAccessService;
   private final TileInventoryScanner inventoryScanner;
   private final TileInventoryStore inventory;
@@ -41,6 +43,7 @@ class StatsController {
   StatsController(
       XyzConfiguration configuration,
       LayerStore layerStore,
+      LayerRuntimeRegistry runtime,
       LayerAccessService layerAccessService,
       TileInventoryScanner inventoryScanner,
       TileInventoryStore inventory,
@@ -48,6 +51,7 @@ class StatsController {
     this.evictionService = evictionService;
     this.configuration = configuration;
     this.layerStore = layerStore;
+    this.runtime = runtime;
     this.layerAccessService = layerAccessService;
     this.inventoryScanner = inventoryScanner;
     this.inventory = inventory;
@@ -66,7 +70,7 @@ class StatsController {
 
   private StatsResponse.LayerStats layerStats(Layer layer) {
     String id = layer.effectiveId();
-    var state = layerStore.getRuntimeState(id);
+    var state = runtime.state(id);
     return new StatsResponse.LayerStats(
         id,
         state.getTilesServed(),

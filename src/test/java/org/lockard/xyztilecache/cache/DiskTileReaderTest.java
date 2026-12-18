@@ -56,12 +56,26 @@ class DiskTileReaderTest {
 
   private static XyzLayer layer(int expirationMinutes) {
     return TestLayers.xyzLayer(
-        "test", "test", null, null, 22, 0, expirationMinutes, List.of(), List.of(), Map.of(), null);
+        "test",
+        "test",
+        "https://example.com/{z}/{x}/{y}.png",
+        null,
+        22,
+        0,
+        expirationMinutes,
+        List.of(),
+        List.of(),
+        Map.of(),
+        null);
   }
 
   /** Installs the "test" layer with the given expiration and returns its 3/1/2 tile key. */
   private Tile tile(int expirationMinutes) {
-    layerStore.getLayers().put("test", layer(expirationMinutes));
+    try {
+      layerStore.updateLayer("test", layer(expirationMinutes));
+    } catch (java.io.IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    }
     return new Tile("test", 1, 2, 3);
   }
 

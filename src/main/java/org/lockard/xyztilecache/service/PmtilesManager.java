@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.lockard.xyztilecache.cache.TileLayerResolver;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
@@ -65,6 +66,7 @@ public class PmtilesManager {
   private final HttpFetcher http;
   private final PmtilesSourceUrls sourceUrls;
   private final TileStorage storage;
+  private final TileLayerResolver resolver;
 
   public PmtilesManager(
       LayerStore layerStore,
@@ -72,8 +74,10 @@ public class PmtilesManager {
       StyleFiles styleFiles,
       HttpFetcher http,
       PmtilesSourceUrls sourceUrls,
-      TileStorage storage) {
+      TileStorage storage,
+      TileLayerResolver resolver) {
     this.storage = storage;
+    this.resolver = resolver;
     this.http = http;
     this.sourceUrls = sourceUrls;
     this.layerStore = layerStore;
@@ -121,18 +125,10 @@ public class PmtilesManager {
   }
 
   /** The PMTiles layer for a STYLE sub-source id, if that source exists and is a PMTiles one. */
+  /** A STYLE layer's PMTiles sub-source, as a PMTiles layer under its composite id. */
   private Optional<Layer> styleSourceLayer(String compositeId) {
-    if (styleFiles == null) return Optional.empty();
-    return StyleSource.parseCompositeId(compositeId)
-        .flatMap(
-            p ->
-                layerStore.getLayers().get(p[0]) instanceof StyleLayer parent
-                    ? styleFiles
-                        .manifest(p[0])
-                        .flatMap(m -> m.sourceByDir(p[1]))
-                        .filter(StyleSource::isPmtiles)
-                        .map(s -> s.toTileLayer(parent))
-                    : Optional.empty());
+    if (StyleSource.parseCompositeId(compositeId).isEmpty()) return Optional.empty();
+    return resolver.resolve(compositeId).filter(l -> l.sourceType() == Layer.SourceType.PMTILES);
   }
 
   public void initLayer(Layer layer) {

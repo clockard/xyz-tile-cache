@@ -229,8 +229,8 @@ class StyleLayerUnitTest {
     assertThat(resolver.resolve("chart/sources/nope")).isEmpty();
     assertThat(resolver.resolve("other/sources/x")).isEmpty();
     assertThat(resolver.resolve("chart")).containsSame(parent);
-    assertThat(resolver.ownerId("chart/sources/seascape-vector")).isEqualTo("chart");
-    assertThat(resolver.ownerId("plain")).isEqualTo("plain");
+    assertThat(StyleSource.ownerId("chart/sources/seascape-vector")).isEqualTo("chart");
+    assertThat(StyleSource.ownerId("plain")).isEqualTo("plain");
     assertThat(new TileLayerResolver(store, null).resolve("chart/sources/seascape-vector"))
         .isEmpty();
   }

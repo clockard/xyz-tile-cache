@@ -2,6 +2,7 @@ package org.lockard.xyztilecache.store;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,8 +15,6 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
-import org.lockard.xyztilecache.model.LayerRuntimeState;
-import org.lockard.xyztilecache.model.StyleSource;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -41,7 +40,6 @@ public class LayerStore extends JsonFileStore<Layer> {
   private final ApplicationEventPublisher eventPublisher;
 
   private final Map<String, Layer> layers = new ConcurrentHashMap<>();
-  private final Map<String, LayerRuntimeState> runtimeStates = new ConcurrentHashMap<>();
 
   public LayerStore(
       XyzConfiguration configuration,
@@ -61,12 +59,9 @@ public class LayerStore extends JsonFileStore<Layer> {
 
   // ── CRUD ──────────────────────────────────────────────────────────────────
 
+  /** The layers by id; a read-only view (change them with add/update/removeLayer). */
   public Map<String, Layer> getLayers() {
-    return layers;
-  }
-
-  public LayerRuntimeState getRuntimeState(String id) {
-    return runtimeStates.computeIfAbsent(id, k -> new LayerRuntimeState());
+    return Collections.unmodifiableMap(layers);
   }
 
   public Optional<Layer> getLayer(String id) {
@@ -114,7 +109,6 @@ public class LayerStore extends JsonFileStore<Layer> {
           if (this.layers.remove(id) == null) {
             throw new NoSuchElementException("Layer '" + id + "' not found.");
           }
-          this.runtimeStates.keySet().removeIf(k -> StyleSource.ownerId(k).equals(id));
         });
     logger.info("Removed layer '{}'.", id);
     eventPublisher.publishEvent(new LayerChangedEvent(id, LayerChangedEvent.Kind.REMOVED));
@@ -146,8 +140,6 @@ public class LayerStore extends JsonFileStore<Layer> {
   protected void applyLoaded(List<Layer> loaded) {
     this.layers.clear();
     loaded.forEach(l -> this.layers.put(l.effectiveId(), l));
-    // Keyed by tile layer id: STYLE sub-sources ("{id}/sources/{dir}") live as long as their layer.
-    this.runtimeStates.keySet().removeIf(id -> !this.layers.containsKey(StyleSource.ownerId(id)));
   }
 
   @Override
