@@ -25,7 +25,7 @@ class ConversionFailureMessageTest {
     TileInventoryStore inventory =
         new TileInventoryStore(configuration, new tools.jackson.databind.ObjectMapper());
     inventory.init();
-    return new PmtilesUploadService(configuration, converter, null, inventory);
+    return new PmtilesUploadService(configuration, converter, null, inventory, null);
   }
 
   /** A file carrying SQLite's header, so the upload is routed to conversion. */
