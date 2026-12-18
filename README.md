@@ -109,6 +109,24 @@ xyz:
 
 `layerSyncSeconds` is used when more than one instance of the proxy shares the same `baseTileDirectory` (e.g. behind a load balancer with a shared volume). All layer mutations are persisted to `{baseTileDirectory}/layers.json`; each instance polls the file at this interval and reconciles its in-memory layer map. Changes to a layer's files made on one instance (a cache purge, an import, a style refresh, an uploaded or extracted PMTiles archive) reach the others at the same interval: until then they may still serve what they hold in memory.
 
+#### Several instances on one directory
+
+Any number of instances may share a `baseTileDirectory`; no sticky sessions are needed.
+
+| | Shared (every instance sees it) | Per instance |
+|---|---|---|
+| Layers, tiles, archives, styles | `layers.json` and the layer directories | the in-memory tile cache (follows within one sync interval) |
+| Preloads | `preloads.json`: status, and tile counts written every sync interval by the instance running the job | the job itself, and its live counts |
+| Exports | `exports.json` and the finished file (`.exports/{instance}/`): status and download work on any instance, at once | the job itself |
+| Geocoder areas | `geocoder-areas.json` and the indexes | the build, and its `progress` (reported only by the instance building) |
+| API tokens | `api-tokens.json` | |
+| Serve counters, circuit breakers, rate limits | | all of them |
+
+- **A job runs on the instance that accepted it.** Each instance has an id for its lifetime and rewrites `{baseTileDirectory}/.instances/{id}` every `layerSyncSeconds`; jobs record the id of their instance. An instance that shut down, or has not written its file for three intervals, is gone.
+- **Only the jobs of an instance that is gone are closed**, at the start of any instance and every sync interval: its `PENDING`/`RUNNING` preloads become `FAILED`, its unfinished geocoder builds become `FAILED` (or `READY` again when an earlier index still serves), and its exports are removed with their files. A starting instance leaves the jobs and files of running instances alone. After a crash (no clean shutdown) this takes three intervals; records written by versions without instance ids are closed at the next start.
+- **Deleting works from any instance**: a preload or geocoder area deleted on one instance stops on the instance running it within one sync interval. (A download that has stalled completely stops when its connection does.)
+- Keep the hosts' `layerSyncSeconds` the same. Liveness compares file times written by the shared file system, so the hosts' clocks do not need to agree.
+
 ### Authentication
 
 ```yaml
@@ -751,7 +769,7 @@ For larger areas use a protomaps vector layer. If the area is too large (too man
 - `status` — `PENDING` → `RUNNING` → `DONE` / `FAILED`. `errorMessage` is set on `FAILED`.
 - `progress` — raster tile counts, live while the job runs and frozen at its final values afterward. A tile whose fetch errors is counted in `failedTiles` and is *not* retried, so it still counts toward `percentComplete`. `progress` is `null` for vector-only preloads (a `pmtiles extract` reports no intermediate progress) and for preloads created before this field existed.
 - A job mixing raster and `PMTILES` layers reaches `DONE` only once *both* halves finish, and `FAILED` if either one does. Its `progress` covers the raster tiles only, so it can read 100% while the vector extract is still running — `status` is the authoritative signal.
-- Counts are held in memory while a job runs and persisted to `preloads.json` when it finishes, so polling does not rewrite the file per tile. Nothing resumes a preload across a restart, so any job still `PENDING`/`RUNNING` at startup is marked `FAILED`.
+- Counts are held in memory while a job runs and persisted to `preloads.json` every `layerSyncSeconds` and when it finishes, so polling does not rewrite the file per tile, and another instance on the same directory reports counts at most one interval old. Nothing resumes a preload when the instance running it stops, so a job still `PENDING`/`RUNNING` whose instance is gone is marked `FAILED` (see [Several instances on one directory](#several-instances-on-one-directory)).
 - The list endpoint returns the same fields for every visible preload.
 
 If `layers` includes a `PMTILES` layer, the proxy runs `pmtiles extract` against that layer's `urlTemplate` to materialize a PMTiles bundle covering the bounding box (capped at `maxZoom`) and writes it under `{baseTileDirectory}/{layerId}/`. Only one vector download runs at a time.
@@ -805,7 +823,7 @@ For `mbtiles` and `pmtiles`, each layer's cached `{z}/{x}/{y}` tiles in the bbox
 { "id": "a1b2c3d4-...", "status": "PENDING", "filename": "tile-export-20260101-120000.zip", "error": null }
 ```
 
-`status` cycles through `PENDING → RUNNING → DONE` (or `FAILED`). Poll `GET /exports/{id}` until `status` is `DONE`, then fetch the file from `GET /exports/{id}/download`. The download response is `Content-Type: application/zip` (`application/vnd.sqlite3` for a single `.mbtiles`, `application/vnd.pmtiles` for a single `.pmtiles`); the job entry is deleted after a successful download.
+`status` cycles through `PENDING → RUNNING → DONE` (or `FAILED`). Poll `GET /exports/{id}` until `status` is `DONE`, then fetch the file from `GET /exports/{id}/download`. The download response is `Content-Type: application/zip` (`application/vnd.sqlite3` for a single `.mbtiles`, `application/vnd.pmtiles` for a single `.pmtiles`); the job entry is deleted after a successful download. Jobs are recorded in `{baseTileDirectory}/exports.json`, so with several instances the status and the download can be asked of any of them; an export is removed when the instance that ran it stops.
 
 #### Export zip layout
 
