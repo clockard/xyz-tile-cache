@@ -11,6 +11,8 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.slf4j.Logger;
@@ -38,11 +40,15 @@ public abstract class JsonFileStore<T> {
 
   /**
    * In-JVM serialization for {@link FileChannel#lock()}. Without this, two threads in the same JVM
-   * calling {@code lockChannel.lock()} concurrently trigger {@link
+   * calling {@code lock()} on one file concurrently trigger {@link
    * java.nio.channels.OverlappingFileLockException} — the file lock is per-process, so the JVM
-   * refuses overlapping in-process holds rather than blocking.
+   * refuses overlapping in-process holds rather than blocking. One lock per lock file, not per
+   * store: two application contexts in one JVM (the multi-instance tests) then take turns like two
+   * processes do.
    */
-  private final ReentrantLock inProcessLock = new ReentrantLock();
+  private static final Map<Path, ReentrantLock> IN_PROCESS_LOCKS = new ConcurrentHashMap<>();
+
+  private ReentrantLock inProcessLock;
 
   protected JsonFileStore(XyzConfiguration configuration, ObjectMapper objectMapper) {
     this.configuration = configuration;
@@ -54,12 +60,13 @@ public abstract class JsonFileStore<T> {
     Path baseDir = Paths.get(configuration.getBaseTileDirectory());
     Files.createDirectories(baseDir);
     jsonPath = baseDir.resolve(fileName());
+    Path lockPath = baseDir.resolve(lockFileName());
+    inProcessLock =
+        IN_PROCESS_LOCKS.computeIfAbsent(
+            lockPath.toAbsolutePath().normalize(), p -> new ReentrantLock());
     lockChannel =
         FileChannel.open(
-            baseDir.resolve(lockFileName()),
-            StandardOpenOption.CREATE,
-            StandardOpenOption.READ,
-            StandardOpenOption.WRITE);
+            lockPath, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
 
     inProcessLock.lock();
     try (FileLock ignored = lockChannel.lock()) {
