@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.pmtiles;
+package org.lockard.xyztilecache.pmtilessource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.TileResult;
+import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 
 class PmtilesTileCacheTest {

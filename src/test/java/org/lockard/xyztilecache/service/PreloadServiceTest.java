@@ -29,6 +29,7 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.style.StyleFiles;

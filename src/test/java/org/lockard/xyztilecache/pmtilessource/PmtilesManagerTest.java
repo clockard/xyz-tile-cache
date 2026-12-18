@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.pmtilessource;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;

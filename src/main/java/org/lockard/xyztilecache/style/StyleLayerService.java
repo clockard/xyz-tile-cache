@@ -18,7 +18,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.Tile;
-import org.lockard.xyztilecache.service.PmtilesManager;
+import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.tools.FileOps;

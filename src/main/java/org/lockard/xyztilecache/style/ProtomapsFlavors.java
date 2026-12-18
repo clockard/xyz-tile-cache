@@ -15,7 +15,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
-import org.lockard.xyztilecache.service.PmtilesManager;
+import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;

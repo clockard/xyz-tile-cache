@@ -3,7 +3,7 @@ package org.lockard.xyztilecache.controller;
 import java.io.IOException;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
-import org.lockard.xyztilecache.service.PmtilesUploadService;
+import org.lockard.xyztilecache.pmtilessource.PmtilesUploadService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;

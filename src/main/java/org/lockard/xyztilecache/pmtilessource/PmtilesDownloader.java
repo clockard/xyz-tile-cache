@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.pmtilessource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.service.PreloadService;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.ExternalTool;

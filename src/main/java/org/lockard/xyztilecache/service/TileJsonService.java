@@ -7,6 +7,7 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileSourceInfo;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
+import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.springframework.stereotype.Service;
 
 /**

@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.service;
+package org.lockard.xyztilecache.pmtilessource;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -25,9 +25,9 @@ import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
-import org.lockard.xyztilecache.pmtiles.PmtilesTileCache;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtiles.RemotePmtilesReader;
+import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.style.StyleFiles;
 import org.lockard.xyztilecache.style.StyleSource;
