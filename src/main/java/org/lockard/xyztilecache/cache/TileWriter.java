@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileFileLayer;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.tools.FileOps;
@@ -127,8 +128,10 @@ public class TileWriter {
   }
 
   Path toPath(final Tile tile) {
-    var layer = resolver.resolve(tile.layerId()).orElse(null);
-    String ext = layer != null ? layer.tileFileExtension() : "png";
+    String ext =
+        resolver.resolve(tile.layerId()).orElse(null) instanceof TileFileLayer files
+            ? files.tileFileExtension()
+            : "png";
     return storage.tileFile(tile.layerId(), tile.z(), tile.x(), tile.y(), ext);
   }
 }

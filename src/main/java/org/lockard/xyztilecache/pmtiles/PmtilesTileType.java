@@ -1,5 +1,8 @@
 package org.lockard.xyztilecache.pmtiles;
 
+import java.util.Optional;
+import org.lockard.xyztilecache.model.TileFormat;
+
 /**
  * What a PMTiles archive holds, from the {@code tile_type} byte in its v3 header.
  *
@@ -7,40 +10,53 @@ package org.lockard.xyztilecache.pmtiles;
  * file rather than of any individual tile — which is what lets a layer settle on a single type and
  * reject archives that disagree.
  *
- * <p>MVT keeps the {@code application/x-protobuf} content type this cache has always served for
- * vector tiles. The registered type is {@code application/vnd.mapbox-vector-tile}, but clients are
- * already consuming the former and it costs nothing to stay compatible.
+ * <p>Extensions and content types are {@link TileFormat}'s; {@link #UNKNOWN} has no format and is
+ * served as opaque bytes.
  */
 public enum PmtilesTileType {
-  UNKNOWN(0, "application/octet-stream", "bin"),
-  MVT(1, "application/x-protobuf", "pbf"),
-  PNG(2, "image/png", "png"),
-  JPEG(3, "image/jpeg", "jpg"),
-  WEBP(4, "image/webp", "webp"),
-  AVIF(5, "image/avif", "avif");
+  UNKNOWN(0, null),
+  MVT(1, TileFormat.MVT),
+  PNG(2, TileFormat.PNG),
+  JPEG(3, TileFormat.JPEG),
+  WEBP(4, TileFormat.WEBP),
+  AVIF(5, TileFormat.AVIF);
+
+  /** Content type of tiles of an unknown type. */
+  public static final String UNKNOWN_CONTENT_TYPE = "application/octet-stream";
 
   private final int headerValue;
-  private final String contentType;
-  private final String extension;
+  private final TileFormat format;
 
-  PmtilesTileType(int headerValue, String contentType, String extension) {
+  PmtilesTileType(int headerValue, TileFormat format) {
     this.headerValue = headerValue;
-    this.contentType = contentType;
-    this.extension = extension;
+    this.format = format;
   }
 
   public int headerValue() {
     return headerValue;
   }
 
-  /** Content type to serve tiles of this kind under. */
-  public String contentType() {
-    return contentType;
+  /** The format of tiles of this kind; empty for {@link #UNKNOWN}. */
+  public Optional<TileFormat> format() {
+    return Optional.ofNullable(format);
   }
 
-  /** Extension used for individually cached tiles of this kind on disk. */
+  /** Content type to serve tiles of this kind under. */
+  public String contentType() {
+    return format == null ? UNKNOWN_CONTENT_TYPE : format.contentType();
+  }
+
+  /** Extension of individually cached tiles of this kind ({@code bin} for {@link #UNKNOWN}). */
   public String extension() {
-    return extension;
+    return format == null ? "bin" : format.extension();
+  }
+
+  /** The type that holds tiles of {@code format}; {@link #UNKNOWN} for one PMTiles cannot. */
+  public static PmtilesTileType of(TileFormat format) {
+    for (PmtilesTileType type : values()) {
+      if (type.format == format) return type;
+    }
+    return UNKNOWN;
   }
 
   public boolean isVector() {

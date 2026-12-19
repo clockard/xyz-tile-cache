@@ -390,6 +390,11 @@ public final class GeocoderTestData {
                 new org.lockard.xyztilecache.model.TileResult(
                     data, false, "application/x-protobuf"));
       }
+
+      @Override
+      public boolean isVector(org.lockard.xyztilecache.model.Layer layer) {
+        return true;
+      }
     };
   }
 
@@ -422,15 +427,10 @@ public final class GeocoderTestData {
     org.lockard.xyztilecache.store.LayerStore layers =
         org.mockito.Mockito.mock(org.lockard.xyztilecache.store.LayerStore.class);
     org.mockito.Mockito.when(layers.getLayers()).thenReturn(Map.of("vec", vectorLayer()));
-    org.lockard.xyztilecache.service.TileJsonService tileJson =
-        org.mockito.Mockito.mock(org.lockard.xyztilecache.service.TileJsonService.class);
-    org.mockito.Mockito.when(tileJson.isVector(org.mockito.ArgumentMatchers.any()))
-        .thenReturn(true);
     VectorTilesConnector connector =
         new VectorTilesConnector(
             layers,
             vectorHandler(),
-            tileJson,
             new org.lockard.xyztilecache.config.XyzConfiguration(),
             org.mockito.Mockito.mock(org.lockard.xyztilecache.service.PreloadService.class));
     try (GeocoderIndex.Writer writer = GeocoderIndex.writer(index)) {

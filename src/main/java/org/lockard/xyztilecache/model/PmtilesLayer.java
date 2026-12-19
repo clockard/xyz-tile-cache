@@ -48,11 +48,6 @@ public record PmtilesLayer(
   }
 
   @Override
-  public String tileFileExtension() {
-    return "pbf";
-  }
-
-  @Override
   public PmtilesLayer withId(String newId) {
     return new PmtilesLayer(
         newId,

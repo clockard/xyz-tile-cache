@@ -110,11 +110,6 @@ public record StyleLayer(
   }
 
   @Override
-  public String tileFileExtension() {
-    return format;
-  }
-
-  @Override
   public StyleLayer withId(String newId) {
     return new StyleLayer(
         newId,

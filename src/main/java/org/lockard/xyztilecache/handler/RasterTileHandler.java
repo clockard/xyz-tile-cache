@@ -6,9 +6,9 @@ import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import org.lockard.xyztilecache.cache.StaleTileException;
 import org.lockard.xyztilecache.cache.TileAccessRecorder;
-import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileFileLayer;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.style.StyleSource;
@@ -31,7 +31,7 @@ public class RasterTileHandler {
     this.accessRecorder = accessRecorder;
   }
 
-  public Optional<TileResult> getTile(Layer layer, int z, int x, int y) throws IOException {
+  public Optional<TileResult> getTile(TileFileLayer layer, int z, int x, int y) throws IOException {
     try {
       Tile tile = new Tile(layer.effectiveId(), x, y, z);
       byte[] data = tileCache.get(tile);
@@ -68,7 +68,7 @@ public class RasterTileHandler {
    * when the upstream stored them that way (the controller then sets {@code Content-Encoding});
    * image layers are sniffed from their magic bytes.
    */
-  static TileResult toResult(Layer layer, byte[] data) {
+  static TileResult toResult(TileFileLayer layer, byte[] data) {
     if (TileFormat.isGzip(data)) {
       return new TileResult(data, true, MVT_CONTENT_TYPE);
     }

@@ -45,7 +45,6 @@ class StyleLayerUnitTest {
     assertThat(l.tileSize()).isEqualTo(256);
     assertThat(l.scale()).isEqualTo(1);
     assertThat(l.maxZoom()).isEqualTo(22);
-    assertThat(l.tileFileExtension()).isEqualTo("png");
     assertThat(l.sourceType()).isEqualTo(Layer.SourceType.STYLE);
     assertThat(l.withId("q").id()).isEqualTo("q");
     assertThat(

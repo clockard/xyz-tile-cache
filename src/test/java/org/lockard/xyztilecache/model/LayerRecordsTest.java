@@ -161,7 +161,6 @@ class LayerRecordsTest {
     PmtilesLayer layer =
         TestLayers.pmtilesLayer("v", "V", "f.pmtiles", null, 10, 0, 0, List.of(), List.of());
     assertThat(layer.sourceType()).isEqualTo(Layer.SourceType.PMTILES);
-    assertThat(layer.tileFileExtension()).isEqualTo("pbf");
     assertThat(layer.isPublic()).isTrue();
     assertThat(layer.withId("renamed").id()).isEqualTo("renamed");
   }

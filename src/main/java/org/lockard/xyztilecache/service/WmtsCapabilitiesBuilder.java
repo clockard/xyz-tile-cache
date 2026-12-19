@@ -2,6 +2,7 @@ package org.lockard.xyztilecache.service;
 
 import java.util.Collection;
 import java.util.Locale;
+import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.springframework.stereotype.Service;
@@ -25,10 +26,10 @@ public class WmtsCapabilitiesBuilder {
   /** Max zoom level emitted in the TileMatrixSet. */
   private static final int MATRIX_MAX_ZOOM = 22;
 
-  private final TileJsonService tileJson;
+  private final TileService tiles;
 
-  public WmtsCapabilitiesBuilder(TileJsonService tileJson) {
-    this.tileJson = tileJson;
+  public WmtsCapabilitiesBuilder(TileService tiles) {
+    this.tiles = tiles;
   }
 
   /** Capabilities for {@code layers}, appending {@code tileQuery} to every tile URL. */
@@ -79,7 +80,7 @@ public class WmtsCapabilitiesBuilder {
     String id = layer.effectiveId();
     String title = layer.name() != null ? layer.name() : id;
     String mime = mimeFor(layer);
-    String ext = tileJson.extension(layer);
+    String ext = tiles.extension(layer);
     int maxZoom = Math.min(layer.maxZoom(), MATRIX_MAX_ZOOM);
 
     sb.append("    <Layer>\n")
@@ -177,7 +178,7 @@ public class WmtsCapabilitiesBuilder {
 
   /** Content type advertised for a layer (the registered vector-tile type for MVT). */
   private String mimeFor(Layer layer) {
-    return TileFormat.fromExtension(tileJson.extension(layer))
+    return TileFormat.fromExtension(tiles.extension(layer))
         .map(TileFormat::capabilitiesType)
         .orElse("application/octet-stream");
   }
