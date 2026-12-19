@@ -17,14 +17,14 @@ import org.springframework.context.annotation.Configuration;
 public class TileCacheConfig {
 
   @Bean
-  static LoadingCache<Tile, byte[]> tileCache(
-      CacheLoader<Tile, byte[]> cacheLoader,
+  static LoadingCache<Tile, CachedTile> tileCache(
+      CacheLoader<Tile, CachedTile> cacheLoader,
       XyzConfiguration configuration,
       MeterRegistry meterRegistry) {
-    LoadingCache<Tile, byte[]> cache =
+    LoadingCache<Tile, CachedTile> cache =
         Caffeine.newBuilder()
             .maximumWeight(configuration.getTileCacheBytes())
-            .<Tile, byte[]>weigher((k, v) -> v.length)
+            .<Tile, CachedTile>weigher((k, v) -> v.data().length)
             .recordStats()
             .build(cacheLoader);
     CaffeineCacheMetrics.monitor(meterRegistry, cache, "xyz_tile_cache");

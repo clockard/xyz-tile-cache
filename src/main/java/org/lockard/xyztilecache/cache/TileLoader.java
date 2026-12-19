@@ -11,22 +11,31 @@ import java.net.URISyntaxException;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.lockard.xyztilecache.cache.DiskTileReader.DiskTile;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.FetchedLayer;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileFileLayer;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+/**
+ * The memory cache's only loader: a tile comes from disk, else from the layer's source (unless the
+ * runtime offline flag is set), else an expired disk copy is served as stale when the source fails
+ * or is blocked. No tile is {@link TileNotFoundException}; a failed source {@link
+ * TileSourceException}, a blocked one {@link UpstreamUnavailableException}.
+ */
 @Component
-public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
-  private static final Logger LOGGER = LoggerFactory.getLogger(OnlineCacheLoader.class);
+public class TileLoader implements CacheLoader<Tile, CachedTile> {
+  private static final Logger LOGGER = LoggerFactory.getLogger(TileLoader.class);
 
   static final String UPSTREAM_FETCH_TIMER = "xyz_upstream_fetch_seconds";
   static final String THROTTLED_COUNTER = "xyz_upstream_throttled_total";
@@ -47,7 +56,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
 
   private final ConcurrentMap<String, CountDownLatch> retryLatches = new ConcurrentHashMap<>();
 
-  public OnlineCacheLoader(
+  public TileLoader(
       final XyzConfiguration configuration,
       final TileWriter tileWriter,
       final LayerRuntimeRegistry runtime,
@@ -61,34 +70,34 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     this.throttle = throttle;
     this.runtime = runtime;
     this.resolver = resolver;
-    disk = new DiskTileReader(configuration, storage, resolver);
+    disk = new DiskTileReader(configuration, storage);
     this.tileWriter = tileWriter;
     this.meterRegistry = meterRegistry;
   }
 
   @Override
-  public byte[] load(final Tile tile) throws InterruptedException, IOException {
-    final Layer layer = resolver.resolve(tile.layerId()).orElse(null);
-    if (layer == null) {
-      throw new TileNotFoundException("Layer %s is not configured.".formatted(tile.layerId()));
+  public CachedTile load(final Tile tile) throws InterruptedException, IOException {
+    if (!(resolver.resolve(tile.layerId()).orElse(null) instanceof TileFileLayer layer)) {
+      // PMTiles and STYLE layers are served by their own handlers.
+      throw new TileNotFoundException(
+          "Layer %s is not configured, or keeps no tile files.".formatted(tile.layerId()));
     }
 
     byte[] staleBytes = null;
     try {
-      final var fileBytes = disk.load(tile);
-      LOGGER.debug("Tile {} found in local file cache.", tile);
-      return fileBytes;
-    } catch (TileExpiredException e) {
-      // Keep the expired bytes around: if the source turns out to be unavailable, serving stale
-      // beats answering 404/503 for a tile we actually have.
-      staleBytes = e.staleData();
-      LOGGER.debug("Tile {} on disk is expired; refreshing from source.", tile);
-    } catch (Exception e) {
-      LOGGER.debug("Failed to load tile {} from local file cache.", tile, e);
+      Optional<DiskTile> onDisk = disk.load(tile, layer);
+      if (onDisk.isPresent() && !onDisk.get().expired()) {
+        LOGGER.debug("Tile {} found in local file cache.", tile);
+        return CachedTile.fresh(onDisk.get().data());
+      }
+      // Keep expired bytes around: if the source turns out to be unavailable, serving stale
+      // beats answering 502/503 for a tile we actually have.
+      staleBytes = onDisk.map(DiskTile::data).orElse(null);
+    } catch (IOException e) {
+      LOGGER.debug("Failed to read tile {} from the local file cache.", tile, e);
     }
 
     if (!(layer instanceof FetchedLayer fetched)) {
-      // LOCAL tiles are only on disk; PMTiles and STYLE layers are served by their own handlers.
       throw new TileNotFoundException(
           "Tile %s is not on disk, and %s layers have no source to fetch it from."
               .formatted(tile, layer.sourceType()));
@@ -106,7 +115,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       return loadOnlineOrStale(tile, fetched, state, staleBytes);
     }
     if (requestStrategy == RequestStrategy.BLOCK) {
-      throw blockedOrStale(layerId, staleBytes);
+      return blockedOrStale(layerId, staleBytes);
     }
 
     // RETRY: one thread probes the source; concurrent callers wait on a latch and then re-read
@@ -132,36 +141,38 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     if (after == RequestStrategy.PROCEED) {
       return loadOnlineOrStale(tile, fetched, state, staleBytes);
     }
-    throw blockedOrStale(layerId, staleBytes);
+    return blockedOrStale(layerId, staleBytes);
   }
 
   /**
-   * Fetches from the source; if the fetch fails and expired disk bytes exist, throws {@link
-   * StaleTileException} so the handler serves them without caching. A source that answers it has no
-   * tile ({@link TileNotFoundException}) does not resurrect a stale copy.
+   * Fetches from the source; if the fetch fails and expired disk bytes exist, answers them as
+   * stale. A source that answers it has no tile ({@link TileNotFoundException}) does not resurrect
+   * a stale copy.
    */
-  private byte[] loadOnlineOrStale(
+  private CachedTile loadOnlineOrStale(
       final Tile tile,
       final FetchedLayer layer,
       final LayerRuntimeState state,
       final byte[] staleBytes)
       throws InterruptedException, IOException {
     try {
-      return loadTileOnline(tile, layer, state);
+      return CachedTile.fresh(loadTileOnline(tile, layer, state));
     } catch (IOException e) {
       if (staleBytes != null) {
         LOGGER.debug("Upstream failed for {}; serving stale disk tile.", tile);
-        throw new StaleTileException(staleBytes, e);
+        return CachedTile.stale(staleBytes);
       }
       throw e;
     }
   }
 
-  private IOException blockedOrStale(final String layerId, final byte[] staleBytes) {
-    UpstreamUnavailableException blocked =
-        new UpstreamUnavailableException(
-            "Source for layer %s is temporarily blocked.".formatted(layerId));
-    return staleBytes != null ? new StaleTileException(staleBytes, blocked) : blocked;
+  private CachedTile blockedOrStale(final String layerId, final byte[] staleBytes)
+      throws UpstreamUnavailableException {
+    if (staleBytes != null) {
+      return CachedTile.stale(staleBytes);
+    }
+    throw new UpstreamUnavailableException(
+        "Source for layer %s is temporarily blocked.".formatted(layerId));
   }
 
   private byte[] loadTileOnline(
@@ -210,7 +221,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       if (tileData != null && tileData.length > 0) {
         state.sourceSucceeded();
         sample.stop(upstreamTimer(layer.effectiveId(), "success"));
-        tileWriter.storeTile(tile, tileData);
+        tileWriter.storeTile(tile, layer, tileData);
         return tileData;
       }
       // Empty body: the source answered but has no tile — also not a source failure.

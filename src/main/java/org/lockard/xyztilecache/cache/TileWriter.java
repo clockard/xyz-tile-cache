@@ -60,14 +60,17 @@ public class TileWriter {
             });
   }
 
+  /**
+   * Stores a fetched tile, unless its layer was removed while the tile was being fetched (writing
+   * it then would recreate the deleted directory).
+   */
   @Async
-  void storeTile(final Tile tile, final byte[] data) {
-    var layer = resolver.resolve(tile.layerId()).orElse(null);
-    if (layer == null) {
+  void storeTile(final Tile tile, final TileFileLayer layer, final byte[] data) {
+    if (resolver.resolve(tile.layerId()).isEmpty()) {
       LOGGER.debug("Layer {} no longer configured; not persisting tile {}.", tile.layerId(), tile);
       return;
     }
-    if (storage.write(tile.layerId(), toPath(tile), data)) {
+    if (storage.write(tile.layerId(), toPath(tile, layer), data)) {
       LOGGER.debug("Wrote tile {}.", tile);
     }
   }
@@ -127,11 +130,8 @@ public class TileWriter {
     }
   }
 
-  Path toPath(final Tile tile) {
-    String ext =
-        resolver.resolve(tile.layerId()).orElse(null) instanceof TileFileLayer files
-            ? files.tileFileExtension()
-            : "png";
-    return storage.tileFile(tile.layerId(), tile.z(), tile.x(), tile.y(), ext);
+  Path toPath(final Tile tile, final TileFileLayer layer) {
+    return storage.tileFile(
+        tile.layerId(), tile.z(), tile.x(), tile.y(), layer.tileFileExtension());
   }
 }
