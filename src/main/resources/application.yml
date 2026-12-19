@@ -58,6 +58,7 @@ xyz:
   tileTimeoutSeconds: 5
   layerSyncSeconds: 10          # How often to check for layer changes from other instances (seconds)
   preloadConcurrency: 4         # Parallel tile fetches per preload job
+  pmtilesCommand: pmtiles       # The pmtiles CLI (PMTiles extracts for preloads and exports)
   inventoryFlushSeconds: 30     # How often cached-tile totals are written to tile-inventory.json
   inventoryFlushTiles: 10000    # Also flush once this many tiles have been reported since the last
   maxImportBytes: 10737418240   # Cap on total decompressed bytes accepted by POST /import (default 10 GiB)
