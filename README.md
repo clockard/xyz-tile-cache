@@ -90,6 +90,7 @@ xyz:
   inventoryFlushTiles: 10000       # also flush once this many tiles have been reported
   defaultCacheMaxAgeSeconds: 86400 # Cache-Control max-age for tiles with no tileExpirationMinutes
   preloadConcurrency: 4            # parallel tile fetches per preload job
+  pmtilesCommand: pmtiles          # the pmtiles CLI (PMTiles extracts for preloads and exports)
   layerSyncSeconds: 10             # how often to re-read layers.json so multiple instances stay in sync
   exportRetentionMinutes: 60       # how long a finished export stays downloadable before it is swept
   exportSweepSeconds: 300          # how often the export sweeper runs
