@@ -47,12 +47,6 @@ public sealed interface Layer permits TileFileLayer, PmtilesLayer, StyleLayer {
     STYLE
   }
 
-  enum RequestStrategy {
-    PROCEED,
-    RETRY,
-    BLOCK
-  }
-
   // ── Common fields (all records expose these) ────────────────────────────────
 
   String id();

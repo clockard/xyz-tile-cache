@@ -1,4 +1,4 @@
-package org.lockard.xyztilecache.model;
+package org.lockard.xyztilecache.cache;
 
 import java.time.Clock;
 import java.util.concurrent.atomic.AtomicLong;
@@ -79,19 +79,19 @@ public class LayerRuntimeState {
     sourceBlock.set(null);
   }
 
-  public Layer.RequestStrategy requestStrategy() {
+  public RequestStrategy requestStrategy() {
     return requestStrategy(Clock.systemUTC());
   }
 
-  public Layer.RequestStrategy requestStrategy(Clock clock) {
+  public RequestStrategy requestStrategy(Clock clock) {
     Block block = sourceBlock.get();
     if (block == null) {
-      return Layer.RequestStrategy.PROCEED;
+      return RequestStrategy.PROCEED;
     } else if (clock.millis() < block.expiration()) {
       LOGGER.debug("Source is blocked for {} ms.", block.expiration() - clock.millis());
-      return Layer.RequestStrategy.BLOCK;
+      return RequestStrategy.BLOCK;
     } else {
-      return Layer.RequestStrategy.RETRY;
+      return RequestStrategy.RETRY;
     }
   }
 

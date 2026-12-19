@@ -18,7 +18,6 @@ import java.util.concurrent.TimeUnit;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.FetchedLayer;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerRuntimeState;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.slf4j.Logger;
@@ -103,10 +102,10 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     String layerId = layer.effectiveId();
     LayerRuntimeState state = runtime.state(layerId);
     final var requestStrategy = state.requestStrategy();
-    if (requestStrategy == Layer.RequestStrategy.PROCEED) {
+    if (requestStrategy == RequestStrategy.PROCEED) {
       return loadOnlineOrStale(tile, fetched, state, staleBytes);
     }
-    if (requestStrategy == Layer.RequestStrategy.BLOCK) {
+    if (requestStrategy == RequestStrategy.BLOCK) {
       throw blockedOrStale(layerId, staleBytes);
     }
 
@@ -129,8 +128,8 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
       Thread.currentThread().interrupt();
       throw new InterruptedException("Interrupted while waiting for retry of layer " + layerId);
     }
-    Layer.RequestStrategy after = state.requestStrategy();
-    if (after == Layer.RequestStrategy.PROCEED) {
+    RequestStrategy after = state.requestStrategy();
+    if (after == RequestStrategy.PROCEED) {
       return loadOnlineOrStale(tile, fetched, state, staleBytes);
     }
     throw blockedOrStale(layerId, staleBytes);

@@ -10,8 +10,8 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.cache.LayerRuntimeState;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerRuntimeState;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 

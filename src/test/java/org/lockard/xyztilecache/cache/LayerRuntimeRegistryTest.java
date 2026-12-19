@@ -5,8 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
-import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.LayerRuntimeState;
 
 class LayerRuntimeRegistryTest {
 
@@ -36,12 +34,12 @@ class LayerRuntimeRegistryTest {
     }
 
     registry.onLayerChanged(TestLayers.metadataChanged("base"));
-    assertThat(layer.requestStrategy()).isEqualTo(Layer.RequestStrategy.BLOCK);
+    assertThat(layer.requestStrategy()).isEqualTo(RequestStrategy.BLOCK);
 
     registry.onLayerChanged(TestLayers.sourceChanged("base"));
-    assertThat(layer.requestStrategy()).isEqualTo(Layer.RequestStrategy.PROCEED);
-    assertThat(sub.requestStrategy()).isEqualTo(Layer.RequestStrategy.PROCEED);
-    assertThat(other.requestStrategy()).isEqualTo(Layer.RequestStrategy.BLOCK);
+    assertThat(layer.requestStrategy()).isEqualTo(RequestStrategy.PROCEED);
+    assertThat(sub.requestStrategy()).isEqualTo(RequestStrategy.PROCEED);
+    assertThat(other.requestStrategy()).isEqualTo(RequestStrategy.BLOCK);
     assertThat(layer.getTilesServed()).isEqualTo(1);
   }
 }
