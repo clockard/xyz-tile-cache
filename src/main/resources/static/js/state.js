@@ -1,23 +1,14 @@
 'use strict';
-// Shared UI state, DOM references, path and formatting helpers, toasts.
+// What several features share: the map, the layers, sign-in state, API, path and format helpers.
 // Classic script: shares top-level declarations with the other js/*.js files.
 
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
+/** The OpenLayers map (js/map.js builds it). */
 let map;
-let activeLayer = null;
-let drawSource = null;
-let highlightSource = null;
-let drawActive = false;
-let downloadsPollInterval = null;
-let pendingBbox = null;
+/** GET /layers entries by id. */
 let layerMap = {};
-let currentDownloads = [];
-// Id of the preload showing an inline "are you sure?" row. Keyed by id rather than list position
-// so the 5s downloads poll can re-render underneath a pending confirmation without losing it.
-let preloadDeleteConfirm = null;
-let pendingExportBbox = null;
 
 // ── Auth state ────────────────────────────────────────────────────────────────
 
@@ -29,61 +20,6 @@ const auth = {
   refreshTimer: null,
   user: null                // { username, isAdmin, roles, groups }
 };
-
-const PKCE_STORAGE_KEY = 'xyz-pkce';
-const TOKEN_STORAGE_KEY = 'xyz-tokens';
-const ADMIN_TOKEN_STORAGE_KEY = 'xyz-admin-token';
-const SSO_SILENT_CHECK_KEY = 'xyz-sso-silent';
-
-// ── DOM refs ──────────────────────────────────────────────────────────────────
-
-let layerSelect, drawBtn, downloadsBtn, uploadGeoTiffBtn, manageLayersBtn;
-let styleSelect, styleSelectLabel;
-let elevationSelect, elevationSelectLabel, elevationReadout;
-let geoTiffKind, geoTiffEncoding, geoTiffEncodingRow;
-let lfEncoding, lfEncodingRow, lfSourceResRow, lfSourceResMin, lfSourceResMax;
-let downloadsPanel, downloadsList;
-let preloadOverlay, bboxDisplay, zoomSlider, zoomValue, preloadNameInput;
-let preloadLayersContainer, preloadWarningRow;
-let preloadAllowedUsers, preloadAllowedGroups;
-let zoomIndicator, attributionEl, cacheStatsEl;
-let geoTiffOverlay, geoTiffNameInput, geoTiffFileInput, geoTiffStatus;
-let geoTiffAllowedUsers, geoTiffAllowedGroups;
-let exportOverlay, exportLayersContainer, exportBboxDisplay, exportMaxZoom, exportStatus;
-let exportFormat;
-let exportDrawBtn, exportClearBboxBtn;
-let exportsSection, exportsList;
-let importOverlay, importFileInput, importStatus;
-let loginBtn, logoutBtn, userDisplay;
-let offlineToggleBtn;
-let layerManagerOverlay, layerManagerTitle, lmListView, lmLayerList, lmFormView;
-let lfId, lfName, lfSourceType, lfUrl, lfUrlRow, lfWmtsSection;
-let lfWmtsLayer, lfWmtsMatrix, lfWmtsStyle, lfWmtsFormat, lfWmtsTime;
-let lfPmtilesSection, lfPmtilesFiles, lfPmtilesHint;
-let lfWmsSection, lfWmsLayers, lfWmsStyles, lfWmsFormat, lfWmsVersion;
-let lfWmsTileSize, lfWmsTransparent, lfWmsTime;
-let lfAttribution, lfMaxZoom, lfExpiration, lfAllowedUsers, lfAllowedGroups;
-let lfPolicySection, lfMaxRps, lfMaxConcurrent, lfCacheQuota, lfPreloadAllowed;
-let lfStyleSection, lfFormat, lfTileSize, lfHidpi, lfStyleSources, lfStyles;
-let lfStyleLayersRow, lfStyleLayers, lfStyleLayerFilter;
-// The style whose sources the form lists: { url, sources } once loaded, null otherwise.
-let stylePreview = null;
-let stylePreviewTimer = null;
-let stylePreviewSeq = 0;
-// URL being read and the sources to show unticked once it arrives (survives re-renders).
-let stylePreviewPendingUrl = null;
-let stylePreviewExcluded = [];
-let stylePreviewExcludedLayers = [];
-
-let editingLayerName = null;
-let lmDeleteConfirm = null;
-// Layer id showing the inline "clear cached tiles?" row.
-let lmClearConfirm = null;
-
-/** Latest GET /stats payload; per-layer figures are keyed by layer id. */
-let cacheStats = { totals: null, layers: {} };
-
-const VECTOR_MAX_ZOOM = 15;
 
 // ── Path helper ───────────────────────────────────────────────────────────────
 
@@ -148,6 +84,17 @@ function showToast(message, type) {
     setTimeout(() => toast.remove(), 300);
   }, 2700);
 }
+
+/** Copies text to the clipboard and confirms with a toast; offers it in a prompt where copying is refused. */
+async function copyToClipboard(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(message, 'success');
+  } catch (e) {
+    window.prompt('Copy this:', text);
+  }
+}
+
 
 /** The server's message in an error response ({"error": "..."}), or '' when there is none. */
 async function serverMessage(resp) {

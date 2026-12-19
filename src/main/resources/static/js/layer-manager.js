@@ -4,11 +4,124 @@
 
 // ── Layer manager ─────────────────────────────────────────────────────────────
 
+/** Source types that carry a LayerPolicy (they fetch tiles from an upstream). */
+const POLICY_TYPES = ['XYZ', 'WMTS_REST', 'WMTS_KVP', 'WMS', 'STYLE'];
+
+let layerManagerOverlay, layerManagerTitle, lmListView, lmLayerList, lmFormView;
+let lfId, lfName, lfSourceType, lfUrl, lfUrlRow, lfWmtsSection;
+let lfWmtsLayer, lfWmtsMatrix, lfWmtsStyle, lfWmtsFormat, lfWmtsTime;
+let lfPmtilesSection, lfPmtilesFiles, lfPmtilesHint;
+let lfWmsSection, lfWmsLayers, lfWmsStyles, lfWmsFormat, lfWmsVersion;
+let lfWmsTileSize, lfWmsTransparent, lfWmsTime;
+let lfAttribution, lfMaxZoom, lfExpiration, lfAllowedUsers, lfAllowedGroups;
+let lfEncoding, lfEncodingRow, lfSourceResRow, lfSourceResMin, lfSourceResMax;
+let lfPolicySection, lfMaxRps, lfMaxConcurrent, lfCacheQuota, lfPreloadAllowed;
+let lfStyleSection, lfFormat, lfTileSize, lfHidpi, lfStyleSources, lfStyles;
+let lfStyleLayersRow, lfStyleLayers, lfStyleLayerFilter;
+
+// The style whose sources the form lists: { url, sources } once loaded, null otherwise.
+let stylePreview = null;
+let stylePreviewTimer = null;
+let stylePreviewSeq = 0;
+// URL being read and the sources to show unticked once it arrives (survives re-renders).
+let stylePreviewPendingUrl = null;
+let stylePreviewExcluded = [];
+let stylePreviewExcludedLayers = [];
+
+/** Id of the layer the form edits; null while adding one. */
+let editingLayerName = null;
+/** Layer id showing the inline "delete?" row. */
+let lmDeleteConfirm = null;
+/** Layer id showing the inline "clear cached tiles?" row. */
+let lmClearConfirm = null;
+
+/** Binds the Manage Layers button, the layer list and the layer form. */
+function initLayerManager() {
+  const byId = (id) => document.getElementById(id);
+  layerManagerOverlay = byId('layer-manager-overlay');
+  layerManagerTitle = byId('layer-manager-title');
+  lmListView = byId('lm-list-view');
+  lmLayerList = byId('lm-layer-list');
+  lmFormView = byId('lm-form-view');
+  lfId = byId('lf-id');
+  lfName = byId('lf-name');
+  lfSourceType = byId('lf-source-type');
+  lfUrl = byId('lf-url');
+  lfUrlRow = byId('lf-url-row');
+  lfWmtsSection = byId('lf-wmts-section');
+  lfWmtsLayer = byId('lf-wmts-layer');
+  lfWmtsMatrix = byId('lf-wmts-matrix');
+  lfWmtsStyle = byId('lf-wmts-style');
+  lfWmtsFormat = byId('lf-wmts-format');
+  lfWmtsTime = byId('lf-wmts-time');
+  lfPmtilesSection = byId('lf-pmtiles-section');
+  lfPmtilesFiles = byId('lf-pmtiles-files');
+  lfPmtilesHint = byId('lf-pmtiles-hint');
+  lfWmsSection = byId('lf-wms-section');
+  lfWmsLayers = byId('lf-wms-layers');
+  lfWmsStyles = byId('lf-wms-styles');
+  lfWmsFormat = byId('lf-wms-format');
+  lfWmsVersion = byId('lf-wms-version');
+  lfWmsTileSize = byId('lf-wms-tile-size');
+  lfWmsTransparent = byId('lf-wms-transparent');
+  lfWmsTime = byId('lf-wms-time');
+  lfAttribution = byId('lf-attribution');
+  lfMaxZoom = byId('lf-max-zoom');
+  lfEncoding = byId('lf-encoding');
+  lfEncodingRow = byId('lf-encoding-row');
+  lfSourceResRow = byId('lf-source-res-row');
+  lfSourceResMin = byId('lf-source-res-min');
+  lfSourceResMax = byId('lf-source-res-max');
+  lfExpiration = byId('lf-expiration');
+  lfPolicySection = byId('lf-policy-section');
+  lfMaxRps = byId('lf-max-rps');
+  lfMaxConcurrent = byId('lf-max-concurrent');
+  lfCacheQuota = byId('lf-cache-quota');
+  lfPreloadAllowed = byId('lf-preload-allowed');
+  lfAllowedUsers = byId('lf-allowed-users');
+  lfAllowedGroups = byId('lf-allowed-groups');
+  lfStyleSection = byId('lf-style-section');
+  lfFormat = byId('lf-format');
+  lfTileSize = byId('lf-tile-size');
+  lfHidpi = byId('lf-hidpi');
+  lfStyleSources = byId('lf-style-sources');
+  lfStyles = byId('lf-styles');
+  lfStyleLayersRow = byId('lf-style-layers-row');
+  lfStyleLayers = byId('lf-style-layers');
+  lfStyleLayerFilter = byId('lf-style-layer-filter');
+
+  byId('manage-layers-btn').addEventListener('click', showLayerManager);
+  byId('close-layer-manager').addEventListener('click', hideLayerManager);
+  byId('lm-add-btn').addEventListener('click', showAddLayerForm);
+  byId('lm-done-btn').addEventListener('click', hideLayerManager);
+  byId('lm-save-btn').addEventListener('click', saveLayer);
+  byId('lm-back-btn').addEventListener('click', () => showLayerManagerView('list'));
+  layerManagerOverlay.addEventListener('click', (e) => {
+    if (e.target === layerManagerOverlay) hideLayerManager();
+  });
+  lfSourceType.addEventListener('change', onSourceTypeChange);
+  lfEncoding.addEventListener('change', updateSourceResolutionRow);
+  // A STYLE layer's sources are listed as soon as its style URL is known.
+  lfUrl.addEventListener('input', () => scheduleStylePreview());
+  lfUrl.addEventListener('change', () => scheduleStylePreview(0));
+  // Unticking a source greys out its style layers (they go with it).
+  lfStyleSources.addEventListener('change', () => {
+    if (stylePreview) renderStyleLayers(new Set(currentlyExcludedLayers()));
+  });
+  lfStyleLayerFilter.addEventListener('input', applyStyleLayerFilter);
+  lfStyleLayers.addEventListener('click', onStyleLayerGroupAction);
+}
+
+/** True while the layer manager shows its list (not the form). */
+function isLayerListShowing() {
+  return !layerManagerOverlay.classList.contains('hidden') && !lmListView.classList.contains('hidden');
+}
+
 function showLayerManager() {
   lmDeleteConfirm = null;
   renderLayerManagerList();
   layerManagerOverlay.classList.remove('hidden');
-  if (typeof geocoderOnLayerManagerOpen === 'function') geocoderOnLayerManagerOpen();
+  geocoderOnLayerManagerOpen();
   // Paint with what we have, then repaint when fresh figures land rather than blocking the open.
   loadStats();
 }
@@ -141,15 +254,6 @@ function demUrlButtons(layerId) {
     .join('')}</span>`;
 }
 
-async function copyToClipboard(text, message) {
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast(message, 'success');
-  } catch (e) {
-    window.prompt('Copy this URL:', text);
-  }
-}
-
 function showAddLayerForm() {
   editingLayerName = null;
   populateLayerForm(null);
@@ -248,9 +352,6 @@ function onSourceTypeChange() {
         + ' its own layer.';
   }
 }
-
-/** Source types that carry a LayerPolicy (they fetch tiles from an upstream). */
-const POLICY_TYPES = ['XYZ', 'WMTS_REST', 'WMTS_KVP', 'WMS', 'STYLE'];
 
 /** The policy fields of the layer form; null when none is set (the server's default). */
 function readPolicy() {

@@ -4,6 +4,14 @@
 
 // ── Cache stats ───────────────────────────────────────────────────────────────
 
+/** Latest GET /stats payload; per-layer figures are keyed by layer id. */
+let cacheStats = { totals: null, layers: {} };
+let cacheStatsEl;
+
+function initStats() {
+  cacheStatsEl = document.getElementById('cache-stats');
+}
+
 /**
  * Loads GET /stats and repaints anything showing cache figures. Sent with credentials so a
  * logged-in user sees their restricted layers; the response is already filtered by read access,
@@ -25,14 +33,10 @@ async function loadStats() {
   }
   renderCacheStats();
   // Keep the manage-layers list in step, but never yank the user out of the edit form.
-  if (layerManagerOverlay && !layerManagerOverlay.classList.contains('hidden')
-      && lmListView && !lmListView.classList.contains('hidden')) {
-    renderLayerManagerList();
-  }
+  if (isLayerListShowing()) renderLayerManagerList();
 }
 
 function renderCacheStats() {
-  if (!cacheStatsEl) return;
   const totals = cacheStats.totals;
   if (!totals) {
     cacheStatsEl.classList.add('hidden');

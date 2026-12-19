@@ -4,6 +4,31 @@
 
 // ── Export modal ──────────────────────────────────────────────────────────────
 
+/** The export area drawn on the map, or null for all cached tiles. */
+let pendingExportBbox = null;
+let exportOverlay, exportLayersContainer, exportBboxDisplay, exportMaxZoom, exportStatus;
+let exportFormat, exportClearBboxBtn;
+
+/** Binds the Export button and the export dialog. */
+function initExport() {
+  exportOverlay = document.getElementById('export-overlay');
+  exportLayersContainer = document.getElementById('export-layers');
+  exportBboxDisplay = document.getElementById('export-bbox-display');
+  exportMaxZoom = document.getElementById('export-max-zoom');
+  exportFormat = document.getElementById('export-format');
+  exportStatus = document.getElementById('export-status');
+  exportClearBboxBtn = document.getElementById('export-clear-bbox-btn');
+
+  document.getElementById('export-btn').addEventListener('click', showExportModal);
+  document.getElementById('submit-export').addEventListener('click', submitExport);
+  document.getElementById('cancel-export').addEventListener('click', hideExportModal);
+  document.getElementById('export-draw-btn').addEventListener('click', startExportDraw);
+  exportClearBboxBtn.addEventListener('click', clearExportBbox);
+  exportOverlay.addEventListener('click', (e) => {
+    if (e.target === exportOverlay) hideExportModal();
+  });
+}
+
 function showExportModal() {
   if (!isLoggedIn()) { showToast('Login required', 'error'); return; }
   exportStatus.textContent = '';
@@ -15,11 +40,10 @@ function showExportModal() {
 
 function hideExportModal() {
   exportOverlay.classList.add('hidden');
-  cancelBoxDraw();
   // Clear the drawn box from the map and reset the pending selection so the
   // export bbox doesn't linger after the dialog closes.
   pendingExportBbox = null;
-  drawSource.clear();
+  clearDrawnBox();
 }
 
 function buildExportLayerCheckboxes() {
@@ -57,7 +81,7 @@ function renderExportBbox() {
 
 function clearExportBbox() {
   pendingExportBbox = null;
-  drawSource.clear();
+  clearDrawnBox();
   renderExportBbox();
 }
 

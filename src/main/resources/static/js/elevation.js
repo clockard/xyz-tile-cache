@@ -8,6 +8,20 @@ const ELEVATION_CHOICE_STORAGE_KEY = 'xyz-tile-cache.elevation-layer';
 let elevationTimer = null;
 let elevationAbort = null;
 let elevationSeq = 0;
+let elevationSelect, elevationSelectLabel, elevationReadout;
+
+/** Binds the Elevation picker and reads heights under the pointer. Needs the map. */
+function initElevation() {
+  elevationSelect = document.getElementById('elevation-select');
+  elevationSelectLabel = document.getElementById('elevation-select-label');
+  elevationReadout = document.getElementById('elevation-readout');
+  elevationSelect.addEventListener('change', () => {
+    localStorage.setItem(ELEVATION_CHOICE_STORAGE_KEY, elevationSelect.value);
+    hideElevationReadout();
+  });
+  map.on('pointermove', onElevationPointer);
+  map.getViewport().addEventListener('mouseleave', hideElevationReadout);
+}
 
 /** Lists the DEM layers in the toolbar's Elevation picker; hidden when there are none. */
 function refreshElevationSelect() {

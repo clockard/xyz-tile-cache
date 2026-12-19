@@ -4,6 +4,31 @@
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
+const PKCE_STORAGE_KEY = 'xyz-pkce';
+const TOKEN_STORAGE_KEY = 'xyz-tokens';
+const ADMIN_TOKEN_STORAGE_KEY = 'xyz-admin-token';
+const SSO_SILENT_CHECK_KEY = 'xyz-sso-silent';
+
+let loginBtn, logoutBtn, userDisplay;
+
+/** Binds the login and logout buttons and the token-mode login dialog. */
+function initLogin() {
+  loginBtn = document.getElementById('login-btn');
+  logoutBtn = document.getElementById('logout-btn');
+  userDisplay = document.getElementById('user-display');
+  loginBtn.addEventListener('click', login);
+  logoutBtn.addEventListener('click', logout);
+  document.getElementById('submit-login').addEventListener('click', submitLogin);
+  document.getElementById('cancel-login').addEventListener('click', hideLoginModal);
+  document.getElementById('login-overlay').addEventListener('click', (e) => {
+    if (e.target.id === 'login-overlay') hideLoginModal();
+  });
+  document.getElementById('login-token-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submitLogin();
+  });
+}
+
+/** Reads the server's auth mode and restores or completes a sign-in. */
 async function initAuth() {
   try {
     const resp = await fetch(apiPath('/auth/config'));
@@ -370,7 +395,7 @@ function applyAuthUiState() {
   document.querySelectorAll('.auth-only').forEach((el) => {
     el.classList.toggle('hidden', !loggedIn);
   });
-  if (typeof geocoderOnAuthChange === 'function') geocoderOnAuthChange();
+  geocoderOnAuthChange();
 }
 
 async function authFetch(input, init = {}) {
