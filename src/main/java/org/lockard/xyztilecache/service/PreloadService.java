@@ -45,7 +45,6 @@ import org.lockard.xyztilecache.style.StyleFiles;
 import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -74,7 +73,7 @@ public class PreloadService {
 
   private final ExecutorService xyzExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
-  private ApplicationEventPublisher eventPublisher;
+  private final ApplicationEventPublisher eventPublisher;
   private final AtomicInteger inflightXyzPreloads = new AtomicInteger();
 
   /**
@@ -101,7 +100,9 @@ public class PreloadService {
       MeterRegistry meterRegistry,
       XyzConfiguration configuration,
       StyleFiles styleFiles,
-      InstanceRegistry instances) {
+      InstanceRegistry instances,
+      ApplicationEventPublisher eventPublisher) {
+    this.eventPublisher = eventPublisher;
     this.styleFiles = styleFiles;
     this.instances = instances;
     this.layerStore = layerStore;
@@ -111,12 +112,6 @@ public class PreloadService {
     this.pmtilesDownloader = pmtilesDownloader;
     this.meterRegistry = meterRegistry;
     this.configuration = configuration;
-  }
-
-  /** Optional so unit tests can build the service without a context. */
-  @Autowired(required = false)
-  void setEventPublisher(ApplicationEventPublisher eventPublisher) {
-    this.eventPublisher = eventPublisher;
   }
 
   @PostConstruct
@@ -608,9 +603,7 @@ public class PreloadService {
       running.remove(preload.getId());
       String failure = firstError.get();
       updateStatus(preload, failure == null ? JobStatus.DONE : JobStatus.FAILED, failure);
-      if (eventPublisher != null) {
-        eventPublisher.publishEvent(new PreloadFinishedEvent(preload));
-      }
+      eventPublisher.publishEvent(new PreloadFinishedEvent(preload));
     }
   }
 

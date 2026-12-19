@@ -14,7 +14,6 @@ import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.style.StyleSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -26,11 +25,6 @@ public class RasterTileHandler {
   private final LoadingCache<Tile, byte[]> tileCache;
   private final TileAccessRecorder accessRecorder;
 
-  public RasterTileHandler(LoadingCache<Tile, byte[]> tileCache) {
-    this(tileCache, null);
-  }
-
-  @Autowired
   public RasterTileHandler(
       LoadingCache<Tile, byte[]> tileCache, TileAccessRecorder accessRecorder) {
     this.tileCache = tileCache;
@@ -41,7 +35,7 @@ public class RasterTileHandler {
     try {
       Tile tile = new Tile(layer.effectiveId(), x, y, z);
       byte[] data = tileCache.get(tile);
-      if (accessRecorder != null) accessRecorder.record(tile);
+      accessRecorder.record(tile);
       return Optional.of(toResult(layer, data));
     } catch (CompletionException e) {
       Throwable cause = e.getCause();

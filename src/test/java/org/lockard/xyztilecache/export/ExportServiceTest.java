@@ -72,7 +72,7 @@ class ExportServiceTest {
         .when(zipWriter)
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
-    ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
+    ExportJobStatus status = submit();
 
     awaitStatus(status.id(), JobStatus.DONE);
     ExportJob job = service.getJob(status.id()).orElseThrow();
@@ -91,7 +91,7 @@ class ExportServiceTest {
         .when(zipWriter)
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
-    ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
+    ExportJobStatus status = submit();
     awaitStatus(status.id(), JobStatus.DONE);
 
     Path tempFile = service.fileOf(service.getJob(status.id()).orElseThrow());
@@ -103,7 +103,7 @@ class ExportServiceTest {
   void submit_refusesWithInsufficientStorage_whenDiskIsLow() {
     configuration.setMinFreeDiskBytes(Long.MAX_VALUE);
 
-    assertThatThrownBy(() -> service.submit(java.util.List.of(), null, null, null, "alice"))
+    assertThatThrownBy(() -> submit())
         .isInstanceOfSatisfying(
             ResponseStatusException.class,
             e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.INSUFFICIENT_STORAGE));
@@ -119,7 +119,7 @@ class ExportServiceTest {
             })
         .when(zipWriter)
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
-    ExportJobStatus mine = service.submit(java.util.List.of(), null, null, null, "alice");
+    ExportJobStatus mine = submit();
     awaitStatus(mine.id(), JobStatus.DONE);
     Path myFile = service.fileOf(service.getJob(mine.id()).orElseThrow());
     // An instance that stopped without cleaning up, and a file of the layout before instances.
@@ -157,7 +157,7 @@ class ExportServiceTest {
             })
         .when(zipWriter)
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
-    ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
+    ExportJobStatus status = submit();
     awaitStatus(status.id(), JobStatus.DONE);
 
     ExportStore other =
@@ -184,7 +184,7 @@ class ExportServiceTest {
         .when(zipWriter)
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
-    ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
+    ExportJobStatus status = submit();
     awaitStatus(status.id(), JobStatus.DONE);
     Path tempFile = service.fileOf(service.getJob(status.id()).orElseThrow());
     assertThat(tempFile).exists();
@@ -211,7 +211,7 @@ class ExportServiceTest {
         .when(zipWriter)
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
-    ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
+    ExportJobStatus status = submit();
     awaitStatus(status.id(), JobStatus.FAILED);
 
     clock.advance(Duration.ofHours(23));
@@ -234,7 +234,7 @@ class ExportServiceTest {
         .when(zipWriter)
         .write(anyList(), any(), any(), any(), anyList(), any(OutputStream.class));
 
-    ExportJobStatus status = service.submit(java.util.List.of(), null, null, null, "alice");
+    ExportJobStatus status = submit();
     awaitStatus(status.id(), JobStatus.DONE);
     Path tempFile = service.fileOf(service.getJob(status.id()).orElseThrow());
 
@@ -281,5 +281,16 @@ class ExportServiceTest {
     public Instant instant() {
       return now;
     }
+  }
+
+  private ExportJobStatus submit() throws Exception {
+    return service.submit(
+        java.util.List.of(),
+        null,
+        null,
+        null,
+        TileArchiveExporter.Format.ZIP,
+        java.util.List.of(),
+        "alice");
   }
 }

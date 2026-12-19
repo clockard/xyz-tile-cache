@@ -21,7 +21,6 @@ public class TileLayerResolver {
   private final LayerStore layerStore;
   private final StyleFiles styleFiles;
 
-  /** {@code styleFiles} may be null (unit tests): sub-source ids then resolve to nothing. */
   public TileLayerResolver(LayerStore layerStore, StyleFiles styleFiles) {
     this.layerStore = layerStore;
     this.styleFiles = styleFiles;
@@ -32,7 +31,6 @@ public class TileLayerResolver {
     if (composite.isEmpty()) {
       return Optional.ofNullable(layerStore.getLayers().get(tileLayerId));
     }
-    if (styleFiles == null) return Optional.empty();
     String parentId = composite.get()[0];
     String dir = composite.get()[1];
     if (!(layerStore.getLayers().get(parentId) instanceof StyleLayer parent)) {

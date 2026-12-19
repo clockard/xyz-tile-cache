@@ -43,7 +43,10 @@ class PmtilesTileCacheTest {
     xConfig.setBaseTileDirectory(dir.toString());
     xConfig.setMinFreeDiskBytes(minFreeBytes);
     return new PmtilesTileCache(
-        new org.lockard.xyztilecache.cache.TileStorage(xConfig, inventory, null),
+        new org.lockard.xyztilecache.cache.TileStorage(
+            xConfig,
+            inventory,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.CacheEvictionService.class)),
         "vec",
         () -> tileType);
   }

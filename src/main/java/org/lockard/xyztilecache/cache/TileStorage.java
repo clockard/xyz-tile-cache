@@ -10,7 +10,6 @@ import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,13 +27,10 @@ public class TileStorage {
   private final CacheEvictionService eviction;
 
   /**
-   * @param eviction enforces cache quotas after each write; null leaves quotas to the background
-   *     sweep
+   * @param eviction enforces cache quotas after each write
    */
   public TileStorage(
-      XyzConfiguration configuration,
-      TileInventoryStore inventory,
-      @Nullable CacheEvictionService eviction) {
+      XyzConfiguration configuration, TileInventoryStore inventory, CacheEvictionService eviction) {
     this.configuration = configuration;
     this.inventory = inventory;
     this.eviction = eviction;
@@ -92,9 +88,7 @@ public class TileStorage {
       String ownerId = StyleSource.ownerId(tileLayerId);
       inventory.recordWrite(
           ownerId, previousSize < 0 ? 1 : 0, data.length - Math.max(previousSize, 0));
-      if (eviction != null) {
-        eviction.afterWrite(ownerId);
-      }
+      eviction.afterWrite(ownerId);
       return true;
     } catch (IOException e) {
       LOGGER.debug("Failed to write tile {}: {}", file, e.getMessage());

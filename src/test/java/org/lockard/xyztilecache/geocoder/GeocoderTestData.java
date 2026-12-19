@@ -432,7 +432,7 @@ public final class GeocoderTestData {
             vectorHandler(),
             tileJson,
             new org.lockard.xyztilecache.config.XyzConfiguration(),
-            null);
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.service.PreloadService.class));
     try (GeocoderIndex.Writer writer = GeocoderIndex.writer(index)) {
       FeatureReader reader = connector.open(vectorArea(), tmp, BuildProgress.NONE);
       return pipeline().run(reader, writer, BuildProgress.NONE).count();

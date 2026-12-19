@@ -304,7 +304,12 @@ public class ZipPackageWriter {
       ExternalTool.Result result =
           ExternalTool.run(
               PmtilesCli.extract(
-                  pmtilesPath.toAbsolutePath().toString(), tmpFile, bbox, minZoom, maxZoom),
+                  configuration.getPmtilesCommand(),
+                  pmtilesPath.toAbsolutePath().toString(),
+                  tmpFile,
+                  bbox,
+                  minZoom,
+                  maxZoom),
               "pmtiles extract",
               p -> {},
               ExternalTool.TAIL_LINES);

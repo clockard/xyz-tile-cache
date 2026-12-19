@@ -33,7 +33,6 @@ import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.lockard.xyztilecache.service.LayerAccessService;
-import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.json.JsonMapper;
 
 /** GeocoderBuildService without Spring: validation, jobs, preloads, recovery, extracts. */
@@ -46,6 +45,7 @@ class GeocoderBuildServiceTest {
   VectorTilesConnector vector;
   OsmExtractFiles files;
   GeocoderBuildService builds;
+  org.lockard.xyztilecache.store.PreloadStore preloadStore;
 
   /** A source with nothing in it (and boundaries, so no country outlines are loaded). */
   static final FeatureReader EMPTY =
@@ -88,6 +88,7 @@ class GeocoderBuildServiceTest {
     GeocoderSources sources =
         new GeocoderSources(
             List.of(new PbfUrlConnector(files, config), new PbfUploadConnector(files), vector));
+    preloadStore = mock(org.lockard.xyztilecache.store.PreloadStore.class);
     builds =
         new GeocoderBuildService(
             config,
@@ -96,7 +97,8 @@ class GeocoderBuildServiceTest {
             sources,
             GeocoderTestData.pipeline(),
             files,
-            new org.lockard.xyztilecache.store.InstanceRegistry(config));
+            new org.lockard.xyztilecache.store.InstanceRegistry(config),
+            preloadStore);
   }
 
   @AfterEach
@@ -262,11 +264,6 @@ class GeocoderBuildServiceTest {
   @Test
   @SuppressWarnings("unchecked")
   void areasOfAPreloadWaitForIt() throws Exception {
-    org.lockard.xyztilecache.store.PreloadStore preloadStore =
-        mock(org.lockard.xyztilecache.store.PreloadStore.class);
-    ObjectProvider<org.lockard.xyztilecache.store.PreloadStore> st = mock(ObjectProvider.class);
-    when(st.getIfAvailable()).thenReturn(preloadStore);
-    builds.setPreloadStore(st);
     when(preloadStore.findById(any())).thenReturn(java.util.Optional.empty());
     Preload p1 = preload("p1", "Pre", 16, List.of("vec"), List.of("bob"));
     Preload p2 = preload("p2", "Pre", 16, List.of("vec"), List.of("bob"));
@@ -558,11 +555,6 @@ class GeocoderBuildServiceTest {
   @Test
   @SuppressWarnings("unchecked")
   void areasWaitForTheDownloadTheirSourceStarts() throws Exception {
-    org.lockard.xyztilecache.store.PreloadStore preloadStore =
-        mock(org.lockard.xyztilecache.store.PreloadStore.class);
-    ObjectProvider<org.lockard.xyztilecache.store.PreloadStore> st = mock(ObjectProvider.class);
-    when(st.getIfAvailable()).thenReturn(preloadStore);
-    builds.setPreloadStore(st);
     when(vector.open(any(), any(), any())).thenReturn(EMPTY);
     Preload preload = new Preload();
     preload.setId("pre-1");
@@ -602,9 +594,6 @@ class GeocoderBuildServiceTest {
   void remotePmtilesConnectorDownloadsOneExtract() throws Exception {
     org.lockard.xyztilecache.service.PreloadService preloadService =
         mock(org.lockard.xyztilecache.service.PreloadService.class);
-    ObjectProvider<org.lockard.xyztilecache.service.PreloadService> sp = mock(ObjectProvider.class);
-    when(sp.getIfAvailable()).thenReturn(preloadService);
-    when(sp.getObject()).thenReturn(preloadService);
     org.lockard.xyztilecache.store.LayerStore layers =
         mock(org.lockard.xyztilecache.store.LayerStore.class);
     when(layers.getLayers())
@@ -615,7 +604,13 @@ class GeocoderBuildServiceTest {
                     "protomaps", "https://example.com/{date}.pmtiles"),
                 "local",
                 org.lockard.xyztilecache.TestLayers.vectorPmtiles("local", "/data/x.pmtiles")));
-    VectorTilesConnector connector = new VectorTilesConnector(layers, null, null, config, sp);
+    VectorTilesConnector connector =
+        new VectorTilesConnector(
+            layers,
+            mock(org.lockard.xyztilecache.handler.TileSourceHandler.class),
+            mock(org.lockard.xyztilecache.service.TileJsonService.class),
+            config,
+            preloadService);
     Preload preload = new Preload();
     preload.setId("pre-9");
     when(preloadService.submit(
