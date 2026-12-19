@@ -38,6 +38,43 @@ class WorkflowUiTest extends UiTestBase {
     assertThat(item.locator(".status-badge")).hasText("Done", SLOW);
   }
 
+  /** The dialog's "Make place names searchable" box: a second request, after the preload's. */
+  @Test
+  void aPreloadOfAVectorLayerAlsoCreatesItsGeocoderArea(
+      @org.springframework.beans.factory.annotation.Autowired
+          org.lockard.xyztilecache.geocoder.GeocoderAreaStore areas)
+      throws Exception {
+    ensureLayer(
+        """
+        {"id":"names","name":"Names","sourceType":"XYZ","maxZoom":14,
+         "urlTemplate":"%s/vec/{z}/{x}/{y}.pbf"}"""
+            .formatted(UPSTREAM.baseUrl()));
+    openAppAsAdmin();
+    clickToolbar("draw-btn");
+    drawBoxOnMap();
+    page.fill("#preload-name-input", "ui-places");
+    setValue("#zoom-slider", "3");
+    page.check("#preload-layers [data-key=names] input");
+    assertThat(page.locator("#preload-geocode")).isChecked();
+
+    var preloadRequest =
+        page.waitForRequest(
+            r -> r.url().endsWith("/preloads") && r.method().equals("POST"),
+            () -> page.click("#submit-preload"));
+    // The preload request carries no geocoder option any more.
+    org.assertj.core.api.Assertions.assertThat(preloadRequest.postData()).doesNotContain("geocode");
+
+    Locator item =
+        page.locator(
+            ".download-item",
+            new com.microsoft.playwright.Page.LocatorOptions().setHasText("ui-places"));
+    assertThat(item.locator(".status-badge")).hasText("Done", SLOW);
+    var area =
+        areas.list().stream().filter(a -> a.name().equals("ui-places")).findFirst().orElseThrow();
+    org.assertj.core.api.Assertions.assertThat(area.vectorLayerId()).isEqualTo("names");
+    org.assertj.core.api.Assertions.assertThat(area.vectorMaxZoom()).isEqualTo(3);
+  }
+
   @Test
   void exportAZipDownloadItAndImportItBack(@org.junit.jupiter.api.io.TempDir Path tmp)
       throws Exception {

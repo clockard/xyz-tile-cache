@@ -580,6 +580,12 @@ body {
   word-break: break-word;
 }
 
+.preload-note {
+  color: #666;
+  font-size: 0.76rem;
+  margin-top: 4px;
+}
+
 .download-layers {
   display: flex;
   flex-wrap: wrap;

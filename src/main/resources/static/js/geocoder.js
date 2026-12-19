@@ -271,12 +271,29 @@ function geocoderRefreshPreloadRow(selectedKeys) {
   gcPreloadLayer.classList.toggle('hidden', candidates.length < 2);
 }
 
-/** The preload request's `geocode` block, or null. */
-function geocoderPreloadOption(selectedKeys) {
+/** The vector layer whose names the preload dialog asks to make searchable, or null. */
+function geocoderPreloadLayer(selectedKeys) {
   if (!gcPreloadRow || gcPreloadRow.classList.contains('hidden') || !gcPreloadCheck.checked) return null;
   const layerId = gcPreloadLayer.value;
-  if (!layerId || !selectedKeys.includes(layerId)) return null;
-  return { source: 'VECTOR_TILES', layerId };
+  return layerId && selectedKeys.includes(layerId) ? layerId : null;
+}
+
+/**
+ * Creates the geocoder area of a preload that was just started: it takes the preload's name, bbox
+ * and access list, and is built once the preload is done. Returns null, or why it was not created
+ * (the preload carries on either way).
+ */
+async function geocoderCreateForPreload(preloadId, vectorLayerId) {
+  try {
+    const resp = await authFetch(apiPath('/geocoder/areas'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'VECTOR_TILES', vectorLayerId, preloadId })
+    });
+    return resp.ok ? null : await errorMessage(resp, 'Place search');
+  } catch (e) {
+    return 'network error';
+  }
 }
 
 // ── Layer manager: geocoder areas ───────────────────────────────────────────

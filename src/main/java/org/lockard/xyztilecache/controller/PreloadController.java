@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
-import org.lockard.xyztilecache.geocoder.GeocoderBuildService;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadCreateRequest;
 import org.lockard.xyztilecache.model.PreloadInfo;
@@ -15,7 +14,6 @@ import org.lockard.xyztilecache.service.PreloadService;
 import org.lockard.xyztilecache.store.PreloadStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -39,14 +37,11 @@ public class PreloadController {
   private final PreloadService preloadService;
   private final PreloadStore preloadStore;
   private final LayerAccessService layerAccessService;
-  private final ObjectProvider<GeocoderBuildService> geocoderBuilds;
 
   public PreloadController(
       PreloadService preloadService,
       PreloadStore preloadStore,
-      LayerAccessService layerAccessService,
-      ObjectProvider<GeocoderBuildService> geocoderBuilds) {
-    this.geocoderBuilds = geocoderBuilds;
+      LayerAccessService layerAccessService) {
     this.preloadService = preloadService;
     this.preloadStore = preloadStore;
     this.layerAccessService = layerAccessService;
@@ -85,23 +80,6 @@ public class PreloadController {
     if (request.getBoundingBox() == null) {
       throw new IllegalArgumentException("boundingBox is required");
     }
-    // Validate the geocode block before any tiles are fetched.
-    GeocoderBuildService.AreaRequest geocodeArea = null;
-    GeocoderBuildService builds = geocoderBuilds.getIfAvailable();
-    if (request.getGeocode() != null) {
-      if (builds == null) {
-        throw new IllegalArgumentException("geocode: the geocoder is not available.");
-      }
-      geocodeArea =
-          builds.preloadArea(
-              request.getGeocode(),
-              request.getName(),
-              request.getBoundingBox(),
-              request.getMaxZoom(),
-              request.getLayers(),
-              request.getAllowedUsers(),
-              request.getAllowedGroups());
-    }
     Preload preload =
         preloadService.submit(
             request.getName(),
@@ -110,14 +88,6 @@ public class PreloadController {
             request.getLayers(),
             request.getAllowedUsers(),
             request.getAllowedGroups());
-    if (geocodeArea != null) {
-      try {
-        builds.createForPreload(preload.getId(), geocodeArea);
-      } catch (IOException | RuntimeException e) {
-        // The tiles are still worth fetching; the area can be created again by hand.
-        LOGGER.warn("Preload {}: geocoder area not created: {}", preload.getId(), e.getMessage());
-      }
-    }
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(toInfo(preload));
   }
 

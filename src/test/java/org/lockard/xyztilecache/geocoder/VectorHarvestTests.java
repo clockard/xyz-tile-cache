@@ -227,7 +227,7 @@ class VectorHarvestTests {
   }
 
   @Test
-  void preloadWithGeocodeBuildsTheAreaWhenItsTilesAreIn() throws Exception {
+  void anAreaOfAPreloadIsBuiltWhenItsTilesAreIn() throws Exception {
     serveTiles();
     // Every other tile of the preload: an empty tile.
     wireMock.stubFor(
@@ -246,43 +246,64 @@ class VectorHarvestTests {
                                     Map.of("kind", "earth"),
                                     List.<int[][]>of(new int[][] {{1, 1}})))
                             .bytes())));
-    // A bad geocode block is refused before any tile is fetched.
+    // The preload knows nothing of the geocoder: an old client's geocode block is not an area.
+    String preload =
+        mvc.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                        "/preloads")
+                    .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        JSON.writeValueAsString(
+                            Map.of(
+                                "name",
+                                "Springfield preload",
+                                "boundingBox",
+                                BBOX,
+                                "maxZoom",
+                                Z,
+                                "layers",
+                                List.of("vec"),
+                                "geocode",
+                                Map.of("layerId", "vec")))))
+            .andExpect(status().isAccepted())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String preloadId = (String) JSON.readValue(preload, Map.class).get("id");
+    mvc.perform(get("/geocoder/areas/springfield-preload")).andExpect(status().isNotFound());
+    // The area is a second request, naming the preload; it may not name a layer outside it.
     mvc.perform(
-            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/preloads")
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                    "/geocoder/areas")
                 .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     JSON.writeValueAsString(
                         Map.of(
-                            "name",
-                            "Bad",
-                            "boundingBox",
-                            BBOX,
-                            "maxZoom",
-                            Z,
-                            "layers",
-                            List.of("vec"),
-                            "geocode",
-                            Map.of("layerId", "raster")))))
+                            "source",
+                            "VECTOR_TILES",
+                            "vectorLayerId",
+                            "raster",
+                            "preloadId",
+                            preloadId))))
         .andExpect(status().isBadRequest());
     mvc.perform(
-            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/preloads")
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                    "/geocoder/areas")
                 .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     JSON.writeValueAsString(
                         Map.of(
-                            "name",
-                            "Springfield preload",
-                            "boundingBox",
-                            BBOX,
-                            "maxZoom",
-                            Z,
-                            "layers",
-                            List.of("vec"),
-                            "geocode",
-                            Map.of("layerId", "vec")))))
-        .andExpect(status().isAccepted());
+                            "source",
+                            "VECTOR_TILES",
+                            "vectorLayerId",
+                            "vec",
+                            "preloadId",
+                            preloadId))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.id").value("springfield-preload"));
     Map<String, Object> area = awaitBuilt("springfield-preload");
     assertThat(area).containsEntry("status", "READY").containsEntry("vectorMaxZoom", Z);
     assertThat(area.get("preloadId")).isNull();

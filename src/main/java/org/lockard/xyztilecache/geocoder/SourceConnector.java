@@ -55,7 +55,9 @@ public interface SourceConnector {
     return true;
   }
 
-  /** Whether its data is tiles a preload fetches (a preload's {@code geocode} block waits). */
+  /**
+   * Whether its data is tiles a preload fetches (an area created with a {@code preloadId} waits).
+   */
   default boolean readsPreloadedTiles() {
     return false;
   }

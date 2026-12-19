@@ -259,9 +259,11 @@ function preloadProgressHtml(p) {
     </div>`;
 }
 
+/** Why a preload failed, or what a queued one waits for (another PMTiles download). */
 function preloadErrorHtml(p) {
-  if (p.status !== 'FAILED' || !p.errorMessage) return '';
-  return `<div class="preload-error">${escapeHtml(p.errorMessage)}</div>`;
+  if (!p.errorMessage) return '';
+  if (p.status === 'FAILED') return `<div class="preload-error">${escapeHtml(p.errorMessage)}</div>`;
+  return p.status === 'PENDING' ? `<div class="preload-note">${escapeHtml(p.errorMessage)}</div>` : '';
 }
 
 /**
