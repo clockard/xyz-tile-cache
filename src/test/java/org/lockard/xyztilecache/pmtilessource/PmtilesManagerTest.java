@@ -20,6 +20,7 @@ import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.pmtiles.TestRangeResponseTransformer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -69,7 +70,7 @@ class PmtilesManagerTest {
 
   @Test
   void getTile_noReaderForLayer_returnsEmpty() throws Exception {
-    assertThat(manager.getTile("nonexistent-layer", 0, 0, 0)).isEmpty();
+    assertThat(manager.getTile(TileLayerId.parse("nonexistent-layer"), 0, 0, 0)).isEmpty();
   }
 
   @Test
@@ -82,8 +83,8 @@ class PmtilesManagerTest {
 
     manager.initLayer(layer.toLayer());
 
-    assertThat(manager.getTile("local-test", 0, 0, 0)).isPresent();
-    manager.closeLayer("local-test");
+    assertThat(manager.getTile(TileLayerId.parse("local-test"), 0, 0, 0)).isPresent();
+    manager.closeLayer(TileLayerId.parse("local-test"));
   }
 
   @Test
@@ -96,7 +97,7 @@ class PmtilesManagerTest {
 
     manager.initLayer(layer.toLayer());
 
-    assertThat(manager.getTile("missing-file", 0, 0, 0)).isEmpty();
+    assertThat(manager.getTile(TileLayerId.parse("missing-file"), 0, 0, 0)).isEmpty();
   }
 
   @Test
@@ -108,7 +109,7 @@ class PmtilesManagerTest {
 
     manager.initLayer(layer.toLayer());
 
-    assertThat(manager.getTile("blank-url", 0, 0, 0)).isEmpty();
+    assertThat(manager.getTile(TileLayerId.parse("blank-url"), 0, 0, 0)).isEmpty();
   }
 
   @Test
@@ -120,10 +121,10 @@ class PmtilesManagerTest {
     layer.setUrlTemplate(fixturePath().toString());
 
     manager.initLayer(layer.toLayer());
-    assertThat(manager.getTile("close-test", 0, 0, 0)).isPresent();
+    assertThat(manager.getTile(TileLayerId.parse("close-test"), 0, 0, 0)).isPresent();
 
-    manager.closeLayer("close-test");
-    assertThat(manager.getTile("close-test", 0, 0, 0)).isEmpty();
+    manager.closeLayer(TileLayerId.parse("close-test"));
+    assertThat(manager.getTile(TileLayerId.parse("close-test"), 0, 0, 0)).isEmpty();
   }
 
   @Test
@@ -135,30 +136,32 @@ class PmtilesManagerTest {
     layer.setUrlTemplate(fixturePath().toString());
 
     manager.initLayer(layer.toLayer());
-    assertThat(manager.getTile("event-close-test", 0, 0, 0)).isPresent();
+    assertThat(manager.getTile(TileLayerId.parse("event-close-test"), 0, 0, 0)).isPresent();
 
     // Fire event for a layer not in the store → should close
     manager.onLayerChanged(TestLayers.sourceChanged("event-close-test"));
 
-    assertThat(manager.getTile("event-close-test", 0, 0, 0)).isEmpty();
+    assertThat(manager.getTile(TileLayerId.parse("event-close-test"), 0, 0, 0)).isEmpty();
   }
 
   @Test
   void onLayerChanged_contentChanged_opensTheArchivesNowInTheLayerDirectory() throws Exception {
     Layer layer = TestLayers.vectorPmtiles("arrived", null);
     manager.initLayer(layer);
-    assertThat(manager.getTile("arrived", 0, 0, 0)).isEmpty();
+    assertThat(manager.getTile(TileLayerId.parse("arrived"), 0, 0, 0)).isEmpty();
 
     // An upload, an extract or an import leaves an archive in the layer's directory.
     Path layerDir = tileDir.toPath().resolve("arrived");
     Files.createDirectories(layerDir);
     Files.copy(fixturePath(), layerDir.resolve("data.pmtiles"));
     manager.onLayerChanged(LayerChangedEvent.updated(layer, layer));
-    assertThat(manager.getTile("arrived", 0, 0, 0)).as("after a metadata edit").isEmpty();
+    assertThat(manager.getTile(TileLayerId.parse("arrived"), 0, 0, 0))
+        .as("after a metadata edit")
+        .isEmpty();
 
     manager.onLayerChanged(LayerChangedEvent.contentChanged(layer));
-    assertThat(manager.getTile("arrived", 0, 0, 0)).isPresent();
-    manager.closeLayer("arrived");
+    assertThat(manager.getTile(TileLayerId.parse("arrived"), 0, 0, 0)).isPresent();
+    manager.closeLayer(TileLayerId.parse("arrived"));
   }
 
   @Test
@@ -171,8 +174,8 @@ class PmtilesManagerTest {
 
     manager.initLayer(layer.toLayer());
     // z=1,x=0,y=0 is NOT in test_fixture_1.pmtiles
-    assertThat(manager.getTile("absent-tile-test", 1, 0, 0)).isEmpty();
-    manager.closeLayer("absent-tile-test");
+    assertThat(manager.getTile(TileLayerId.parse("absent-tile-test"), 1, 0, 0)).isEmpty();
+    manager.closeLayer(TileLayerId.parse("absent-tile-test"));
   }
 
   // ── HTTP source (remote reader) paths ──────────────────────────────────────
@@ -191,8 +194,8 @@ class PmtilesManagerTest {
 
     manager.initLayer(layer.toLayer());
     // z=0, x=0, y=0 is in the fixture served by WireMock
-    assertThat(manager.getTile("http-online-test", 0, 0, 0)).isPresent();
-    manager.closeLayer("http-online-test");
+    assertThat(manager.getTile(TileLayerId.parse("http-online-test"), 0, 0, 0)).isPresent();
+    manager.closeLayer(TileLayerId.parse("http-online-test"));
   }
 
   @Test
@@ -209,10 +212,10 @@ class PmtilesManagerTest {
 
     manager.initLayer(layer.toLayer());
     // First call: fetches from remote, stores in cache
-    assertThat(manager.getTile("http-cache-test", 0, 0, 0)).isPresent();
+    assertThat(manager.getTile(TileLayerId.parse("http-cache-test"), 0, 0, 0)).isPresent();
     // Second call: should hit the local disk cache written by first call
-    assertThat(manager.getTile("http-cache-test", 0, 0, 0)).isPresent();
-    manager.closeLayer("http-cache-test");
+    assertThat(manager.getTile(TileLayerId.parse("http-cache-test"), 0, 0, 0)).isPresent();
+    manager.closeLayer(TileLayerId.parse("http-cache-test"));
   }
 
   @Test
@@ -231,7 +234,7 @@ class PmtilesManagerTest {
     manager.initLayer(layer.toLayer());
     // Even without a remote reader (offline=false here but no WireMock stub), cache is checked
     // before remote and returns the pre-seeded tile.
-    assertThat(manager.getTile(layerId, 0, 0, 0)).isPresent();
-    manager.closeLayer(layerId);
+    assertThat(manager.getTile(TileLayerId.parse(layerId), 0, 0, 0)).isPresent();
+    manager.closeLayer(TileLayerId.parse(layerId));
   }
 }

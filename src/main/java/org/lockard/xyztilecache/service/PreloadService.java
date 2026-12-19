@@ -375,7 +375,7 @@ public class PreloadService {
   /** Where the PMTiles extracts of a preload are (or will be) stored; empty when it has none. */
   public List<Path> pmtilesExtractPaths(Preload preload) {
     return pmtilesTargets(preload.getLayers()).stream()
-        .map(t -> PmtilesDownloader.extractPath(storage, t.effectiveId(), preload.getName()))
+        .map(t -> PmtilesDownloader.extractPath(storage, t.tileLayerId(), preload.getName()))
         .toList();
   }
 

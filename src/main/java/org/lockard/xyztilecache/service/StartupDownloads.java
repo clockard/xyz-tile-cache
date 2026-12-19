@@ -129,7 +129,7 @@ public class StartupDownloads {
     }
     int zoom = layer.initZoom();
     String name = "init-world-" + layerId + "-z" + zoom;
-    Path outputPath = PmtilesDownloader.extractPath(storage, layerId, name);
+    Path outputPath = PmtilesDownloader.extractPath(storage, layer.tileLayerId(), name);
     if (Files.exists(outputPath)) {
       LOGGER.info(
           "Init file already exists for PMTiles layer '{}' at zoom {}; skipping download",

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.handler.RasterTileHandler;
 import org.lockard.xyztilecache.handler.TileService;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.lockard.xyztilecache.style.ProtomapsFlavors;
@@ -38,7 +39,7 @@ class TileJsonDemEncodingTest {
 
   @Test
   void pmtilesDemLayerAdvertisesEncodingAndArchiveFormat() {
-    when(pmtiles.tileType("pm")).thenReturn(Optional.of(PmtilesTileType.WEBP));
+    when(pmtiles.tileType(TileLayerId.of("pm"))).thenReturn(Optional.of(PmtilesTileType.WEBP));
     Map<String, Object> doc =
         service.build(
             TestLayers.pmtilesLayer(

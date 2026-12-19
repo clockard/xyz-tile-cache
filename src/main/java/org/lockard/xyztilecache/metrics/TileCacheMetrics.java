@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.cache.LayerRuntimeState;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.springframework.context.annotation.DependsOn;
@@ -71,7 +72,7 @@ public class TileCacheMetrics {
     perLayerMeters.computeIfAbsent(
         layerId,
         id -> {
-          LayerRuntimeState state = runtime.state(id);
+          LayerRuntimeState state = runtime.state(TileLayerId.of(id));
           List<Meter.Id> ids = new ArrayList<>(4);
           ids.add(
               Gauge.builder(CACHED_TILES, inventory, inv -> inv.tiles(id))

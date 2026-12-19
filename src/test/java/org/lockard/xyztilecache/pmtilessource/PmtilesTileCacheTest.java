@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -47,7 +48,7 @@ class PmtilesTileCacheTest {
             xConfig,
             inventory,
             org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.CacheEvictionService.class)),
-        "vec",
+        TileLayerId.of("vec"),
         () -> tileType);
   }
 

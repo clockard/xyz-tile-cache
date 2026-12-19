@@ -14,6 +14,7 @@ import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.cache.TileSourceException;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileFileLayer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.model.TileResult;
 
 class RasterTileHandlerTest {
@@ -165,7 +166,7 @@ class RasterTileHandlerTest {
     LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
     byte[] jpegBytes = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0x00};
     TileFileLayer layer = testLayer();
-    when(cache.get(new Tile("test", 1, 2, 3))).thenReturn(jpegBytes);
+    when(cache.get(new Tile(TileLayerId.of("test"), 1, 2, 3))).thenReturn(jpegBytes);
 
     RasterTileHandler handler =
         new RasterTileHandler(
@@ -184,7 +185,8 @@ class RasterTileHandlerTest {
     LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
     TileFileLayer layer = testLayer();
     TileSourceException cause = new TileSourceException("HTTP 500", null);
-    when(cache.get(new Tile("test", 1, 2, 3))).thenThrow(new CompletionException(cause));
+    when(cache.get(new Tile(TileLayerId.of("test"), 1, 2, 3)))
+        .thenThrow(new CompletionException(cause));
 
     RasterTileHandler handler =
         new RasterTileHandler(
@@ -199,7 +201,8 @@ class RasterTileHandlerTest {
     @SuppressWarnings("unchecked")
     LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
     TileFileLayer layer = testLayer();
-    when(cache.get(new Tile("test", 1, 2, 3))).thenThrow(new TileNotFoundException("404"));
+    when(cache.get(new Tile(TileLayerId.of("test"), 1, 2, 3)))
+        .thenThrow(new TileNotFoundException("404"));
 
     RasterTileHandler handler =
         new RasterTileHandler(

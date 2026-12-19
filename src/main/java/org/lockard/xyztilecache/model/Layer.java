@@ -165,6 +165,15 @@ public sealed interface Layer permits TileFileLayer, PmtilesLayer, StyleLayer {
     return (id() != null && !id().isBlank()) ? id() : name();
   }
 
+  /**
+   * The tile layer this record stands for: itself, or for a STYLE sub-source (built by {@code
+   * StyleSource.toTileLayer}) its owner and source.
+   */
+  @JsonIgnore
+  default TileLayerId tileLayerId() {
+    return TileLayerId.parse(effectiveId());
+  }
+
   @JsonIgnore
   default boolean isPublic() {
     return allowedUsers().isEmpty() && allowedGroups().isEmpty();

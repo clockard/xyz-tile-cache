@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.model.LayerPolicy;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -78,7 +79,7 @@ class UpstreamPolitenessTests {
   @BeforeEach
   void reset() {
     for (String id : List.of("nopreload", "slow", "throttled", "ua")) {
-      runtime.state(id).sourceSucceeded();
+      runtime.state(TileLayerId.of(id)).sourceSucceeded();
     }
     wireMock.resetAll();
   }
@@ -133,7 +134,7 @@ class UpstreamPolitenessTests {
         requests.get(1).getLoggedDate().getTime() - requests.get(0).getLoggedDate().getTime();
     assertThat(gap).isGreaterThanOrEqualTo(180);
     // Waiting for a slot is not a source failure.
-    assertThat(runtime.state("slow").requestStrategy())
+    assertThat(runtime.state(TileLayerId.parse("slow")).requestStrategy())
         .isEqualTo(org.lockard.xyztilecache.cache.RequestStrategy.PROCEED);
   }
 
@@ -146,7 +147,7 @@ class UpstreamPolitenessTests {
     mvc.perform(get("/tilesZXY/throttled/1/1/0.png")).andExpect(status().isServiceUnavailable());
     // The second request never reached the source: the layer is blocked for 30 s.
     wireMock.verify(1, getRequestedFor(urlPathMatching("/throttled/.*")));
-    assertThat(runtime.state("throttled").getUpstreamThrottled()).isEqualTo(1);
+    assertThat(runtime.state(TileLayerId.parse("throttled")).getUpstreamThrottled()).isEqualTo(1);
     mvc.perform(get("/stats"))
         .andExpect(jsonPath("$.layers[?(@.name=='throttled')].upstreamThrottled").value(1));
   }

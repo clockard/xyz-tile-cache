@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.slf4j.Logger;
@@ -70,7 +71,10 @@ public class ProtomapsFlavors {
 
   /** The flavors {@code layer} can be rendered in; empty for anything but a basemap archive. */
   public List<String> flavors(Layer layer) {
-    if (layer.sourceType() != Layer.SourceType.PMTILES) return List.of();
+    // A STYLE layer's PMTiles source is drawn by that style, never in a flavor.
+    if (layer.sourceType() != Layer.SourceType.PMTILES || layer.tileLayerId().isSubSource()) {
+      return List.of();
+    }
     String id = layer.effectiveId();
     Boolean known = detected.get(id);
     if (known == null) {
@@ -83,10 +87,13 @@ public class ProtomapsFlavors {
   /** True/false once the archive's metadata settled it, null when it could not be read now. */
   private Boolean detect(String layerId) {
     Path marker = files.layerDir(layerId).resolve(MARKER);
-    if (pmtilesManager.tileType(layerId).filter(t -> t != PmtilesTileType.MVT).isPresent()) {
+    if (pmtilesManager
+        .tileType(TileLayerId.of(layerId))
+        .filter(t -> t != PmtilesTileType.MVT)
+        .isPresent()) {
       return false;
     }
-    var metadata = pmtilesManager.metadata(layerId);
+    var metadata = pmtilesManager.metadata(TileLayerId.of(layerId));
     if (metadata.isEmpty()) {
       // Offline or the remote archive is unreachable: trust an earlier detection.
       return Files.exists(marker) ? Boolean.TRUE : null;

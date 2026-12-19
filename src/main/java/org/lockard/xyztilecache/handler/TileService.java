@@ -62,7 +62,7 @@ public class TileService implements TileSourceHandler {
   public Optional<TileResult> getTile(Layer layer, int z, int x, int y) throws IOException {
     return switch (layer) {
       case TileFileLayer files -> raster.getTile(files, z, x, y);
-      case PmtilesLayer archive -> pmtiles.getTile(archive.effectiveId(), z, x, y);
+      case PmtilesLayer archive -> pmtiles.getTile(archive.tileLayerId(), z, x, y);
       case StyleLayer style -> styles.getTile(style, null, null, z, x, y);
     };
   }
@@ -133,7 +133,7 @@ public class TileService implements TileSourceHandler {
 
   /** An archive's tile type; vector until an archive of the layer has been opened. */
   private PmtilesTileType pmtilesType(PmtilesLayer layer) {
-    return pmtiles.tileType(layer.effectiveId()).orElse(PmtilesTileType.MVT);
+    return pmtiles.tileType(layer.tileLayerId()).orElse(PmtilesTileType.MVT);
   }
 
   /** The styles a tile of {@code layer} can be requested in ({@code ?style=}); empty for none. */

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -90,7 +91,7 @@ class EndToEndTest {
   void setupWireMock() {
     wireMock = new WireMock(wireMockContainer.getHost(), wireMockContainer.getMappedPort(8080));
     // Tests share a Spring context; reset any leftover circuit-breaker state per test.
-    runtime.state("osm").sourceSucceeded();
+    runtime.state(TileLayerId.parse("osm")).sourceSucceeded();
   }
 
   // ── GET /layers ───────────────────────────────────────────────────────────

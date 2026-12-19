@@ -13,9 +13,9 @@ import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.ExternalTool;
 import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
@@ -75,7 +75,7 @@ public class PmtilesDownloader {
    * Where the extract called {@code name} of a PMTiles layer (or STYLE sub-source) is stored. The
    * one rule: the downloader writes there, and everything that reports on an extract asks here.
    */
-  public static Path extractPath(TileStorage storage, String tileLayerId, String name) {
+  public static Path extractPath(TileStorage storage, TileLayerId tileLayerId, String name) {
     return storage
         .layerDir(tileLayerId)
         .toAbsolutePath()
@@ -144,7 +144,7 @@ public class PmtilesDownloader {
   /** Runs the extract, throwing {@link DownloadFailedException} if it does not produce a file. */
   private Path doDownload(
       String name, BoundingBox bbox, int maxZoom, PmtilesLayer layer, Extract current) {
-    String layerId = layer.effectiveId();
+    TileLayerId layerId = layer.tileLayerId();
     Path outputPath = extractPath(storage, layerId, name);
 
     try {
@@ -203,20 +203,19 @@ public class PmtilesDownloader {
     // count. A zero-exit extract that produced no file leaves nothing to count.
     long archiveSize = TileInventoryStore.sizeOrMissing(outputPath);
     if (archiveSize >= 0) {
-      inventory.recordWrite(
-          StyleSource.ownerId(layerId), 0, archiveSize - Math.max(previousSize, 0));
+      inventory.recordWrite(layerId.owner(), 0, archiveSize - Math.max(previousSize, 0));
     } else {
       discardArchive(layerId, previousSize);
     }
     // The new archive is opened, on every instance.
-    layerStore.contentChanged(StyleSource.ownerId(layerId));
+    layerStore.contentChanged(layerId.owner());
     return outputPath;
   }
 
   /** Removes a deleted archive's bytes from the layer total, if it had been counted. */
-  private void discardArchive(String layerId, long previousSize) {
+  private void discardArchive(TileLayerId layerId, long previousSize) {
     if (previousSize > 0) {
-      inventory.recordWrite(StyleSource.ownerId(layerId), 0, -previousSize);
+      inventory.recordWrite(layerId.owner(), 0, -previousSize);
     }
   }
 

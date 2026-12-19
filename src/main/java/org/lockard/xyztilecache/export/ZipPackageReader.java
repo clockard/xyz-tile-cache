@@ -22,13 +22,13 @@ import org.lockard.xyztilecache.model.ImportSummary;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileFormat;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.service.LayerAccessService;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.style.ProtomapsFlavors;
 import org.lockard.xyztilecache.style.StyleAssets;
 import org.lockard.xyztilecache.style.StyleFiles;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -367,13 +367,13 @@ public class ZipPackageReader {
         return StyleFiles.dataIn(layerDir, parts[1]);
       }
       var m = STYLE_SOURCE_TILE.matcher(tail);
-      if (m.matches() && StyleSource.SAFE_DIR.matcher(m.group(1)).matches()) {
+      if (m.matches() && TileLayerId.SAFE_SUB.matcher(m.group(1)).matches()) {
         return layerDir.resolve(tail);
       }
       // A PMTiles source's archive (e.g. a preload's bbox extract).
       if (parts.length == 3
           && parts[0].equals(StyleFiles.SOURCES)
-          && StyleSource.SAFE_DIR.matcher(parts[1]).matches()
+          && TileLayerId.SAFE_SUB.matcher(parts[1]).matches()
           && SAFE_PMTILES_NAME.matcher(parts[2]).matches()) {
         return layerDir.resolve(tail);
       }

@@ -15,6 +15,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import tools.jackson.databind.DeserializationFeature;
@@ -93,14 +94,14 @@ class TileWriterTest {
   @Test
   void toPath_constructsLayerZXYPath() {
     TileWriter writer = newWriter();
-    Tile tile = new Tile("test", 1, 2, 3);
+    Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
     assertThat(writer.toPath(tile)).isEqualTo(tempDir.resolve(Path.of("test", "3", "1", "2.png")));
   }
 
   @Test
   void storeTile_writesBytesToDisk() throws IOException {
     TileWriter writer = newWriter();
-    Tile tile = new Tile("test", 1, 2, 3);
+    Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
     byte[] data = {10, 20, 30};
 
     writer.storeTile(tile, data);
@@ -112,7 +113,7 @@ class TileWriterTest {
   @Test
   void storeTile_updatesLayerStats() {
     TileWriter writer = newWriter();
-    Tile tile = new Tile("test", 1, 2, 3);
+    Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
     byte[] data = {10, 20, 30};
 
     writer.storeTile(tile, data);
@@ -124,7 +125,7 @@ class TileWriterTest {
   @Test
   void storeTile_overwritingExistingTileDoesNotIncrementCount() {
     TileWriter writer = newWriter();
-    Tile tile = new Tile("test", 1, 2, 3);
+    Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
 
     writer.storeTile(tile, new byte[] {10, 20, 30});
     writer.storeTile(tile, new byte[] {10, 20, 30, 40, 50});
@@ -136,7 +137,7 @@ class TileWriterTest {
   @Test
   void storeTile_overwritingWithSmallerTileShrinksCachedSize() {
     TileWriter writer = newWriter();
-    Tile tile = new Tile("test", 1, 2, 3);
+    Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
 
     writer.storeTile(tile, new byte[] {10, 20, 30, 40, 50});
     writer.storeTile(tile, new byte[] {10, 20});
@@ -150,7 +151,7 @@ class TileWriterTest {
     Path dir = tempDir.resolve(Path.of("test", "3", "1"));
     Files.createDirectories(dir);
     TileWriter writer = newWriter();
-    Tile tile = new Tile("test", 1, 2, 3);
+    Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
     byte[] data = {7, 8, 9};
 
     writer.storeTile(tile, data);
@@ -188,7 +189,7 @@ class TileWriterTest {
     // Setting minFreeDiskBytes to Long.MAX_VALUE guarantees the threshold is never met
     configuration.setMinFreeDiskBytes(Long.MAX_VALUE);
     TileWriter writer = newWriter();
-    Tile tile = new Tile("test", 1, 2, 3);
+    Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
 
     writer.storeTile(tile, new byte[] {1, 2, 3});
 

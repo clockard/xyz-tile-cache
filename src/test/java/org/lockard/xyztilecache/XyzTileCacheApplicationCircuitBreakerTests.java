@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -59,7 +60,7 @@ class XyzTileCacheApplicationCircuitBreakerTests {
   @BeforeEach
   void clearCircuitBreaker() {
     // Tests share a Spring context; reset the per-layer block so each test sees a clean state.
-    runtime.state("cb").sourceSucceeded();
+    runtime.state(TileLayerId.parse("cb")).sourceSucceeded();
   }
 
   @Test

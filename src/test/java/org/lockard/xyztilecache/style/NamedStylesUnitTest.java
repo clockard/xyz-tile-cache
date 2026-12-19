@@ -114,6 +114,16 @@ class NamedStylesUnitTest {
   }
 
   @Test
+  void flavors_neverForAStyleLayersPmtilesSource() {
+    // Its directory is not a layer directory, so asking would fail; its style draws it anyway.
+    var flavors = new ProtomapsFlavors(null, null, null, JsonMapper.builder().build());
+    var sub =
+        TestLayers.pmtilesLayer(
+            "chart/sources/pm", "pm", "https://h/a.pmtiles", null, 14, 0, 0, List.of(), List.of());
+    assertThat(flavors.flavors(sub)).isEmpty();
+  }
+
+  @Test
   void unknownStyle_messageListsWhatExists() {
     assertThat(new UnknownStyleException("l", "x", List.of()).getMessage())
         .contains("no predefined styles");

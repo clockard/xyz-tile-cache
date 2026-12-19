@@ -70,7 +70,7 @@ class StatsController {
 
   private StatsResponse.LayerStats layerStats(Layer layer) {
     String id = layer.effectiveId();
-    var state = runtime.state(id);
+    var state = runtime.state(layer.tileLayerId());
     return new StatsResponse.LayerStats(
         id,
         state.getTilesServed(),

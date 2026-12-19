@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.model.TileFormat;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.slf4j.Logger;
@@ -21,7 +22,7 @@ public class PmtilesTileCache {
   private static final Logger LOGGER = LoggerFactory.getLogger(PmtilesTileCache.class);
 
   private final TileStorage storage;
-  private final String tileLayerId;
+  private final TileLayerId tileLayerId;
 
   /**
    * The layer's tile type, read on each use rather than captured: a layer backed only by a remote
@@ -31,7 +32,7 @@ public class PmtilesTileCache {
   private final Supplier<PmtilesTileType> tileType;
 
   public PmtilesTileCache(
-      TileStorage storage, String tileLayerId, Supplier<PmtilesTileType> tileType) {
+      TileStorage storage, TileLayerId tileLayerId, Supplier<PmtilesTileType> tileType) {
     this.storage = storage;
     this.tileLayerId = tileLayerId;
     this.tileType = tileType;

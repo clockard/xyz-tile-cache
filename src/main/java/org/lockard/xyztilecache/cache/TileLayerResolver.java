@@ -3,16 +3,16 @@ package org.lockard.xyztilecache.cache;
 import java.util.Optional;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.style.StyleFiles;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.springframework.stereotype.Component;
 
 /**
- * Resolves the layer id carried by a {@link org.lockard.xyztilecache.model.Tile}. Plain ids are
- * configured layers. A STYLE layer's sub-sources use composite ids {@code {layerId}/sources/{dir}}:
- * they resolve to an XYZ layer built from the layer's style manifest, so the normal cache pipeline
- * (memory cache, online/offline loaders, disk writer) fetches and stores their tiles under {@code
+ * Resolves the {@link TileLayerId} carried by a {@link org.lockard.xyztilecache.model.Tile}. Plain
+ * ids are configured layers. A STYLE layer's sub-sources resolve to an XYZ layer built from the
+ * layer's style manifest, so the normal cache pipeline (memory cache, online/offline loaders, disk
+ * writer) fetches and stores their tiles under {@code
  * {baseTileDirectory}/{layerId}/sources/{dir}/}.
  */
 @Component
@@ -26,19 +26,17 @@ public class TileLayerResolver {
     this.styleFiles = styleFiles;
   }
 
-  public Optional<Layer> resolve(String tileLayerId) {
-    Optional<String[]> composite = StyleSource.parseCompositeId(tileLayerId);
-    if (composite.isEmpty()) {
-      return Optional.ofNullable(layerStore.getLayers().get(tileLayerId));
+  public Optional<Layer> resolve(TileLayerId tileLayerId) {
+    Layer owner = layerStore.getLayers().get(tileLayerId.owner());
+    if (!tileLayerId.isSubSource()) {
+      return Optional.ofNullable(owner);
     }
-    String parentId = composite.get()[0];
-    String dir = composite.get()[1];
-    if (!(layerStore.getLayers().get(parentId) instanceof StyleLayer parent)) {
+    if (!(owner instanceof StyleLayer parent)) {
       return Optional.empty();
     }
     return styleFiles
-        .manifest(parentId)
-        .flatMap(m -> m.sourceByDir(dir))
+        .manifest(parent.effectiveId())
+        .flatMap(m -> m.sourceByDir(tileLayerId.sub()))
         .map(source -> source.toTileLayer(parent));
   }
 }
