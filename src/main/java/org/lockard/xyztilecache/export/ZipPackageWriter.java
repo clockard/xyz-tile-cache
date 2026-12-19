@@ -15,6 +15,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.cache.TileFiles;
+import org.lockard.xyztilecache.cache.TileLayerResolver;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
@@ -30,7 +31,6 @@ import org.lockard.xyztilecache.style.ProtomapsFlavors;
 import org.lockard.xyztilecache.style.StyleAssets;
 import org.lockard.xyztilecache.style.StyleFiles;
 import org.lockard.xyztilecache.style.StyleManifest;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.ExternalTool;
 import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
@@ -63,6 +63,7 @@ public class ZipPackageWriter {
   private final LayerAccessService layerAccessService;
   private final TileInventoryStore inventory;
   private final StyleFiles styleFiles;
+  private final TileLayerResolver resolver;
   private final StyleAssets styleAssets;
   private final ProtomapsFlavors flavors;
   private final InstanceRegistry instances;
@@ -78,8 +79,10 @@ public class ZipPackageWriter {
       StyleFiles styleFiles,
       StyleAssets styleAssets,
       ProtomapsFlavors flavors,
-      InstanceRegistry instances) {
+      InstanceRegistry instances,
+      TileLayerResolver resolver) {
     this.instances = instances;
+    this.resolver = resolver;
     this.styleFiles = styleFiles;
     this.styleAssets = styleAssets;
     this.flavors = flavors;
@@ -122,15 +125,10 @@ public class ZipPackageWriter {
           continue;
         }
 
-        if (layer.sourceType() == Layer.SourceType.PMTILES) {
-          addPmtilesLayer(zos, layerId, layerDir, bbox, minZoom, maxZoom, layer);
-        } else if (layer instanceof StyleLayer style) {
+        if (layer instanceof StyleLayer style) {
           addStyleLayer(zos, style, layerDir, bbox, minZoom, maxZoom);
         } else {
-          int end = bbox == null ? 0 : Math.min(layer.maxZoom(), bbox.maxZoom());
-          if (maxZoom != null) end = Math.min(end, maxZoom);
-          int start = minZoom != null ? Math.max(0, minZoom) : 0;
-          addTiles(zos, layerDir, layerId + "/", null, bbox, start, end);
+          addTileLayer(zos, layer, layerDir, layerId, bbox, minZoom, maxZoom);
         }
       }
       for (PackageSection.Export extra : extras) {
@@ -164,31 +162,38 @@ public class ZipPackageWriter {
       }
     }
     if (bbox == null) return;
-    Optional<StyleManifest> manifest = styleFiles.manifest(layerId);
-    if (manifest.isEmpty()) return;
-    for (StyleSource source : manifest.get().allSources()) {
-      Layer tileLayer = source.toTileLayer(layer);
-      Path sourceDir = sourcesDir.resolve(source.dir());
-      if (!Files.isDirectory(sourceDir)) continue;
-      if (source.isPmtiles()) {
-        // Same as a PMTILES layer: archives cropped to the bbox, plus cached tiles in it.
-        String entryDir = layerId + "/" + StyleFiles.SOURCES + "/" + source.dir();
-        addPmtilesLayer(zos, entryDir, sourceDir, bbox, minZoom, maxZoom, tileLayer);
-        continue;
+    for (Layer tileLayer : resolver.tileLayers(layer)) {
+      String dir = tileLayer.tileLayerId().sub();
+      Path sourceDir = sourcesDir.resolve(dir);
+      if (Files.isDirectory(sourceDir)) {
+        String entryDir = layerId + "/" + StyleFiles.SOURCES + "/" + dir;
+        addTileLayer(zos, tileLayer, sourceDir, entryDir, bbox, minZoom, maxZoom);
       }
-      int end = Math.min(tileLayer.maxZoom(), bbox.maxZoom());
-      if (maxZoom != null) end = Math.min(end, maxZoom);
-      int start =
-          Math.max(tileLayer.effectiveMinZoom(), minZoom != null ? Math.max(0, minZoom) : 0);
-      addTiles(
-          zos,
-          sourceDir,
-          layerId + "/" + StyleFiles.SOURCES + "/" + source.dir() + "/",
-          null,
-          bbox,
-          start,
-          end);
     }
+  }
+
+  /**
+   * One tile layer's files from {@code dir}, as {@code entryDir/...}: a PMTiles layer's archives
+   * (cropped to the bbox) and cached tiles, else its cached tiles; with a bbox, only those in it
+   * within the layer's zoom range and the requested one.
+   */
+  private void addTileLayer(
+      ZipOutputStream zos,
+      Layer tileLayer,
+      Path dir,
+      String entryDir,
+      BoundingBox bbox,
+      Integer minZoom,
+      Integer maxZoom)
+      throws IOException {
+    if (tileLayer.sourceType() == Layer.SourceType.PMTILES) {
+      addPmtilesLayer(zos, entryDir, dir, bbox, minZoom, maxZoom, tileLayer);
+      return;
+    }
+    int end = bbox == null ? 0 : Math.min(tileLayer.maxZoom(), bbox.maxZoom());
+    if (maxZoom != null) end = Math.min(end, maxZoom);
+    int start = Math.max(tileLayer.effectiveMinZoom(), minZoom != null ? Math.max(0, minZoom) : 0);
+    addTiles(zos, dir, entryDir + "/", null, bbox, start, end);
   }
 
   /**

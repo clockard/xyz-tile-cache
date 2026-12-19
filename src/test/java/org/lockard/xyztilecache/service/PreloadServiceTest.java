@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.cache.TileAccessRecorder;
+import org.lockard.xyztilecache.cache.TileLayerResolver;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.RasterTileHandler;
@@ -92,7 +93,7 @@ class PreloadServiceTest {
             pmtilesDownloader,
             new SimpleMeterRegistry(),
             configuration,
-            styleFiles,
+            new TileLayerResolver(layerStore, styleFiles),
             instances,
             event -> {});
     service.registerMetrics();
