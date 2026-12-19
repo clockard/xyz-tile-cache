@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.export.MbtilesConverter;
@@ -56,6 +57,7 @@ public class PmtilesUploadService {
   }
 
   private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final MbtilesConverter mbtilesConverter;
   private final PmtilesManager pmtilesManager;
   private final TileInventoryStore inventory;
@@ -63,12 +65,14 @@ public class PmtilesUploadService {
 
   public PmtilesUploadService(
       XyzConfiguration configuration,
+      TileStorage storage,
       MbtilesConverter mbtilesConverter,
       PmtilesManager pmtilesManager,
       TileInventoryStore inventory,
       LayerStore layerStore) {
     this.layerStore = layerStore;
     this.configuration = configuration;
+    this.storage = storage;
     this.mbtilesConverter = mbtilesConverter;
     this.pmtilesManager = pmtilesManager;
     this.inventory = inventory;
@@ -129,7 +133,7 @@ public class PmtilesUploadService {
    * letter or digit, so the inventory scanner skips it.
    */
   private Path createStagingDirectory() throws IOException {
-    Path parent = Path.of(configuration.getBaseTileDirectory(), ".uploads");
+    Path parent = storage.baseDir().resolve(".uploads");
     Files.createDirectories(parent);
     return Files.createTempDirectory(parent, "staging-");
   }
@@ -215,7 +219,7 @@ public class PmtilesUploadService {
   /** Moves validated archives into the layer directory and registers them for serving. */
   private List<StagedArchive> moveIntoLayer(
       String layerId, List<StagedArchive> staged, PmtilesTileType layerType) throws IOException {
-    Path layerDir = Path.of(configuration.getBaseTileDirectory(), layerId).normalize();
+    Path layerDir = storage.layerDir(layerId).normalize();
     Files.createDirectories(layerDir);
 
     List<StagedArchive> installed = new ArrayList<>();
@@ -264,7 +268,7 @@ public class PmtilesUploadService {
   }
 
   private void requireDiskSpace() throws IOException {
-    Path baseDir = Path.of(configuration.getBaseTileDirectory());
+    Path baseDir = storage.baseDir();
     Files.createDirectories(baseDir);
     if (FileOps.usableSpace(baseDir) < configuration.getMinFreeDiskBytes()) {
       throw new UploadRejectedException("Not enough free disk space to accept this upload.");

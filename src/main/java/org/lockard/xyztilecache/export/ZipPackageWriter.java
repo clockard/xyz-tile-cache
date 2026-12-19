@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +15,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.cache.TileFiles;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
@@ -56,6 +56,7 @@ public class ZipPackageWriter {
       Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.pmtiles");
 
   private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final PmtilesManager pmtilesManager;
   private final LayerStore layerStore;
   private final ObjectMapper objectMapper;
@@ -68,6 +69,7 @@ public class ZipPackageWriter {
 
   public ZipPackageWriter(
       XyzConfiguration configuration,
+      TileStorage storage,
       PmtilesManager pmtilesManager,
       LayerStore layerStore,
       ObjectMapper objectMapper,
@@ -82,6 +84,7 @@ public class ZipPackageWriter {
     this.styleAssets = styleAssets;
     this.flavors = flavors;
     this.configuration = configuration;
+    this.storage = storage;
     this.pmtilesManager = pmtilesManager;
     this.layerStore = layerStore;
     this.objectMapper = objectMapper;
@@ -101,11 +104,10 @@ public class ZipPackageWriter {
       List<PackageSection.Export> extras,
       OutputStream out)
       throws IOException {
-    Path baseDir = Paths.get(configuration.getBaseTileDirectory()).toAbsolutePath().normalize();
     try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(out))) {
       for (Layer layer : layers) {
         String layerId = layer.effectiveId();
-        Path layerDir = baseDir.resolve(layerId).normalize();
+        Path layerDir = storage.layerDir(layerId).toAbsolutePath().normalize();
 
         ZipEntry meta = new ZipEntry(layerId + "/layer.json");
         zos.putNextEntry(meta);
