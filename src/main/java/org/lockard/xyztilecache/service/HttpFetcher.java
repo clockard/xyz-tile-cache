@@ -10,7 +10,12 @@ import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.springframework.stereotype.Component;
 
-/** Small GET client for style documents, TileJSON and style assets. */
+/**
+ * The one way out to the network: every upstream request (tile sources, PMTiles archives, styles,
+ * geocoder sources) goes through {@link #send}, which adds the User-Agent and refuses while the
+ * runtime offline flag is set. {@link #get} is a small GET for style documents, TileJSON and style
+ * assets.
+ */
 @Component
 public class HttpFetcher {
 
@@ -31,16 +36,25 @@ public class HttpFetcher {
     }
   }
 
+  /** No request was made: offline mode is enabled ({@code /config/offline}). */
+  public static class OfflineException extends FetchException {
+    public OfflineException(URI uri) {
+      super("Offline mode is enabled: no request to " + uri.getHost() + " is made.", -1, null);
+    }
+  }
+
   public record Response(int status, byte[] body, String contentType) {
     public boolean ok() {
       return status >= 200 && status < 300;
     }
   }
 
+  private final XyzConfiguration configuration;
   private final HttpClient client;
   private final UpstreamThrottle throttle;
 
   public HttpFetcher(XyzConfiguration configuration, UpstreamThrottle throttle) {
+    this.configuration = configuration;
     this.throttle = throttle;
     this.client =
         HttpClient.newBuilder()
@@ -50,11 +64,21 @@ public class HttpFetcher {
   }
 
   /**
-   * The one HTTP client for upstream requests (tile sources, PMTiles archives, styles, geocoder
-   * sources): follows redirects, connect timeout {@code xyz.tileTimeoutSeconds}.
+   * Sends a request: follows redirects, connect timeout {@code xyz.tileTimeoutSeconds}. The request
+   * carries the cache's User-Agent unless it sets its own.
+   *
+   * @throws OfflineException when offline mode is enabled; nothing is sent
    */
-  public HttpClient client() {
-    return client;
+  public <T> HttpResponse<T> send(HttpRequest.Builder request, HttpResponse.BodyHandler<T> body)
+      throws IOException, InterruptedException {
+    HttpRequest built = request.build();
+    if (configuration.isOffline()) {
+      throw new OfflineException(built.uri());
+    }
+    if (built.headers().firstValue("User-Agent").isEmpty()) {
+      built = request.setHeader("User-Agent", userAgent()).build();
+    }
+    return client.send(built, body);
   }
 
   /** The User-Agent upstream requests identify with (see {@link UpstreamThrottle#userAgent()}). */
@@ -62,15 +86,12 @@ public class HttpFetcher {
     return throttle.userAgent();
   }
 
-  /** A request to {@code uri} with the cache's User-Agent. */
-  public HttpRequest.Builder request(URI uri) {
-    return request(uri, null);
-  }
-
-  /** A request with {@code userAgent}, or the cache's own when that is null or blank. */
-  public HttpRequest.Builder request(URI uri, String userAgent) {
-    return HttpRequest.newBuilder(uri)
-        .header("User-Agent", userAgent == null || userAgent.isBlank() ? userAgent() : userAgent);
+  /** A request with {@code userAgent}, or (when that is null or blank) the cache's own. */
+  public static HttpRequest.Builder request(URI uri, String userAgent) {
+    HttpRequest.Builder builder = HttpRequest.newBuilder(uri);
+    return userAgent == null || userAgent.isBlank()
+        ? builder
+        : builder.header("User-Agent", userAgent);
   }
 
   /** GETs {@code url}; any HTTP status is returned, only transport failures throw. */
@@ -84,13 +105,17 @@ public class HttpFetcher {
     if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) {
       throw new FetchException("Only http(s) URLs can be fetched: " + url, -1, null);
     }
-    HttpRequest request = request(uri).GET().timeout(REQUEST_TIMEOUT).build();
     try {
-      HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+      HttpResponse<byte[]> response =
+          send(
+              HttpRequest.newBuilder(uri).GET().timeout(REQUEST_TIMEOUT),
+              HttpResponse.BodyHandlers.ofByteArray());
       return new Response(
           response.statusCode(),
           response.body(),
           response.headers().firstValue("Content-Type").orElse(null));
+    } catch (OfflineException e) {
+      throw e;
     } catch (IOException e) {
       throw new FetchException("Request to " + url + " failed: " + e.getMessage(), -1, e);
     } catch (InterruptedException e) {

@@ -79,7 +79,7 @@ public class OsmExtractFiles {
    *
    * @param what for messages, e.g. the URL
    */
-  public Path fetch(String id, HttpRequest request, String what, BuildProgress progress)
+  public Path fetch(String id, HttpRequest.Builder request, String what, BuildProgress progress)
       throws IOException, InterruptedException {
     return fetch(id, request, what, progress, file -> {});
   }
@@ -100,12 +100,16 @@ public class OsmExtractFiles {
   static final long MAX_RETRY_WAIT_SECONDS = 60;
 
   /**
-   * As {@link #fetch(String, HttpRequest, String, BuildProgress)}, checking the file with {@code
-   * verifier} first, and trying again (up to {@link #ATTEMPTS} times, honouring Retry-After) while
-   * the server answers busy.
+   * As {@link #fetch(String, HttpRequest.Builder, String, BuildProgress)}, checking the file with
+   * {@code verifier} first, and trying again (up to {@link #ATTEMPTS} times, honouring Retry-After)
+   * while the server answers busy.
    */
   public Path fetch(
-      String id, HttpRequest request, String what, BuildProgress progress, Verifier verifier)
+      String id,
+      HttpRequest.Builder request,
+      String what,
+      BuildProgress progress,
+      Verifier verifier)
       throws IOException, InterruptedException {
     Optional<Path> existing = sourceFile(id);
     if (configuration.isOffline()) {
@@ -118,7 +122,7 @@ public class OsmExtractFiles {
     try {
       for (int attempt = 1; ; attempt++) {
         HttpResponse<InputStream> response =
-            http.client().send(request, HttpResponse.BodyHandlers.ofInputStream());
+            http.send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream in = response.body()) {
           if (BUSY.contains(response.statusCode()) && attempt < ATTEMPTS) {
             long wait =
@@ -164,8 +168,8 @@ public class OsmExtractFiles {
   }
 
   /** A GET with the cache's User-Agent. */
-  public HttpRequest get(String url) {
-    return http.request(URI.create(url)).GET().build();
+  public static HttpRequest.Builder get(String url) {
+    return HttpRequest.newBuilder(URI.create(url)).GET();
   }
 
   /**

@@ -80,12 +80,11 @@ public class PmtilesSourceUrls {
 
   private boolean isPublished(String url) {
     try {
-      HttpRequest request =
-          http.request(URI.create(url))
+      HttpRequest.Builder request =
+          HttpRequest.newBuilder(URI.create(url))
               .method("HEAD", HttpRequest.BodyPublishers.noBody())
-              .timeout(PROBE_TIMEOUT)
-              .build();
-      int status = http.client().send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+              .timeout(PROBE_TIMEOUT);
+      int status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
       return status >= 200 && status < 300;
     } catch (IOException | IllegalArgumentException e) {
       return false;

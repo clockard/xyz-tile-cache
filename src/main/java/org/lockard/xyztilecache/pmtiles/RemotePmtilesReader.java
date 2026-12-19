@@ -5,7 +5,6 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -19,6 +18,15 @@ import org.slf4j.LoggerFactory;
 
 public class RemotePmtilesReader {
 
+  /**
+   * Sends a range request and answers its response; the application's is {@code HttpFetcher.send},
+   * which adds the User-Agent and refuses while offline.
+   */
+  @FunctionalInterface
+  public interface Transport {
+    HttpResponse<byte[]> send(HttpRequest.Builder request) throws IOException, InterruptedException;
+  }
+
   private static final Logger LOGGER = LoggerFactory.getLogger(RemotePmtilesReader.class);
   private static final long INITIAL_BACKOFF_MS = 30_000L;
   private static final long MAX_BACKOFF_MS = 300_000L;
@@ -27,8 +35,7 @@ public class RemotePmtilesReader {
   private final Supplier<String> urlSource;
 
   private volatile String url;
-  private final HttpClient httpClient;
-  private final String userAgent;
+  private final Transport transport;
   private final int timeoutSeconds;
 
   private volatile PmtilesHeader header;
@@ -39,22 +46,18 @@ public class RemotePmtilesReader {
   private volatile long lastInitAttemptMs = 0L;
   private volatile long nextBackoffMs = INITIAL_BACKOFF_MS;
 
-  public RemotePmtilesReader(
-      String url, HttpClient httpClient, String userAgent, int timeoutSeconds) {
-    this(() -> url, httpClient, userAgent, timeoutSeconds);
+  public RemotePmtilesReader(String url, Transport transport, int timeoutSeconds) {
+    this(() -> url, transport, timeoutSeconds);
   }
 
   /**
-   * @param userAgent sent with every range request (tile-usage policies ask clients to identify)
    * @param urlSource the archive URL, resolved lazily on first use (and on each retry), e.g. a
    *     {@code {date}} template resolved to the newest published build
    */
-  public RemotePmtilesReader(
-      Supplier<String> urlSource, HttpClient httpClient, String userAgent, int timeoutSeconds) {
+  public RemotePmtilesReader(Supplier<String> urlSource, Transport transport, int timeoutSeconds) {
     this.urlSource = urlSource;
     this.url = null;
-    this.httpClient = httpClient;
-    this.userAgent = userAgent;
+    this.transport = transport;
     this.timeoutSeconds = timeoutSeconds;
     this.leafCache = Caffeine.newBuilder().maximumSize(64).build();
   }
@@ -187,16 +190,13 @@ public class RemotePmtilesReader {
   }
 
   private byte[] fetchRange(long offset, long length) throws IOException {
-    HttpRequest request =
+    HttpRequest.Builder request =
         HttpRequest.newBuilder(URI.create(url))
             .header("Range", "bytes=" + offset + "-" + (offset + length - 1))
-            .header("User-Agent", userAgent)
             .GET()
-            .timeout(Duration.of(timeoutSeconds, ChronoUnit.SECONDS))
-            .build();
+            .timeout(Duration.of(timeoutSeconds, ChronoUnit.SECONDS));
     try {
-      HttpResponse<byte[]> response =
-          httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+      HttpResponse<byte[]> response = transport.send(request);
       if (response.statusCode() != 206 && response.statusCode() != 200) {
         throw new IOException(
             "Range request to " + url + " failed with HTTP " + response.statusCode());

@@ -40,6 +40,8 @@ class ApiExceptionHandlerTest {
         case "ise" -> new IllegalStateException("busy");
         case "source" -> new TileSourceException("source failed", null);
         case "fetch" -> new HttpFetcher.FetchException("upstream said 500", 500, null);
+        case "offline" ->
+            new HttpFetcher.OfflineException(java.net.URI.create("https://a.example/"));
         case "upstream" -> new UpstreamUnavailableException("blocked");
         case "denied" -> new AccessDeniedException("no");
         case "status" -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "later");
@@ -65,6 +67,7 @@ class ApiExceptionHandlerTest {
     "ise, 409, busy",
     "source, 502, source failed",
     "fetch, 502, upstream said 500",
+    "offline, 409, Offline mode is enabled: no request to a.example is made.",
     "upstream, 503, blocked",
     "denied, 401, no",
     "status, 503, later",

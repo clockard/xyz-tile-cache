@@ -257,13 +257,12 @@ public class TileLoader implements CacheLoader<Tile, CachedTile> {
     final var layerHeaders = new java.util.TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
     layerHeaders.putAll(layer.headers());
     final var requestBuilder =
-        http.request(uri, layerHeaders.remove("User-Agent"))
+        HttpFetcher.request(uri, layerHeaders.remove("User-Agent"))
             .GET()
             .timeout(Duration.of(configuration.getTileTimeoutSeconds(), ChronoUnit.SECONDS));
     layerHeaders.forEach(requestBuilder::header);
 
-    var response =
-        http.client().send(requestBuilder.build(), HttpResponse.BodyHandlers.ofByteArray());
+    var response = http.send(requestBuilder, HttpResponse.BodyHandlers.ofByteArray());
     int status = response.statusCode();
     if (status == 404) {
       throw new TileNotFoundException("Upstream returned HTTP 404 for tile " + tile);

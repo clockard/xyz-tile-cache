@@ -33,7 +33,8 @@ import org.springframework.web.server.ResponseStatusException;
  * <table>
  *   <tr><td>{@link IllegalArgumentException}, upload rejected</td><td>400</td></tr>
  *   <tr><td>{@link NoSuchElementException}, {@link TileNotFoundException}</td><td>404</td></tr>
- *   <tr><td>{@link IllegalStateException}, {@link LayerAlreadyExistsException}</td><td>409</td></tr>
+ *   <tr><td>{@link IllegalStateException}, {@link LayerAlreadyExistsException}, {@link
+ *   HttpFetcher.OfflineException} (offline mode refused an upstream request)</td><td>409</td></tr>
  *   <tr><td>{@link HttpFetcher.FetchException}, {@link TileSourceException} (an upstream or tile
  *   source failed)</td><td>502</td></tr>
  *   <tr><td>{@link UpstreamUnavailableException} (source blocked or throttled)</td><td>503</td></tr>
@@ -90,6 +91,11 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler({IllegalStateException.class, LayerAlreadyExistsException.class})
   ResponseEntity<Map<String, String>> conflict(RuntimeException e) {
+    return error(HttpStatus.CONFLICT, e.getMessage());
+  }
+
+  @ExceptionHandler(HttpFetcher.OfflineException.class)
+  ResponseEntity<Map<String, String>> offline(HttpFetcher.OfflineException e) {
     return error(HttpStatus.CONFLICT, e.getMessage());
   }
 

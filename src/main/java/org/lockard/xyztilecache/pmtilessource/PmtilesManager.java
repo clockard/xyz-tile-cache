@@ -3,6 +3,7 @@ package org.lockard.xyztilecache.pmtilessource;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -256,8 +257,7 @@ public class PmtilesManager {
     RemotePmtilesReader reader =
         new RemotePmtilesReader(
             () -> sourceUrls.resolve(sourceUrl),
-            http.client(),
-            http.userAgent(),
+            request -> http.send(request, HttpResponse.BodyHandlers.ofByteArray()),
             xyzConfig.getTileTimeoutSeconds());
     LOGGER.info("Opened remote PMTiles reader for layer '{}': {}", id, sourceUrl);
     return reader;
