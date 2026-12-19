@@ -125,6 +125,11 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+/** A string made safe for an element id. */
+function cssEscape(s) {
+  return String(s).replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
