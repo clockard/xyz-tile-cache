@@ -6,12 +6,10 @@
 
 async function loadOfflineMode() {
   try {
-    const resp = await fetch(apiPath('/config/offline'));
-    if (resp.ok) {
-      const data = await resp.json();
-      updateOfflineModeBtn(data.offline);
-    }
-  } catch (e) {}
+    updateOfflineModeBtn((await apiJson('/config/offline')).offline);
+  } catch (e) {
+    // Shown as online; the toggle reports any real problem.
+  }
 }
 
 function updateOfflineModeBtn(offline) {
@@ -26,19 +24,14 @@ async function toggleOfflineMode() {
   if (!isAdmin()) { showToast('Admin role required', 'error'); return; }
   const newOffline = !offlineToggleBtn.classList.contains('active');
   try {
-    const resp = await authFetch(apiPath('/config/offline'), {
+    const data = await apiJson('/config/offline', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ offline: newOffline }),
+      json: { offline: newOffline },
+      what: 'Toggling offline mode'
     });
-    if (resp.ok) {
-      const data = await resp.json();
-      updateOfflineModeBtn(data.offline);
-      showToast(`Offline mode ${data.offline ? 'enabled' : 'disabled'}`, 'success');
-    } else {
-      showToast(`Failed to toggle offline mode (${resp.status})`, 'error');
-    }
+    updateOfflineModeBtn(data.offline);
+    showToast(`Offline mode ${data.offline ? 'enabled' : 'disabled'}`, 'success');
   } catch (e) {
-    showToast('Network error toggling offline mode', 'error');
+    showToast(e.message, 'error');
   }
 }

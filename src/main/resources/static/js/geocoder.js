@@ -2,7 +2,7 @@
 
 // Place search (/nominatim/search), "What's here?" on right-click (/nominatim/reverse) and the
 // geocoder areas section of the layer manager (/geocoder/areas). Uses js/*.js globals: map,
-// authFetch, apiPath, escapeHtml, showToast, isAdmin, layerMap, isPmtilesLayer, isRawDataLayer,
+// api, apiJson, authFetch, apiPath, escapeHtml, showToast, isAdmin, layerMap, isPmtilesLayer, isRawDataLayer,
 // isDemLayer. Searches run on Enter only: Nominatim's usage policy forbids search-as-you-type
 // against its servers, and a local miss may be forwarded there.
 
@@ -64,6 +64,7 @@ function geocoderOnAuthChange() {
 
 async function refreshGeocoderAvailability() {
   try {
+    // Nominatim answers in its own format, not {"error": ...}: these calls do not go through api().
     const resp = await authFetch(apiPath('/nominatim/status?format=json'));
     const status = resp.ok ? await resp.json() : null;
     geocoder.available = !!status && status.status === 0;
@@ -285,14 +286,13 @@ function geocoderPreloadLayer(selectedKeys) {
  */
 async function geocoderCreateForPreload(preloadId, vectorLayerId) {
   try {
-    const resp = await authFetch(apiPath('/geocoder/areas'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: 'VECTOR_TILES', vectorLayerId, preloadId })
+    await api('/geocoder/areas', {
+      json: { source: 'VECTOR_TILES', vectorLayerId, preloadId },
+      what: 'Place search'
     });
-    return resp.ok ? null : await errorMessage(resp, 'Place search');
+    return null;
   } catch (e) {
-    return 'network error';
+    return e.message;
   }
 }
 
@@ -311,9 +311,7 @@ async function geocoderOnLayerManagerOpen() {
 /** The server's sources (GET /geocoder/sources): the form is built from them, not hard-coded. */
 async function loadSources() {
   try {
-    const resp = await authFetch(apiPath('/geocoder/sources'));
-    if (!resp.ok) throw new Error(resp.status);
-    geocoder.sources = Object.fromEntries((await resp.json()).map((src) => [src.id, src]));
+    geocoder.sources = Object.fromEntries((await apiJson('/geocoder/sources')).map((src) => [src.id, src]));
   } catch (e) {
     geocoder.sources = {};
   }
@@ -371,13 +369,8 @@ async function preview() {
   if (!gcSection || gcSection.classList.contains('hidden') || !gcSource.value) return;
   const seq = (geocoder.previewSeq = (geocoder.previewSeq || 0) + 1);
   try {
-    const resp = await authFetch(apiPath('/geocoder/areas/preview'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(areaRequest()),
-    });
-    if (seq !== geocoder.previewSeq || !resp.ok) return;
-    const p = await resp.json();
+    const p = await apiJson('/geocoder/areas/preview', { json: areaRequest() });
+    if (seq !== geocoder.previewSeq) return;
     gcHint.classList.toggle('gc-hint-error', !!p.error);
     gcHint.textContent = p.error
       ? p.error
@@ -391,9 +384,7 @@ async function preview() {
 async function loadAreas() {
   clearTimeout(geocoder.areasTimer);
   try {
-    const resp = await authFetch(apiPath('/geocoder/areas'));
-    if (!resp.ok) throw new Error(resp.status);
-    const areas = await resp.json();
+    const areas = await apiJson('/geocoder/areas');
     renderAreas(areas);
     const busy = areas.some((a) => a.status === 'PENDING' || a.status === 'BUILDING');
     const overlay = document.getElementById('layer-manager-overlay');
@@ -454,11 +445,19 @@ async function onAreaAction(e) {
       btn.textContent = 'Confirm delete';
       return;
     }
-    const resp = await authFetch(apiPath(`/geocoder/areas/${encodeURIComponent(id)}`), { method: 'DELETE' });
-    showToast(resp.ok ? 'Geocoder area deleted' : `Delete failed (${resp.status})`, resp.ok ? 'success' : 'error');
+    try {
+      await api(`/geocoder/areas/${encodeURIComponent(id)}`, { method: 'DELETE', what: 'Delete' });
+      showToast('Geocoder area deleted', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   } else if (btn.dataset.action === 'build') {
-    const resp = await authFetch(apiPath(`/geocoder/areas/${encodeURIComponent(id)}/build`), { method: 'POST' });
-    showToast(resp.ok ? 'Rebuilding' : await errorMessage(resp), resp.ok ? 'success' : 'error');
+    try {
+      await api(`/geocoder/areas/${encodeURIComponent(id)}/build`, { method: 'POST', what: 'Rebuild' });
+      showToast('Rebuilding', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   }
   loadAreas();
   refreshGeocoderAvailability();
@@ -472,21 +471,11 @@ async function addArea() {
   }
   gcAddBtn.disabled = true;
   try {
-    const resp = await authFetch(apiPath('/geocoder/areas'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(areaRequest()),
-    });
-    if (!resp.ok) {
-      showToast(await errorMessage(resp), 'error');
-      return;
-    }
-    const area = await resp.json();
+    const area = await apiJson('/geocoder/areas', { json: areaRequest(), what: 'Adding the area' });
     if (src.inputs.includes('file')) {
       const form = new FormData();
       form.append('file', gcFile.files[0]);
-      const up = await authFetch(apiPath(`/geocoder/areas/${encodeURIComponent(area.id)}/upload`), { method: 'POST', body: form });
-      if (!up.ok) showToast(await errorMessage(up), 'error');
+      await api(`/geocoder/areas/${encodeURIComponent(area.id)}/upload`, { method: 'POST', body: form, what: 'Upload' });
     }
     if (area.preloadId) {
       showToast('Downloading the data; indexing starts when it finishes', 'success');
@@ -497,6 +486,8 @@ async function addArea() {
     gcName.value = '';
     gcUrl.value = '';
     gcFile.value = '';
+  } catch (e) {
+    showToast(e.message, 'error');
   } finally {
     gcAddBtn.disabled = false;
     loadAreas();

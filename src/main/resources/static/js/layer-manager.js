@@ -400,16 +400,11 @@ function parseNamedStyles(text) {
   return styles;
 }
 
-/** Uploads archives to /layers/{id}/pmtiles. Returns an error message, or null on success. */
+/** Uploads archives to /layers/{id}/pmtiles; throws an ApiError when refused. */
 async function uploadPmtilesArchives(layerId, files) {
   const form = new FormData();
   files.forEach((f) => form.append('files', f));
-  const resp = await authFetch(apiPath(`/layers/${encodeURIComponent(layerId)}/pmtiles`), {
-    method: 'POST',
-    body: form
-  });
-  if (resp.ok) return null;
-  return errorMessage(resp, 'Upload');
+  await api(`/layers/${encodeURIComponent(layerId)}/pmtiles`, { method: 'POST', body: form, what: 'Upload' });
 }
 
 /** Creates a PMTiles layer and its archives in one multipart request. */
@@ -423,7 +418,7 @@ async function createLayerFromUpload(layer, files) {
   if (layer.attribution) form.append('attribution', layer.attribution);
   if (layer.allowedUsers.length) form.append('allowedUsers', layer.allowedUsers.join(','));
   if (layer.allowedGroups.length) form.append('allowedGroups', layer.allowedGroups.join(','));
-  return authFetch(apiPath('/layers/pmtiles'), { method: 'POST', body: form });
+  return api('/layers/pmtiles', { method: 'POST', body: form, what: 'Save' });
 }
 
 async function saveLayer() {
@@ -441,19 +436,15 @@ async function saveLayer() {
   const originalLabel = saveBtn.textContent;
   saveBtn.textContent = busyLabel;
   try {
-    let resp;
     if (editingLayerName) {
-      resp = await authFetch(apiPath(`/layers/${encodeURIComponent(editingLayerName)}`), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(layer)
-      });
+      await api(`/layers/${encodeURIComponent(editingLayerName)}`, { method: 'PUT', json: layer, what: 'Save' });
       // Archives are a separate endpoint: the layer's own fields are saved first so a rejected
       // upload does not discard the edits made alongside it.
-      if (resp.status === 200 && files.length) {
-        const error = await uploadPmtilesArchives(editingLayerName, files);
-        if (error) {
-          showToast(error, 'error');
+      if (files.length) {
+        try {
+          await uploadPmtilesArchives(editingLayerName, files);
+        } catch (e) {
+          showToast(e.message, 'error');
           await loadLayers();
           await loadStats();
           return;
@@ -461,26 +452,18 @@ async function saveLayer() {
         showToast(`Added ${files.length} archive(s) to '${layer.name || layer.id}'`, 'success');
       }
     } else if (files.length) {
-      resp = await createLayerFromUpload(layer, files);
+      await createLayerFromUpload(layer, files);
     } else {
-      resp = await authFetch(apiPath('/layers'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(layer)
-      });
+      await api('/layers', { json: layer, what: 'Save' });
     }
-    if (resp.status === 200 || resp.status === 201) {
-      const display = layer.name || layer.id;
-      showToast(editingLayerName ? `Layer '${display}' updated` : `Layer '${display}' added`, 'success');
-      await loadLayers();
-      await loadStats();
-      lmDeleteConfirm = null;
-      renderLayerManagerList();
-      return;
-    }
-    showToast(await errorMessage(resp, 'Save'), 'error');
+    const display = layer.name || layer.id;
+    showToast(editingLayerName ? `Layer '${display}' updated` : `Layer '${display}' added`, 'success');
+    await loadLayers();
+    await loadStats();
+    lmDeleteConfirm = null;
+    renderLayerManagerList();
   } catch (e) {
-    showToast('Network error saving layer', 'error');
+    showToast(e.message, 'error');
   } finally {
     saveBtn.disabled = false;
     saveBtn.textContent = originalLabel;
@@ -503,14 +486,10 @@ async function executeClearCache(name, scope) {
   try {
     const base = `/layers/${encodeURIComponent(name)}/tiles`;
     const query = params.toString() ? `?${params}` : '';
-    const resp = await authFetch(apiPath(base + query), { method: 'DELETE' });
-    if (resp.status !== 202) { showToast(await errorMessage(resp, 'Clear'), 'error'); return; }
-    let job = await resp.json();
+    let job = await apiJson(base + query, { method: 'DELETE', what: 'Clear' });
     for (let i = 0; i < 120 && (job.status === 'PENDING' || job.status === 'RUNNING'); i++) {
       await new Promise((r) => setTimeout(r, 500));
-      const poll = await authFetch(apiPath(`${base}/purges/${encodeURIComponent(job.id)}`));
-      if (!poll.ok) break;
-      job = await poll.json();
+      job = await apiJson(`${base}/purges/${encodeURIComponent(job.id)}`, { what: 'Clear' });
     }
     if (job.status === 'FAILED') {
       showToast(`Clear failed: ${job.error || 'unknown error'}`, 'error');
@@ -520,24 +499,20 @@ async function executeClearCache(name, scope) {
     await loadStats();
     renderLayerManagerList();
   } catch (e) {
-    showToast('Network error clearing cache', 'error');
+    showToast(e.message, 'error');
   }
 }
 
 async function executeDeleteLayer(name) {
   try {
-    const resp = await authFetch(apiPath(`/layers/${encodeURIComponent(name)}`), { method: 'DELETE' });
-    if (resp.status === 204) {
-      showToast(`Layer '${name}' deleted`, 'success');
-      await loadLayers();
-      await loadStats();
-      lmDeleteConfirm = null;
-      renderLayerManagerList();
-      return;
-    }
-    showToast(resp.status === 404 ? 'Layer not found' : await errorMessage(resp, 'Delete'), 'error');
+    await api(`/layers/${encodeURIComponent(name)}`, { method: 'DELETE', what: 'Delete' });
+    showToast(`Layer '${name}' deleted`, 'success');
+    await loadLayers();
+    await loadStats();
+    lmDeleteConfirm = null;
+    renderLayerManagerList();
   } catch (e) {
-    showToast('Network error deleting layer', 'error');
+    showToast(e.status === 404 ? 'Layer not found' : e.message, 'error');
   }
 }
 
@@ -568,29 +543,22 @@ async function loadStylePreview(url, excluded, excludedLayers) {
   const seq = ++stylePreviewSeq;
   stylePreviewPendingUrl = url;
   renderStyleSourcesHint('Reading the style\u2026');
-  let resp;
+  let preview = null;
+  let failure = null;
   try {
-    resp = await authFetch(apiPath('/layers/style-preview'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url })
-    });
+    preview = await apiJson('/layers/style-preview', { json: { url }, what: 'Reading the style' });
   } catch (e) {
-    resp = null;
+    failure = e;
   }
   if (seq !== stylePreviewSeq) return; // a newer URL is being read
   stylePreviewPendingUrl = null;
-  if (!resp || !resp.ok) {
+  if (failure) {
     stylePreview = null;
-    const msg = !resp
-      ? 'Could not reach the server.'
-      : resp.status === 401 || resp.status === 403
-        ? 'Sign in as an admin to list the style\u2019s sources.'
-        : (await serverMessage(resp)) || `Could not read the style (${resp.status}).`;
-    renderStyleSourcesHint(msg);
+    renderStyleSourcesHint(failure.status === 401 || failure.status === 403
+      ? 'Sign in as an admin to list the style\u2019s sources.'
+      : failure.message);
     return;
   }
-  const preview = await resp.json();
   stylePreview = { url, sources: preview.sources || [], layers: preview.layers || [] };
   if (!lfName.value.trim() && preview.name) lfName.value = preview.name;
   renderStyleSources(new Set(stylePreviewExcluded));

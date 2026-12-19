@@ -204,27 +204,16 @@ async function submitPreload() {
   try {
     const body = { name, boundingBox: bbox, maxZoom, layers: selected, allowedUsers, allowedGroups };
     const geocodeLayer = typeof geocoderPreloadLayer === 'function' ? geocoderPreloadLayer(selected) : null;
-    const resp = await authFetch(apiPath('/preloads'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-
-    if (resp.status === 202) {
-      // The place-name area is a request of its own: the preload does not depend on it.
-      const areaError = geocodeLayer
-        ? await geocoderCreateForPreload((await resp.json()).id, geocodeLayer)
-        : null;
-      if (areaError) {
-        showToast(`Preload started, but its place names will not be searchable: ${areaError}`, 'warning');
-      } else {
-        showToast('Preload started', 'success');
-      }
-      openDownloadsPanel();
-      return;
+    const preload = await apiJson('/preloads', { json: body, what: 'Preload' });
+    // The place-name area is a request of its own: the preload does not depend on it.
+    const areaError = geocodeLayer ? await geocoderCreateForPreload(preload.id, geocodeLayer) : null;
+    if (areaError) {
+      showToast(`Preload started, but its place names will not be searchable: ${areaError}`, 'warning');
+    } else {
+      showToast('Preload started', 'success');
     }
-    showToast(await errorMessage(resp, 'Preload'), resp.status === 409 ? 'warning' : 'error');
+    openDownloadsPanel();
   } catch (e) {
-    showToast('Network error submitting preload', 'error');
+    showToast(e.message, e.status === 409 ? 'warning' : 'error');
   }
 }

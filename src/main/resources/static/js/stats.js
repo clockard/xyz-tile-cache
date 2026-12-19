@@ -11,9 +11,7 @@
  */
 async function loadStats() {
   try {
-    const resp = await authFetch(apiPath('/stats'));
-    if (!resp.ok) return;
-    const stats = await resp.json();
+    const stats = await apiJson('/stats');
     cacheStats = {
       totals: {
         cachedTiles: stats.cachedTiles,

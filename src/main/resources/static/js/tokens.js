@@ -22,9 +22,7 @@ function hideTokensModal() {
 async function loadApiTokens() {
   const list = document.getElementById('tokens-list');
   try {
-    const resp = await authFetch(apiPath('/api-tokens'));
-    if (!resp.ok) { list.textContent = `Could not load tokens (${resp.status})`; return; }
-    const tokens = await resp.json();
+    const tokens = await apiJson('/api-tokens', { what: 'Loading tokens' });
     if (tokens.length === 0) {
       list.innerHTML = '<div class="empty-state">No tokens yet</div>';
       return;
@@ -39,7 +37,7 @@ async function loadApiTokens() {
     list.querySelectorAll('.token-revoke').forEach((btn) =>
       btn.addEventListener('click', () => revokeApiToken(btn.closest('.token-row').dataset.id)));
   } catch (e) {
-    list.textContent = 'Network error loading tokens.';
+    list.textContent = e.message;
   }
 }
 
@@ -49,33 +47,26 @@ async function createApiToken() {
   const days = parseInt(document.getElementById('token-days-input').value, 10);
   if (!name) { status.textContent = 'Give the token a name.'; return; }
   try {
-    const resp = await authFetch(apiPath('/api-tokens'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, lifetimeDays: Number.isFinite(days) ? days : null }),
+    const created = await apiJson('/api-tokens', {
+      json: { name, lifetimeDays: Number.isFinite(days) ? days : null },
+      what: 'Creating the token'
     });
-    if (!resp.ok) { status.textContent = await errorMessage(resp, 'Creating the token'); return; }
-    const created = await resp.json();
     document.getElementById('token-secret').textContent = created.token;
     document.getElementById('token-created').classList.remove('hidden');
     document.getElementById('token-name-input').value = '';
     status.textContent = '';
     loadApiTokens();
   } catch (e) {
-    status.textContent = 'Network error creating token.';
+    status.textContent = e.message;
   }
 }
 
 async function revokeApiToken(id) {
   try {
-    const resp = await authFetch(apiPath(`/api-tokens/${encodeURIComponent(id)}`), { method: 'DELETE' });
-    if (resp.status === 204) {
-      showToast('Token revoked', 'success');
-    } else {
-      showToast(`Revoke failed (${resp.status})`, 'error');
-    }
+    await api(`/api-tokens/${encodeURIComponent(id)}`, { method: 'DELETE', what: 'Revoke' });
+    showToast('Token revoked', 'success');
   } catch (e) {
-    showToast('Network error revoking token', 'error');
+    showToast(e.message, 'error');
   }
   loadApiTokens();
 }

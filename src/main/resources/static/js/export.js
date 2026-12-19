@@ -85,28 +85,15 @@ async function submitExport() {
   submitBtn.disabled = true;
   exportStatus.textContent = 'Submitting export job…';
   try {
-    const resp = await authFetch(apiPath('/export'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-    if (!resp.ok) {
-      const text = await serverMessage(resp);
-      if (resp.status === 401 || resp.status === 403) {
-        exportStatus.textContent = 'Access denied: ' + (text || resp.status);
-      } else if (resp.status === 404) {
-        exportStatus.textContent = text || 'Layer not found.';
-      } else {
-        exportStatus.textContent = `Export failed (${resp.status}): ${text}`;
-      }
-      return;
-    }
-    await resp.json();
+    await api('/export', { json: body, what: 'Export' });
     hideExportModal();
     showToast('Export started — check Downloads for progress', 'success');
     openDownloadsPanel();
   } catch (e) {
-    exportStatus.textContent = 'Network error during export.';
+    // Any signed-in user may export; a 403 is about the layers chosen, not the admin role.
+    exportStatus.textContent = e.status === 403
+      ? `Access denied: ${e.serverText || 'a selected layer is not readable'}`
+      : e.message;
   } finally {
     submitBtn.disabled = false;
   }

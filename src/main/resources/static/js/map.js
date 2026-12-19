@@ -174,9 +174,7 @@ async function loadLayers() {
 
   let layers = [];
   try {
-    const resp = await authFetch(apiPath('/layers'));
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    layers = await resp.json();
+    layers = await apiJson('/layers');
   } catch (e) {
     showToast('Failed to load layers', 'error');
   }
@@ -226,18 +224,13 @@ const DEFAULT_LAYER_ID = 'imagery-wmts';
 async function resolvePmtilesFormat(layer) {
   const id = layer.id || layer.name;
   try {
-    const resp = await authFetch(apiPath(`/layers/${encodeURIComponent(id)}/tilejson`));
-    if (resp.ok) {
-      const doc = await resp.json();
-      layer.tileFormat = doc.format || 'pbf';
-      return;
-    }
+    const doc = await apiJson(`/layers/${encodeURIComponent(id)}/tilejson`);
+    layer.tileFormat = doc.format || 'pbf';
   } catch (e) {
-    // fall through
+    // Unreadable TileJSON (no archive open yet, or a permission problem): assume vector, which is
+    // what every PMTiles layer was before raster archives were supported.
+    layer.tileFormat = 'pbf';
   }
-  // Unreadable TileJSON (no archive open yet, or a permission problem): assume vector, which is
-  // what every PMTiles layer was before raster archives were supported.
-  layer.tileFormat = 'pbf';
 }
 
 // ── Named styles (?style=) ────────────────────────────────────────────────────
@@ -268,8 +261,7 @@ async function layerStyles(layer) {
   let info = { default: isStyleLayer(layer) ? 'default' : 'vector', styles: [] };
   if (isStyleLayer(layer) || isPmtilesLayer(layer)) {
     try {
-      const resp = await authFetch(apiPath(`/layers/${encodeURIComponent(id)}/styles`));
-      if (resp.ok) info = await resp.json();
+      info = await apiJson(`/layers/${encodeURIComponent(id)}/styles`);
     } catch (e) {
       // no picker
     }
