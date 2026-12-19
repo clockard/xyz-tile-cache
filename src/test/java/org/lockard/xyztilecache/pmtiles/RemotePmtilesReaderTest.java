@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.net.URL;
-import java.net.http.HttpClient;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -18,6 +18,18 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.lockard.xyztilecache.model.TileResult;
 
 class RemotePmtilesReaderTest {
+
+  /** The application's transport, identifying as {@code xyz-test}. */
+  private static final RemotePmtilesReader.Transport TRANSPORT = transport();
+
+  private static RemotePmtilesReader.Transport transport() {
+    var config = new org.lockard.xyztilecache.config.XyzConfiguration();
+    config.getUpstream().setUserAgent("xyz-test");
+    var http =
+        new org.lockard.xyztilecache.service.HttpFetcher(
+            config, new org.lockard.xyztilecache.cache.UpstreamThrottle(config));
+    return request -> http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+  }
 
   private static final byte[] FIXTURE_BYTES = loadFixture();
 
@@ -103,8 +115,7 @@ class RemotePmtilesReaderTest {
     // Port 1 is privileged and never open — connection refused → IOException in fetchRange
     // ensureInitialized catches it, leaves header null → getTile returns empty
     RemotePmtilesReader reader =
-        new RemotePmtilesReader(
-            "http://localhost:1/test.pmtiles", HttpClient.newHttpClient(), "xyz-test", 2);
+        new RemotePmtilesReader("http://localhost:1/test.pmtiles", TRANSPORT, 2);
     assertThat(reader.getTile(0, 0, 0)).isEmpty();
   }
 
@@ -123,11 +134,7 @@ class RemotePmtilesReaderTest {
     wireMock.stubFor(
         get(urlEqualTo("/recoverable.pmtiles")).willReturn(aResponse().withStatus(500)));
     RemotePmtilesReader reader =
-        new RemotePmtilesReader(
-            wireMock.baseUrl() + "/recoverable.pmtiles",
-            HttpClient.newHttpClient(),
-            "xyz-test",
-            10);
+        new RemotePmtilesReader(wireMock.baseUrl() + "/recoverable.pmtiles", TRANSPORT, 10);
 
     // First call: init fails, header stays null
     assertThat(reader.getTile(0, 0, 0)).isEmpty();
@@ -148,8 +155,7 @@ class RemotePmtilesReaderTest {
   void getTile_withinBackoffWindow_doesNotRetry() throws Exception {
     wireMock.stubFor(get(urlEqualTo("/locked.pmtiles")).willReturn(aResponse().withStatus(500)));
     RemotePmtilesReader reader =
-        new RemotePmtilesReader(
-            wireMock.baseUrl() + "/locked.pmtiles", HttpClient.newHttpClient(), "xyz-test", 10);
+        new RemotePmtilesReader(wireMock.baseUrl() + "/locked.pmtiles", TRANSPORT, 10);
 
     assertThat(reader.getTile(0, 0, 0)).isEmpty();
     int requestsAfterFirst = wireMock.getAllServeEvents().size();
@@ -164,8 +170,7 @@ class RemotePmtilesReaderTest {
     // Some servers return 200 OK instead of 206 Partial Content for range requests;
     // RemotePmtilesReader accepts both.
     RemotePmtilesReader reader =
-        new RemotePmtilesReader(
-            wireMock.baseUrl() + "/test-200.pmtiles", HttpClient.newHttpClient(), "xyz-test", 10);
+        new RemotePmtilesReader(wireMock.baseUrl() + "/test-200.pmtiles", TRANSPORT, 10);
     Optional<TileResult> result = reader.getTile(0, 0, 0);
     assertThat(result).isPresent();
     // Range requests identify the cache, as tile-usage policies ask.
@@ -177,7 +182,6 @@ class RemotePmtilesReaderTest {
   }
 
   private RemotePmtilesReader newReader() {
-    return new RemotePmtilesReader(
-        wireMock.baseUrl() + "/test.pmtiles", HttpClient.newHttpClient(), "xyz-test", 10);
+    return new RemotePmtilesReader(wireMock.baseUrl() + "/test.pmtiles", TRANSPORT, 10);
   }
 }

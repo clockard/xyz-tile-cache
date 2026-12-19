@@ -1,6 +1,7 @@
 package org.lockard.xyztilecache.style;
 
 import java.io.IOException;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -159,9 +160,6 @@ public class StyleImporter {
    * sprites are the default style's uses the default style's copies.
    */
   StyleManifest importInto(StyleLayer layer, Path root) throws IOException {
-    if (configuration.isOffline()) {
-      throw new IllegalStateException("Styles cannot be imported in offline mode.");
-    }
     String styleUrl = StyleSourceRules.checkedStyleUrl(layer.urlTemplate());
     List<String> warnings = new ArrayList<>();
     Shared shared = new Shared(new LinkedHashMap<>(), new HashSet<>(), warnings);
@@ -394,8 +392,7 @@ public class StyleImporter {
     Optional<PmtilesHeader> maybeHeader =
         new RemotePmtilesReader(
                 () -> sourceUrls.resolve(archiveUrl),
-                http.client(),
-                http.userAgent(),
+                request -> http.send(request, HttpResponse.BodyHandlers.ofByteArray()),
                 Math.max(5, configuration.getTileTimeoutSeconds()))
             .header();
     PmtilesHeader header =

@@ -70,7 +70,8 @@ public class PbfUrlConnector implements SourceConnector {
   @Override
   public FeatureReader open(GeocoderArea area, Path workDir, BuildProgress progress)
       throws IOException, InterruptedException {
-    Path source = files.fetch(area.id(), files.get(area.pbfUrl()), area.pbfUrl(), progress);
+    Path source =
+        files.fetch(area.id(), OsmExtractFiles.get(area.pbfUrl()), area.pbfUrl(), progress);
     return files.reader(source, area.bbox(), workDir, progress);
   }
 }

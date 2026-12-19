@@ -28,14 +28,11 @@ public class OverpassConnector implements SourceConnector {
 
   private final XyzConfiguration configuration;
   private final OsmExtractFiles files;
-  private final HttpFetcher http;
   private volatile RateLimiter spacing;
 
-  public OverpassConnector(
-      XyzConfiguration configuration, OsmExtractFiles files, HttpFetcher http) {
+  public OverpassConnector(XyzConfiguration configuration, OsmExtractFiles files) {
     this.configuration = configuration;
     this.files = files;
-    this.http = http;
   }
 
   private XyzConfiguration.Overpass settings() {
@@ -128,14 +125,13 @@ public class OverpassConnector implements SourceConnector {
         + "out body;\n";
   }
 
-  private HttpRequest request(GeocoderArea.GeoBox bbox) {
-    return http.request(URI.create(settings().getUrl()), settings().getUserAgent())
+  private HttpRequest.Builder request(GeocoderArea.GeoBox bbox) {
+    return HttpFetcher.request(URI.create(settings().getUrl()), settings().getUserAgent())
         .timeout(Duration.ofSeconds(settings().getTimeoutSeconds() + 60L))
         .header("Content-Type", "application/x-www-form-urlencoded")
         .POST(
             HttpRequest.BodyPublishers.ofString(
-                "data=" + URLEncoder.encode(query(bbox), StandardCharsets.UTF_8)))
-        .build();
+                "data=" + URLEncoder.encode(query(bbox), StandardCharsets.UTF_8)));
   }
 
   /** One query at a time, {@code minIntervalMs} apart, for the whole instance. */

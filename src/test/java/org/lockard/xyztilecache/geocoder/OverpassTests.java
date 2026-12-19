@@ -26,7 +26,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -199,11 +198,7 @@ class OverpassTests {
   @Test
   void queryAndSwitches() {
     XyzConfiguration config = new XyzConfiguration();
-    OverpassConnector c =
-        new OverpassConnector(
-            config,
-            null,
-            new org.lockard.xyztilecache.service.HttpFetcher(config, new UpstreamThrottle(config)));
+    OverpassConnector c = new OverpassConnector(config, null);
     String q = c.query(new GeocoderArea.GeoBox(9.8, 49.8, 10.2, 50.2));
     assertThat(q)
         .startsWith("[out:xml][timeout:180]")

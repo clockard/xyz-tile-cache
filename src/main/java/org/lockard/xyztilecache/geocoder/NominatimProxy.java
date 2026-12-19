@@ -148,14 +148,12 @@ public class NominatimProxy {
     }
     String url = settings.getUrl().replaceAll("/+$", "") + "/" + endpoint + "?" + query;
     try {
-      HttpRequest request =
-          http.request(URI.create(url), settings.getUserAgent())
+      HttpRequest.Builder request =
+          HttpFetcher.request(URI.create(url), settings.getUserAgent())
               .GET()
               .timeout(Duration.ofSeconds(Math.max(1, settings.getTimeoutSeconds())))
-              .header("Accept", "application/json")
-              .build();
-      HttpResponse<byte[]> response =
-          http.client().send(request, HttpResponse.BodyHandlers.ofByteArray());
+              .header("Accept", "application/json");
+      HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
       if (response.statusCode() != 200) {
         LOGGER.warn(
             "Upstream Nominatim answered HTTP {} for /{}.", response.statusCode(), endpoint);
