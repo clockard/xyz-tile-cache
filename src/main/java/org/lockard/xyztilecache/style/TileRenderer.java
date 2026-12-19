@@ -20,6 +20,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.LayerRuntimeState;
+import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
@@ -82,7 +83,7 @@ public class TileRenderer {
     String key =
         layerId
             + "/"
-            + (request.style() == null ? StyleManifest.DEFAULT_STYLE : request.style())
+            + (request.style() == null ? StyleLayer.DEFAULT_STYLE : request.style())
             + "/"
             + request.format()
             + "/"
@@ -155,7 +156,7 @@ public class TileRenderer {
     if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
     Map<String, String> query = new LinkedHashMap<>();
     query.put("internal", "true");
-    if (request.style() != null && !request.style().equals(StyleManifest.DEFAULT_STYLE)) {
+    if (request.style() != null) {
       query.put("style", request.style());
     }
     // The renderer caches the styles it fetches: a version that changes with the layer's settings

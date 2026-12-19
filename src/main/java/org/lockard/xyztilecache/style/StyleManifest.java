@@ -34,9 +34,6 @@ public record StyleManifest(
     @JsonProperty("variants") @JsonInclude(JsonInclude.Include.NON_EMPTY)
         Map<String, StyleManifest> variants) {
 
-  /** Name of a layer's own (unnamed) style in {@code ?style=} and {@code /layers/{id}/styles}. */
-  public static final String DEFAULT_STYLE = "default";
-
   public StyleManifest {
     sources = sources == null ? Map.of() : Map.copyOf(sources);
     sourceData = sourceData == null ? Map.of() : Map.copyOf(sourceData);
@@ -68,9 +65,9 @@ public record StyleManifest(
         null);
   }
 
-  /** The default style ({@code null} or {@code "default"}) or a named variant. */
+  /** The default style ({@code null}) or a named variant. */
   public java.util.Optional<StyleManifest> variant(String name) {
-    if (name == null || name.equals(DEFAULT_STYLE)) return java.util.Optional.of(this);
+    if (name == null) return java.util.Optional.of(this);
     return java.util.Optional.ofNullable(variants.get(name));
   }
 

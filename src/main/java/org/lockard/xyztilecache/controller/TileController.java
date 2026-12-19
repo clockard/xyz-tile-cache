@@ -79,9 +79,7 @@ class TileController {
 
     layerAccessService.requireRead(layer);
 
-    if (style != null && (style.isBlank() || style.equals(TileService.defaultStyle(layer)))) {
-      style = null;
-    }
+    style = TileService.requestedStyle(layer, style);
     boolean styled = style != null;
     // A rendered PMTiles style overzooms the archive's deepest tiles, as MapLibre does.
     int maxZoom =

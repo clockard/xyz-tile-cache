@@ -71,7 +71,7 @@ class NamedStylesUnitTest {
             "now",
             Map.of("alt", variant));
     assertThat(root.variant(null)).contains(root);
-    assertThat(root.variant("default")).contains(root);
+    assertThat(root.variant(null)).contains(root);
     assertThat(root.variant("alt")).contains(variant);
     assertThat(root.variant("nope")).isEmpty();
     assertThat(root.allSources()).extracting(StyleSource::dir).containsExactly("vec", "extra");

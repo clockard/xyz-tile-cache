@@ -118,21 +118,22 @@ class StyleLayerController {
   }
 
   /**
-   * @param style {@code null}/{@code "default"} for a STYLE layer's own style or a variant name;
-   *     ignored for PMTiles layers, whose flavors share one set of fonts and sprites
+   * @param style as requested: the layer's own style ({@code null}, {@code "default"}) or a variant
+   *     name; ignored for PMTiles layers, whose flavors share one set of fonts and sprites
    */
   private Styled resolveStyled(String id, String style) throws IOException {
     Layer layer = layerStore.getLayers().get(id);
     if (layer instanceof StyleLayer) {
+      String name = TileService.requestedStyle(layer, style);
       Resolved r = resolve(id);
       StyleManifest variant =
           r.manifest()
-              .variant(style)
+              .variant(name)
               .orElseThrow(
                   () ->
                       new NoSuchElementException(
-                          "Layer '" + id + "' has no imported style '" + style + "'."));
-      return new Styled(layer, variant, files.styleRoot(id, style));
+                          "Layer '" + id + "' has no imported style '" + name + "'."));
+      return new Styled(layer, variant, files.styleRoot(id, name));
     }
     if (layer == null || style != null || flavors.flavors(layer).isEmpty()) {
       throw new NoSuchElementException();
@@ -160,9 +161,9 @@ class StyleLayerController {
       @RequestParam(name = "internal", defaultValue = "false") boolean internal,
       @RequestParam(name = "style", required = false) String style)
       throws IOException {
-    if (style != null && (style.isBlank() || style.equals(StyleManifest.DEFAULT_STYLE))) {
-      style = null;
-    }
+    Layer any = layerStore.getLayers().get(id);
+    if (any == null) throw new NoSuchElementException();
+    style = TileService.requestedStyle(any, style);
     if (style != null && !StyleLayer.isValidStyleName(style)) {
       throw new IllegalArgumentException("Invalid style name.");
     }
@@ -176,8 +177,7 @@ class StyleLayerController {
             ? Map.of(RenderTokenAuthFilter.PARAM, token)
             : Map.of();
 
-    Layer any = layerStore.getLayers().get(id);
-    if (any != null && !(any instanceof StyleLayer)) {
+    if (!(any instanceof StyleLayer)) {
       return flavorStyle(any, style, internal, query);
     }
     Styled r = resolveStyled(id, style);

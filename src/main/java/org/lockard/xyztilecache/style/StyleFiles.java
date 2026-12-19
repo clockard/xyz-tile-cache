@@ -131,7 +131,8 @@ public class StyleFiles {
 
   /** Where variant {@code name}'s document and own assets live under {@code root}. */
   public static Path variantIn(Path root, String name) {
-    require(StyleLayer.isValidStyleName(name) && !name.equals("default"), "style name");
+    require(
+        StyleLayer.isValidStyleName(name) && !name.equals(StyleLayer.DEFAULT_STYLE), "style name");
     return inside(root, root.resolve(STYLES).resolve(name));
   }
 
@@ -149,11 +150,11 @@ public class StyleFiles {
 
   /**
    * The directory a style's document, fonts and sprites are under: the layer's own for the default
-   * style ({@code null} or {@code "default"}), {@code styles/{name}} for a variant.
+   * style ({@code null}), {@code styles/{name}} for a variant.
    */
   public Path styleRoot(String layerId, String style) {
     Path dir = layerDir(layerId);
-    return style == null || style.equals(StyleManifest.DEFAULT_STYLE) ? dir : variantIn(dir, style);
+    return style == null ? dir : variantIn(dir, style);
   }
 
   public Path data(String layerId, String fileName) {

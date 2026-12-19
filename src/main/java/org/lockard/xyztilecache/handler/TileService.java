@@ -113,8 +113,19 @@ public class TileService implements TileSourceHandler {
     return flavors.flavors(layer);
   }
 
+  /** The name of a PMTiles layer's own tiles, unrendered, among its styles. */
+  public static final String RAW_STYLE = "vector";
+
   /** The style a plain request (no {@code ?style=}) gets: {@code default} or {@code vector}. */
   public static String defaultStyle(Layer layer) {
-    return layer instanceof StyleLayer ? "default" : "vector";
+    return layer instanceof StyleLayer ? StyleLayer.DEFAULT_STYLE : RAW_STYLE;
+  }
+
+  /**
+   * The style a request names, as everything below the controllers takes it: {@code null} for the
+   * layer's own (none given, blank, or {@link #defaultStyle}), else the name as given.
+   */
+  public static String requestedStyle(Layer layer, String style) {
+    return style == null || style.isBlank() || style.equals(defaultStyle(layer)) ? null : style;
   }
 }
