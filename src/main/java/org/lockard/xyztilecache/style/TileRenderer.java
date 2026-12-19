@@ -14,12 +14,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
+import org.lockard.xyztilecache.cache.LayerRuntimeState;
+import org.lockard.xyztilecache.cache.RequestStrategy;
 import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.cache.UpstreamUnavailableException;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
-import org.lockard.xyztilecache.model.LayerRuntimeState;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
@@ -100,7 +101,7 @@ public class TileRenderer {
     if (hit != null) return Optional.of(hit);
 
     LayerRuntimeState state = stateFor(layer);
-    if (state.requestStrategy() == Layer.RequestStrategy.BLOCK) {
+    if (state.requestStrategy() == RequestStrategy.BLOCK) {
       throw new UpstreamUnavailableException(
           "Renderer for layer " + layerId + " is temporarily blocked.");
     }

@@ -134,7 +134,7 @@ class UpstreamPolitenessTests {
     assertThat(gap).isGreaterThanOrEqualTo(180);
     // Waiting for a slot is not a source failure.
     assertThat(runtime.state("slow").requestStrategy())
-        .isEqualTo(org.lockard.xyztilecache.model.Layer.RequestStrategy.PROCEED);
+        .isEqualTo(org.lockard.xyztilecache.cache.RequestStrategy.PROCEED);
   }
 
   @Test
