@@ -61,7 +61,11 @@ public class GeocoderPackage implements PackageSection {
     if (!zip && request.getGeocoderAreas() == null) return Optional.empty();
     List<GeocoderArea> areas =
         forExport(request.getGeocoderAreas(), request.getBoundingBox(), auth);
-    return areas.isEmpty() ? Optional.empty() : Optional.of(export(areas));
+    if (areas.isEmpty()) return Optional.empty();
+    if (!zip) {
+      throw new IllegalArgumentException("Geocoder areas can only be exported in the zip format.");
+    }
+    return Optional.of(export(areas));
   }
 
   /**
