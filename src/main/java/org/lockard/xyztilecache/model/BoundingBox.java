@@ -1,67 +1,30 @@
 package org.lockard.xyztilecache.model;
 
-public class BoundingBox {
+import com.fasterxml.jackson.annotation.JsonProperty;
 
-  private int maxZoom = 17;
+/**
+ * An area in WGS84 degrees, with the deepest zoom a job over it goes to. A box read without {@code
+ * maxZoom} (configuration, stored preloads, requests) has {@value #DEFAULT_MAX_ZOOM}.
+ */
+public record BoundingBox(
+    @JsonProperty("west") double west,
+    @JsonProperty("south") double south,
+    @JsonProperty("east") double east,
+    @JsonProperty("north") double north,
+    @JsonProperty("maxZoom") Integer maxZoom) {
 
-  private double north;
-  private double south;
-  private double east;
-  private double west;
+  public static final int DEFAULT_MAX_ZOOM = 17;
 
-  public int getMaxZoom() {
-    return maxZoom;
+  public BoundingBox {
+    if (maxZoom == null) maxZoom = DEFAULT_MAX_ZOOM;
   }
 
-  public void setMaxZoom(int maxZoom) {
-    this.maxZoom = maxZoom;
+  /** A box with the default {@code maxZoom}. */
+  public static BoundingBox of(double west, double south, double east, double north) {
+    return new BoundingBox(west, south, east, north, null);
   }
 
-  public double getNorth() {
-    return north;
-  }
-
-  public void setNorth(double north) {
-    this.north = north;
-  }
-
-  public double getSouth() {
-    return south;
-  }
-
-  public void setSouth(double south) {
-    this.south = south;
-  }
-
-  public double getEast() {
-    return east;
-  }
-
-  public void setEast(double east) {
-    this.east = east;
-  }
-
-  public double getWest() {
-    return west;
-  }
-
-  public void setWest(double west) {
-    this.west = west;
-  }
-
-  @Override
-  public String toString() {
-    return "BoundingBox{"
-        + "maxZoom="
-        + maxZoom
-        + ", north="
-        + north
-        + ", south="
-        + south
-        + ", east="
-        + east
-        + ", west="
-        + west
-        + '}';
+  public BoundingBox withMaxZoom(int maxZoom) {
+    return new BoundingBox(west, south, east, north, maxZoom);
   }
 }

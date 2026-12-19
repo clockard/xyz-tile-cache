@@ -157,12 +157,7 @@ public class StartupDownloads {
   }
 
   private static BoundingBox worldBbox(int maxZoom) {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setWest(-180);
-    bbox.setSouth(-85.051129);
-    bbox.setEast(180);
-    bbox.setNorth(85.051129);
-    bbox.setMaxZoom(maxZoom);
+    BoundingBox bbox = new BoundingBox(-180, -85.051129, 180, 85.051129, maxZoom);
     return bbox;
   }
 }

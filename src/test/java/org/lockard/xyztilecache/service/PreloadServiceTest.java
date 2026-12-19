@@ -99,13 +99,7 @@ class PreloadServiceTest {
   }
 
   private static BoundingBox bbox() {
-    BoundingBox b = new BoundingBox();
-    b.setNorth(1);
-    b.setSouth(-1);
-    b.setEast(1);
-    b.setWest(-1);
-    b.setMaxZoom(0);
-    return b;
+    return new BoundingBox(-1, -1, 1, 1, 0);
   }
 
   private static Layer xyzLayer(String id) {
@@ -236,9 +230,7 @@ class PreloadServiceTest {
   void submit_vectorLayer_invalidBbox_throwsWithoutPersisting() {
     PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
-    BoundingBox bad = bbox();
-    bad.setWest(10);
-    bad.setEast(-10);
+    BoundingBox bad = new BoundingBox(10, -1, -10, 1, 0);
     assertThatThrownBy(() -> service.submit("t", bad, 5, Set.of("vec"), null, null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");
@@ -633,11 +625,7 @@ class PreloadServiceTest {
             });
 
     // A global bbox to zoom 8 is tens of thousands of tiles: far more than can slip through.
-    BoundingBox global = new BoundingBox();
-    global.setNorth(85);
-    global.setSouth(-85);
-    global.setEast(180);
-    global.setWest(-180);
+    BoundingBox global = BoundingBox.of(-180, -85, 180, 85);
 
     Preload result = service.submit("t", global, 8, Set.of("test"), null, null);
     assertThat(fetchStarted.await(10, TimeUnit.SECONDS)).isTrue();

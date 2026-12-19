@@ -229,11 +229,7 @@ public final class VectorTileReader implements FeatureReader {
   }
 
   static BoundingBox box(GeocoderArea.GeoBox b) {
-    BoundingBox box = new BoundingBox();
-    box.setWest(b.west());
-    box.setSouth(b.south());
-    box.setEast(b.east());
-    box.setNorth(b.north());
+    BoundingBox box = BoundingBox.of(b.west(), b.south(), b.east(), b.north());
     return box;
   }
 

@@ -127,7 +127,7 @@ public class ZipPackageWriter {
         } else if (layer instanceof StyleLayer style) {
           addStyleLayer(zos, style, layerDir, bbox, minZoom, maxZoom);
         } else {
-          int end = bbox == null ? 0 : Math.min(layer.maxZoom(), bbox.getMaxZoom());
+          int end = bbox == null ? 0 : Math.min(layer.maxZoom(), bbox.maxZoom());
           if (maxZoom != null) end = Math.min(end, maxZoom);
           int start = minZoom != null ? Math.max(0, minZoom) : 0;
           addTiles(zos, layerDir, layerId + "/", null, bbox, start, end);
@@ -175,7 +175,7 @@ public class ZipPackageWriter {
         addPmtilesLayer(zos, tileLayer.effectiveId(), sourceDir, bbox, minZoom, maxZoom, tileLayer);
         continue;
       }
-      int end = Math.min(tileLayer.maxZoom(), bbox.getMaxZoom());
+      int end = Math.min(tileLayer.maxZoom(), bbox.maxZoom());
       if (maxZoom != null) end = Math.min(end, maxZoom);
       int start =
           Math.max(tileLayer.effectiveMinZoom(), minZoom != null ? Math.max(0, minZoom) : 0);
@@ -267,7 +267,7 @@ public class ZipPackageWriter {
           0,
           0);
     } else {
-      int effectiveMax = Math.min(layer.maxZoom(), bbox.getMaxZoom());
+      int effectiveMax = Math.min(layer.maxZoom(), bbox.maxZoom());
       if (maxZoom != null) effectiveMax = Math.min(effectiveMax, maxZoom);
       int start = minZoom != null ? Math.max(0, minZoom) : 0;
 

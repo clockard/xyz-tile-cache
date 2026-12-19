@@ -99,11 +99,7 @@ class PmtilesDownloaderTest {
   }
 
   private Preload preload(double w, double s, double e, double n, int zoom) {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setWest(w);
-    bbox.setSouth(s);
-    bbox.setEast(e);
-    bbox.setNorth(n);
+    BoundingBox bbox = BoundingBox.of(w, s, e, n);
     Preload p = new Preload();
     p.setId(UUID.randomUUID().toString());
     p.setName("test");
@@ -427,11 +423,7 @@ class PmtilesDownloaderTest {
 
   @Test
   void requireValidBoundingBox_nonFiniteValues_throws() {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setWest(Double.NaN);
-    bbox.setSouth(-90);
-    bbox.setEast(180);
-    bbox.setNorth(90);
+    BoundingBox bbox = BoundingBox.of(Double.NaN, -90, 180, 90);
     assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(bbox))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("non-finite");
@@ -439,11 +431,7 @@ class PmtilesDownloaderTest {
 
   @Test
   void requireValidBoundingBox_westGeqEast_throws() {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setWest(10);
-    bbox.setSouth(-10);
-    bbox.setEast(10);
-    bbox.setNorth(10);
+    BoundingBox bbox = BoundingBox.of(10, -10, 10, 10);
     assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(bbox))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");
@@ -451,11 +439,7 @@ class PmtilesDownloaderTest {
 
   @Test
   void requireValidBoundingBox_southGeqNorth_throws() {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setWest(-10);
-    bbox.setSouth(5);
-    bbox.setEast(10);
-    bbox.setNorth(5);
+    BoundingBox bbox = BoundingBox.of(-10, 5, 10, 5);
     assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(bbox))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");
@@ -463,11 +447,7 @@ class PmtilesDownloaderTest {
 
   @Test
   void requireValidBoundingBox_outOfGlobalRange_throws() {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setWest(-181);
-    bbox.setSouth(-90);
-    bbox.setEast(180);
-    bbox.setNorth(90);
+    BoundingBox bbox = BoundingBox.of(-181, -90, 180, 90);
     assertThatThrownBy(() -> PmtilesCli.requireValidBoundingBox(bbox))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("range");

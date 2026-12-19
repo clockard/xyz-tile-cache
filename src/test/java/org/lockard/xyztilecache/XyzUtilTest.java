@@ -74,11 +74,7 @@ class XyzUtilTest {
 
   @Test
   void calculateXyTilesForBBox_containsCenterTile() {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setNorth(1.0);
-    bbox.setSouth(-1.0);
-    bbox.setEast(1.0);
-    bbox.setWest(-1.0);
+    BoundingBox bbox = BoundingBox.of(-1.0, -1.0, 1.0, 1.0);
 
     Set<Point> tiles = XyzUtil.calculateXyTilesForBBox(bbox, 1);
 
@@ -88,12 +84,7 @@ class XyzUtilTest {
 
   @Test
   void calculateBboxRanges_oneRangePerZoomLevel() {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setNorth(1.0);
-    bbox.setSouth(-1.0);
-    bbox.setEast(1.0);
-    bbox.setWest(-1.0);
-    bbox.setMaxZoom(3);
+    BoundingBox bbox = new BoundingBox(-1.0, -1.0, 1.0, 1.0, 3);
 
     List<XyzUtil.TileRange> result = XyzUtil.calculateBboxRanges(bbox);
 
@@ -104,11 +95,7 @@ class XyzUtilTest {
 
   @Test
   void calculateTileRange_matchesMaterializedTileSet() {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setNorth(41.0);
-    bbox.setSouth(40.0);
-    bbox.setEast(-73.0);
-    bbox.setWest(-74.5);
+    BoundingBox bbox = BoundingBox.of(-74.5, 40.0, -73.0, 41.0);
 
     for (int zoom = 0; zoom <= 8; zoom++) {
       XyzUtil.TileRange range = XyzUtil.calculateTileRange(bbox, zoom);

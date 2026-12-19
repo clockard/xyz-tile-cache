@@ -48,11 +48,7 @@ class PreloadStoreTest {
   }
 
   private Preload preload(String name, List<String> layers) {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setNorth(1);
-    bbox.setSouth(-1);
-    bbox.setEast(1);
-    bbox.setWest(-1);
+    BoundingBox bbox = BoundingBox.of(-1, -1, 1, 1);
     Preload p = new Preload();
     p.setId(UUID.randomUUID().toString());
     p.setName(name);
