@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileFileLayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -80,8 +80,10 @@ public class TileAccessRecorder {
   }
 
   private Path fileOf(Tile tile) {
-    Layer layer = resolver.resolve(tile.layerId()).orElse(null);
-    if (layer == null || !TileFiles.isEvictable(layer)) return null;
+    if (!(resolver.resolve(tile.layerId()).orElse(null) instanceof TileFileLayer layer)
+        || !TileFiles.isEvictable(layer)) {
+      return null;
+    }
     return storage
         .findTile(tile.layerId(), tile.z(), tile.x(), tile.y(), layer.tileFileExtension())
         .orElse(null);

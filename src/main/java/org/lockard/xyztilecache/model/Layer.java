@@ -33,7 +33,7 @@ import org.lockard.xyztilecache.elevation.DemEncoding;
       value = PmtilesLayer.class,
       names = {"PMTILES", "VECTOR_PMTILES"}),
 })
-public sealed interface Layer permits FetchedLayer, LocalLayer, PmtilesLayer, StyleLayer {
+public sealed interface Layer permits TileFileLayer, PmtilesLayer, StyleLayer {
 
   enum SourceType {
     XYZ,
@@ -97,23 +97,10 @@ public sealed interface Layer permits FetchedLayer, LocalLayer, PmtilesLayer, St
 
   // ── Derived / per-type behavior ─────────────────────────────────────────────
 
-  /** File-system extension (without dot) for tiles stored under this layer's directory. */
-  @JsonIgnore
-  String tileFileExtension();
-
   /** Lowest zoom this layer serves; requests below it return 404 without touching the source. */
   @JsonIgnore
   default int effectiveMinZoom() {
     return 0;
-  }
-
-  /**
-   * True when this layer's cached tiles are raw vector tiles (MVT) rather than images. PMTiles
-   * layers answer from their archive header instead (see {@code PmtilesManager}).
-   */
-  @JsonIgnore
-  default boolean isVectorTiles() {
-    return false;
   }
 
   /**

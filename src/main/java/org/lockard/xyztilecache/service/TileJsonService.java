@@ -3,11 +3,10 @@ package org.lockard.xyztilecache.service;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileSourceInfo;
-import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
-import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.springframework.stereotype.Service;
 
 /**
@@ -19,25 +18,10 @@ public class TileJsonService {
 
   private static final double WEB_MERCATOR_LAT = 85.0511287798066;
 
-  private final PmtilesManager pmtilesManager;
+  private final TileService tiles;
 
-  public TileJsonService(PmtilesManager pmtilesManager) {
-    this.pmtilesManager = pmtilesManager;
-  }
-
-  /** Extension of the tiles this layer serves; a PMTiles layer's comes from its archive header. */
-  public String extension(Layer layer) {
-    if (layer.sourceType() == Layer.SourceType.PMTILES) {
-      return pmtilesType(layer).extension();
-    }
-    return layer.tileFileExtension();
-  }
-
-  public boolean isVector(Layer layer) {
-    if (layer.sourceType() == Layer.SourceType.PMTILES) {
-      return pmtilesType(layer).isVector();
-    }
-    return layer.isVectorTiles();
+  public TileJsonService(TileService tiles) {
+    this.tiles = tiles;
   }
 
   /**
@@ -46,8 +30,8 @@ public class TileJsonService {
    */
   public Map<String, Object> build(Layer layer, String baseUrl) {
     String id = layer.effectiveId();
-    String ext = extension(layer);
-    boolean vector = isVector(layer);
+    String ext = tiles.extension(layer);
+    boolean vector = tiles.isVector(layer);
     TileSourceInfo info = layer.sourceInfo();
 
     Map<String, Object> doc = new LinkedHashMap<>();
@@ -85,9 +69,5 @@ public class TileJsonService {
           info != null && info.vectorLayers() != null ? info.vectorLayers() : List.of());
     }
     return doc;
-  }
-
-  private PmtilesTileType pmtilesType(Layer layer) {
-    return pmtilesManager.tileType(layer.effectiveId()).orElse(PmtilesTileType.MVT);
   }
 }

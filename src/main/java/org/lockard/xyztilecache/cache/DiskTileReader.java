@@ -4,8 +4,8 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileFileLayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,7 +31,7 @@ public class DiskTileReader {
 
   public byte[] load(final Tile tile) throws Exception {
     LOGGER.debug("Loading tile {} from local file cache.", tile);
-    final Layer layer = requireLayer(tile);
+    final TileFileLayer layer = requireLayer(tile);
     final File file = toFile(tile);
     final int expirationMinutes = layer.tileExpirationMinutes();
     // In offline mode there is no source to refresh from, so a stale tile beats a 404 and the
@@ -61,12 +61,11 @@ public class DiskTileReader {
         .toFile();
   }
 
-  private Layer requireLayer(final Tile tile) {
-    return resolver
-        .resolve(tile.layerId())
-        .orElseThrow(
-            () ->
-                new IllegalArgumentException(
-                    "Layer %s is not configured.".formatted(tile.layerId())));
+  private TileFileLayer requireLayer(final Tile tile) {
+    if (resolver.resolve(tile.layerId()).orElse(null) instanceof TileFileLayer layer) {
+      return layer;
+    }
+    throw new IllegalArgumentException(
+        "Layer %s is not configured, or keeps no tile files.".formatted(tile.layerId()));
   }
 }

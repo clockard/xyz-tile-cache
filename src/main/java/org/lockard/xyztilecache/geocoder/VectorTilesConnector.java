@@ -12,7 +12,6 @@ import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.service.PreloadService;
-import org.lockard.xyztilecache.service.TileJsonService;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,19 +29,16 @@ public class VectorTilesConnector implements SourceConnector {
 
   private final LayerStore layerStore;
   private final TileSourceHandler tiles;
-  private final TileJsonService tileJson;
   private final XyzConfiguration configuration;
   private final PreloadService preloads;
 
   public VectorTilesConnector(
       LayerStore layerStore,
       TileSourceHandler tiles,
-      TileJsonService tileJson,
       XyzConfiguration configuration,
       PreloadService preloads) {
     this.layerStore = layerStore;
     this.tiles = tiles;
-    this.tileJson = tileJson;
     this.configuration = configuration;
     this.preloads = preloads;
   }
@@ -83,7 +79,7 @@ public class VectorTilesConnector implements SourceConnector {
     if (layer == null) {
       throw new IllegalArgumentException("vectorLayerId: no layer '" + area.vectorLayerId() + "'.");
     }
-    if (!tileJson.isVector(layer)) {
+    if (!tiles.isVector(layer)) {
       throw new IllegalArgumentException(
           "Layer '" + area.vectorLayerId() + "' is not a vector layer.");
     }
@@ -142,7 +138,7 @@ public class VectorTilesConnector implements SourceConnector {
   @Override
   public List<String> layers() {
     return layerStore.getLayers().values().stream()
-        .filter(tileJson::isVector)
+        .filter(tiles::isVector)
         .filter(l -> configuration.isOffline() || l.effectivePolicy().isPreloadAllowed())
         .map(Layer::effectiveId)
         .sorted()
@@ -151,7 +147,7 @@ public class VectorTilesConnector implements SourceConnector {
 
   /** Whether {@code layer} holds vector tiles to read. */
   public boolean isVector(Layer layer) {
-    return tileJson.isVector(layer);
+    return tiles.isVector(layer);
   }
 
   /**

@@ -6,8 +6,11 @@ import java.util.Objects;
 import java.util.Optional;
 import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileFileLayer;
 import org.lockard.xyztilecache.model.TileResult;
+import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.lockard.xyztilecache.style.ProtomapsFlavors;
 import org.lockard.xyztilecache.style.StyleTileHandler;
@@ -57,10 +60,10 @@ public class TileService implements TileSourceHandler {
 
   @Override
   public Optional<TileResult> getTile(Layer layer, int z, int x, int y) throws IOException {
-    return switch (layer.sourceType()) {
-      case PMTILES -> pmtiles.getTile(layer.effectiveId(), z, x, y);
-      case STYLE -> styles.getTile(layer, null, null, z, x, y);
-      default -> raster.getTile(layer, z, x, y);
+    return switch (layer) {
+      case TileFileLayer files -> raster.getTile(files, z, x, y);
+      case PmtilesLayer archive -> pmtiles.getTile(archive.effectiveId(), z, x, y);
+      case StyleLayer style -> styles.getTile(style, null, null, z, x, y);
     };
   }
 
@@ -105,6 +108,32 @@ public class TileService implements TileSourceHandler {
             1,
             Integer.toHexString(Objects.hash(layer.urlTemplate(), layer.maxZoom(), style)));
     return renderer.render(layer, request, z, x, y);
+  }
+
+  /**
+   * Extension of the tiles {@code layer} serves: a PMTiles layer's comes from its archive header, a
+   * STYLE layer's is its render format.
+   */
+  public String extension(Layer layer) {
+    return switch (layer) {
+      case TileFileLayer files -> files.tileFileExtension();
+      case PmtilesLayer archive -> pmtilesType(archive).extension();
+      case StyleLayer style -> style.format();
+    };
+  }
+
+  @Override
+  public boolean isVector(Layer layer) {
+    return switch (layer) {
+      case TileFileLayer files -> files.isVectorTiles();
+      case PmtilesLayer archive -> pmtilesType(archive).isVector();
+      case StyleLayer style -> false;
+    };
+  }
+
+  /** An archive's tile type; vector until an archive of the layer has been opened. */
+  private PmtilesTileType pmtilesType(PmtilesLayer layer) {
+    return pmtiles.tileType(layer.effectiveId()).orElse(PmtilesTileType.MVT);
   }
 
   /** The styles a tile of {@code layer} can be requested in ({@code ?style=}); empty for none. */

@@ -8,7 +8,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.pmtiles.PmtilesHeader;
@@ -87,34 +86,14 @@ public class MbtilesConverter {
   }
 
   static PmtilesTileType tileType(String format, byte[] sample) {
-    String f = format == null ? "" : format.toLowerCase(Locale.ROOT).trim();
-    switch (f) {
-      case "pbf", "mvt" -> {
-        return PmtilesTileType.MVT;
-      }
-      case "png" -> {
-        return PmtilesTileType.PNG;
-      }
-      case "jpg", "jpeg" -> {
-        return PmtilesTileType.JPEG;
-      }
-      case "webp" -> {
-        return PmtilesTileType.WEBP;
-      }
-      default -> {}
-    }
+    PmtilesTileType declared =
+        TileFormat.fromExtension(format == null ? null : format.trim())
+            .map(PmtilesTileType::of)
+            .orElse(PmtilesTileType.UNKNOWN);
+    if (declared != PmtilesTileType.UNKNOWN) return declared;
     if (sample == null) return PmtilesTileType.UNKNOWN;
     if (TileFormat.isGzip(sample)) return PmtilesTileType.MVT;
-    return TileFormat.sniffImage(sample)
-        .map(
-            t ->
-                switch (t) {
-                  case PNG -> PmtilesTileType.PNG;
-                  case JPEG -> PmtilesTileType.JPEG;
-                  case WEBP -> PmtilesTileType.WEBP;
-                  default -> PmtilesTileType.UNKNOWN;
-                })
-        .orElse(PmtilesTileType.UNKNOWN);
+    return TileFormat.sniffImage(sample).map(PmtilesTileType::of).orElse(PmtilesTileType.UNKNOWN);
   }
 
   private static ObjectNode archiveMetadata(Map<String, String> metadata) {

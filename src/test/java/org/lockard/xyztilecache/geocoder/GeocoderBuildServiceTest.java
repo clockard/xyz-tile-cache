@@ -608,7 +608,6 @@ class GeocoderBuildServiceTest {
         new VectorTilesConnector(
             layers,
             mock(org.lockard.xyztilecache.handler.TileSourceHandler.class),
-            mock(org.lockard.xyztilecache.service.TileJsonService.class),
             config,
             preloadService);
     Preload preload = new Preload();

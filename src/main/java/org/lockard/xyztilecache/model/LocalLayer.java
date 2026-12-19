@@ -21,7 +21,7 @@ public record LocalLayer(
     @JsonProperty("allowedGroups") List<String> allowedGroups,
     @JsonProperty("encoding") String encoding,
     @JsonProperty("sourceResolution") ResolutionRange sourceResolution)
-    implements Layer {
+    implements TileFileLayer {
 
   public LocalLayer {
     allowedUsers = allowedUsers == null ? List.of() : List.copyOf(allowedUsers);

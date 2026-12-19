@@ -12,15 +12,15 @@ import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.cache.TileSourceException;
-import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileFileLayer;
 import org.lockard.xyztilecache.model.TileResult;
 
 class RasterTileHandlerTest {
 
   // ── toResult ──────────────────────────────────────────────────────────────
 
-  private static Layer layerWithUrl(String url) {
+  private static TileFileLayer layerWithUrl(String url) {
     return TestLayers.xyzLayer(
         "v",
         "v",
@@ -164,7 +164,7 @@ class RasterTileHandlerTest {
     @SuppressWarnings("unchecked")
     LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
     byte[] jpegBytes = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0x00};
-    Layer layer = testLayer();
+    TileFileLayer layer = testLayer();
     when(cache.get(new Tile("test", 1, 2, 3))).thenReturn(jpegBytes);
 
     RasterTileHandler handler =
@@ -182,7 +182,7 @@ class RasterTileHandlerTest {
   void getTile_sourceFailure_isRethrownNotTurnedIntoNotFound() throws Exception {
     @SuppressWarnings("unchecked")
     LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
-    Layer layer = testLayer();
+    TileFileLayer layer = testLayer();
     TileSourceException cause = new TileSourceException("HTTP 500", null);
     when(cache.get(new Tile("test", 1, 2, 3))).thenThrow(new CompletionException(cause));
 
@@ -198,7 +198,7 @@ class RasterTileHandlerTest {
   void getTile_noSuchTile_propagates() throws Exception {
     @SuppressWarnings("unchecked")
     LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
-    Layer layer = testLayer();
+    TileFileLayer layer = testLayer();
     when(cache.get(new Tile("test", 1, 2, 3))).thenThrow(new TileNotFoundException("404"));
 
     RasterTileHandler handler =
@@ -210,7 +210,7 @@ class RasterTileHandlerTest {
         .isInstanceOf(TileNotFoundException.class);
   }
 
-  private static Layer testLayer() {
+  private static TileFileLayer testLayer() {
     return TestLayers.xyzLayer(
         "test",
         "test",

@@ -8,13 +8,25 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.handler.RasterTileHandler;
+import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
+import org.lockard.xyztilecache.style.ProtomapsFlavors;
+import org.lockard.xyztilecache.style.StyleTileHandler;
+import org.lockard.xyztilecache.style.TileRenderer;
 
 class TileJsonDemEncodingTest {
 
   private final PmtilesManager pmtiles = mock(PmtilesManager.class);
-  private final TileJsonService service = new TileJsonService(pmtiles);
+  private final TileJsonService service =
+      new TileJsonService(
+          new TileService(
+              mock(RasterTileHandler.class),
+              pmtiles,
+              mock(StyleTileHandler.class),
+              mock(ProtomapsFlavors.class),
+              mock(TileRenderer.class)));
 
   @Test
   void localDemLayerAdvertisesEncoding() {

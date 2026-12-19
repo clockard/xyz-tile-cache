@@ -15,6 +15,7 @@ import java.util.zip.GZIPOutputStream;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.cache.TileFiles;
 import org.lockard.xyztilecache.cache.TileStorage;
+import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
@@ -68,10 +69,12 @@ public class TileArchiveExporter {
   }
 
   private final TileStorage storage;
+  private final TileService tiles;
   private final JsonMapper mapper = JsonMapper.builder().build();
 
-  public TileArchiveExporter(TileStorage storage) {
+  public TileArchiveExporter(TileStorage storage, TileService tiles) {
     this.storage = storage;
+    this.tiles = tiles;
   }
 
   /**
@@ -146,21 +149,13 @@ public class TileArchiveExporter {
   }
 
   /** What a cached tile is, from its bytes (the file extension can be a png fallback). */
-  static PmtilesTileType sniff(Layer layer, byte[] data) {
-    if (TileFormat.isGzip(data) || layer.isVectorTiles()) return PmtilesTileType.MVT;
+  private PmtilesTileType sniff(Layer layer, byte[] data) {
+    if (TileFormat.isGzip(data) || tiles.isVector(layer)) return PmtilesTileType.MVT;
     Optional<TileFormat> image = TileFormat.sniffImage(data);
-    if (image.isPresent()) {
-      return switch (image.get()) {
-        case JPEG -> PmtilesTileType.JPEG;
-        case WEBP -> PmtilesTileType.WEBP;
-        case PNG -> PmtilesTileType.PNG;
-        default -> PmtilesTileType.UNKNOWN;
-      };
-    }
-    if ("pbf".equals(layer.tileFileExtension())) {
-      return PmtilesTileType.MVT;
-    }
-    return PmtilesTileType.UNKNOWN;
+    if (image.isPresent()) return PmtilesTileType.of(image.get());
+    return TileFormat.MVT.extension().equals(tiles.extension(layer))
+        ? PmtilesTileType.MVT
+        : PmtilesTileType.UNKNOWN;
   }
 
   private static byte[] gzip(byte[] raw) throws IOException {
@@ -232,7 +227,7 @@ public class TileArchiveExporter {
     void finish(Layer layer, BoundingBox bbox) throws IOException {
       if (type == null) {
         // Nothing cached in the area: still write a valid, empty file.
-        type = layer.isVectorTiles() ? PmtilesTileType.MVT : PmtilesTileType.PNG;
+        type = tiles.isVector(layer) ? PmtilesTileType.MVT : PmtilesTileType.PNG;
         open();
       }
       double[] bounds =
