@@ -469,6 +469,10 @@ try:
           {"PBF_URL", "PBF_UPLOAD", "VECTOR_TILES"} <= set(srcs) and srcs["PBF_UPLOAD"]["inputs"] == ["file"], str(sorted(srcs)))
     r = S.post(BASE + "/geocoder/areas/preview", json={"source": "PBF_URL"}, headers=ALICE)
     check(sec, "preview explains a missing URL", r.status_code == 200 and r.json().get("error") == "pbfUrl is required.", r.text[:100])
+    # An area for a preload is a request of its own (POST /preloads has no geocode option).
+    r = S.post(BASE + "/geocoder/areas", headers=ALICE,
+               json={"source": "VECTOR_TILES", "vectorLayerId": "systest-none", "preloadId": "systest-no-such-preload"})
+    check(sec, "POST /geocoder/areas for an unknown preload -> 400", r.status_code == 400 and "preloadId" in r.text, r.text[:100])
 finally:
     # ── Cleanup ──────────────────────────────────────────────────────────────
     S.put(BASE + "/config/offline", json={"offline": False}, headers=ALICE)

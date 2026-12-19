@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
@@ -27,7 +29,6 @@ import org.lockard.xyztilecache.geocoder.GeocoderArea.Source;
 import org.lockard.xyztilecache.geocoder.GeocoderArea.Status;
 import org.lockard.xyztilecache.geocoder.GeocoderBuildService.AreaRequest;
 import org.lockard.xyztilecache.model.BoundingBox;
-import org.lockard.xyztilecache.model.GeocodeOptions;
 import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
@@ -106,7 +107,7 @@ class GeocoderBuildServiceTest {
 
   static AreaRequest req(
       String id, String name, GeoBox bbox, Source source, String url, String layer, Boolean build) {
-    return new AreaRequest(id, name, bbox, source, url, layer, null, null, null, build);
+    return new AreaRequest(id, name, bbox, source, url, layer, null, null, null, build, null);
   }
 
   GeocoderArea await(String id) throws Exception {
@@ -160,7 +161,8 @@ class GeocoderBuildServiceTest {
     GeocoderArea changed =
         builds.update(
             "u",
-            new AreaRequest(null, " ", null, null, null, null, null, List.of("alice"), null, null));
+            new AreaRequest(
+                null, " ", null, null, null, null, null, List.of("alice"), null, null, null));
     assertThat(changed.name()).isEqualTo("Name");
     assertThat(changed.bbox()).isEqualTo(BOX);
     assertThat(changed.allowedUsers()).containsExactly("alice");
@@ -177,6 +179,7 @@ class GeocoderBuildServiceTest {
                 3,
                 null,
                 List.of("g"),
+                null,
                 null));
     assertThat(changed.source()).isEqualTo(Source.PBF_URL);
     assertThat(changed.vectorLayerId()).isNull();
@@ -257,57 +260,109 @@ class GeocoderBuildServiceTest {
   }
 
   @Test
-  void preloadAreas() throws Exception {
+  @SuppressWarnings("unchecked")
+  void areasOfAPreloadWaitForIt() throws Exception {
+    org.lockard.xyztilecache.store.PreloadStore preloadStore =
+        mock(org.lockard.xyztilecache.store.PreloadStore.class);
+    ObjectProvider<org.lockard.xyztilecache.store.PreloadStore> st = mock(ObjectProvider.class);
+    when(st.getIfAvailable()).thenReturn(preloadStore);
+    builds.setPreloadStore(st);
+    when(preloadStore.findById(any())).thenReturn(java.util.Optional.empty());
+    Preload p1 = preload("p1", "Pre", 16, List.of("vec"), List.of("bob"));
+    Preload p2 = preload("p2", "Pre", 16, List.of("vec"), List.of("bob"));
+    Preload p3 = preload("p3", "Gone", 9, List.of("vec"), List.of());
+    for (Preload p : List.of(p1, p2, p3)) {
+      when(preloadStore.findById(p.getId())).thenReturn(java.util.Optional.of(p));
+    }
+
+    // What the request leaves out comes from the preload: name, bbox, zoom (capped), ACL.
+    GeocoderArea waiting = builds.create(forPreload("p1", Source.VECTOR_TILES, "vec"));
+    assertThat(waiting.status()).isEqualTo(Status.PENDING);
+    assertThat(waiting.preloadId()).isEqualTo("p1");
+    assertThat(waiting.name()).isEqualTo("Pre");
+    assertThat(waiting.bbox()).isEqualTo(new GeoBox(9.9, 49.9, 10.1, 50.1));
+    assertThat(waiting.vectorMaxZoom()).isEqualTo(14);
+    assertThat(waiting.allowedUsers()).containsExactly("bob");
+    // The preload fetches the tiles: the source starts no download of its own.
+    verify(vector, never()).startDownload(any());
+    GeocoderArea second = builds.create(forPreload("p2", Source.VECTOR_TILES, "vec"));
+    assertThat(second.id()).isNotEqualTo(waiting.id());
+    assertThat(builds.create(forPreload("p3", Source.VECTOR_TILES, "vec")).vectorMaxZoom())
+        .isEqualTo(9);
+
+    // Refused: an unknown preload, a layer it does not fetch, a source that reads no tiles.
+    assertThatThrownBy(() -> builds.create(forPreload("nope", Source.VECTOR_TILES, "vec")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("preloadId");
+    assertThatThrownBy(() -> builds.create(forPreload("p1", Source.VECTOR_TILES, "other")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("vectorLayerId");
+    assertThatThrownBy(() -> builds.create(forPreload("p1", Source.PBF_URL, null)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("preloadId");
+
+    // A failed preload fails its area, a finished one builds it.
+    p1.markStatus(JobStatus.FAILED, "boom");
+    builds.onPreloadFinished(new PreloadFinishedEvent(p1));
+    assertThat(store.find(waiting.id()).orElseThrow().error()).contains("boom");
+    when(vector.open(any(), any(), any())).thenReturn(EMPTY);
+    p2.markStatus(JobStatus.DONE, null);
+    builds.onPreloadFinished(new PreloadFinishedEvent(p2));
+    GeocoderArea built = await(second.id());
+    assertThat(built.status()).isEqualTo(Status.READY);
+    assertThat(built.preloadId()).isNull();
+
+    // A preload that finished before its area was created (two requests): built right away.
+    GeocoderArea late = builds.create(forPreload("p2", Source.VECTOR_TILES, "vec"));
+    assertThat(await(late.id()).status()).isEqualTo(Status.READY);
+
+    // Without the event (the preload ran on another instance, or was deleted): the sync tick.
+    when(preloadStore.findById("p3")).thenReturn(java.util.Optional.empty());
+    builds.syncJobs();
+    GeocoderArea orphan =
+        store.list().stream().filter(a -> a.name().equals("Gone")).findFirst().orElseThrow();
+    assertThat(orphan.status()).isEqualTo(Status.FAILED);
+    assertThat(orphan.error()).contains("deleted");
+    Preload p4 = preload("p4", "Elsewhere", 12, List.of("vec"), List.of());
+    when(preloadStore.findById("p4")).thenReturn(java.util.Optional.of(p4));
+    GeocoderArea remote = builds.create(forPreload("p4", Source.VECTOR_TILES, "vec"));
+    builds.syncJobs();
+    assertThat(store.find(remote.id()).orElseThrow().status()).isEqualTo(Status.PENDING);
+    p4.markStatus(JobStatus.DONE, null);
+    builds.syncJobs();
+    assertThat(await(remote.id()).status()).isEqualTo(Status.READY);
+  }
+
+  private static AreaRequest forPreload(String preloadId, Source source, String layer) {
+    return new AreaRequest(
+        null,
+        null,
+        null,
+        source,
+        source == Source.PBF_URL ? "https://example.com/x.osm.pbf" : null,
+        layer,
+        null,
+        null,
+        null,
+        null,
+        preloadId);
+  }
+
+  private static Preload preload(
+      String id, String name, int maxZoom, List<String> layers, List<String> users) {
     BoundingBox bbox = new BoundingBox();
     bbox.setWest(9.9);
     bbox.setSouth(49.9);
     bbox.setEast(10.1);
     bbox.setNorth(50.1);
-    GeocodeOptions o = new GeocodeOptions();
-    o.setLayerId("vec");
-    AreaRequest r =
-        builds.preloadArea(o, "Pre", bbox, 16, List.of("vec"), List.of("bob"), List.of());
-    assertThat(r.vectorMaxZoom()).isEqualTo(14);
-    assertThat(r.allowedUsers()).containsExactly("bob");
-    assertThatThrownBy(() -> builds.preloadArea(o, "Pre", null, 16, List.of("vec"), null, null))
-        .hasMessageContaining("boundingBox");
-    assertThatThrownBy(() -> builds.preloadArea(o, "Pre", bbox, 16, List.of("other"), null, null))
-        .hasMessageContaining("layerId");
-    GeocodeOptions bad = new GeocodeOptions();
-    bad.setSource("NOPE");
-    assertThatThrownBy(() -> builds.preloadArea(bad, "Pre", bbox, 16, List.of(), null, null))
-        .hasMessageContaining("geocode.source");
-    bad.setSource("PBF_UPLOAD");
-    assertThatThrownBy(() -> builds.preloadArea(bad, "Pre", bbox, 16, List.of(), null, null))
-        .hasMessageContaining("geocode.source");
-    GeocodeOptions pbf = new GeocodeOptions();
-    pbf.setSource("PBF_URL");
-    pbf.setPbfUrl("https://example.com/x.osm.pbf");
-    assertThat(builds.preloadArea(pbf, "Pre", bbox, 16, List.of(), null, null).vectorLayerId())
-        .isNull();
-    config.getGeocoder().setEnabled(false);
-    assertThatThrownBy(() -> builds.preloadArea(o, "Pre", bbox, 16, List.of("vec"), null, null))
-        .hasMessageContaining("disabled");
-    config.getGeocoder().setEnabled(true);
-
-    // Waits for its preload; a failed preload fails it, a finished one builds it.
-    GeocoderArea waiting = builds.createForPreload("p1", r);
-    assertThat(waiting.status()).isEqualTo(Status.PENDING);
-    assertThat(waiting.preloadId()).isEqualTo("p1");
-    GeocoderArea second = builds.createForPreload("p2", r);
-    Preload failed = new Preload();
-    failed.setId("p1");
-    failed.markStatus(JobStatus.FAILED, "boom");
-    builds.onPreloadFinished(new PreloadFinishedEvent(failed));
-    assertThat(store.find(waiting.id()).orElseThrow().error()).contains("boom");
-    when(vector.open(any(), any(), any())).thenReturn(EMPTY);
-    Preload done = new Preload();
-    done.setId("p2");
-    done.markStatus(JobStatus.DONE, null);
-    builds.onPreloadFinished(new PreloadFinishedEvent(done));
-    GeocoderArea built = await(second.id());
-    assertThat(built.status()).isEqualTo(Status.READY);
-    assertThat(built.preloadId()).isNull();
+    Preload p = new Preload();
+    p.setId(id);
+    p.setName(name);
+    p.setBoundingBox(bbox);
+    p.setMaxZoom(maxZoom);
+    p.setLayers(layers);
+    p.setAllowedUsers(users);
+    return p;
   }
 
   @Test
@@ -532,9 +587,8 @@ class GeocoderBuildServiceTest {
     builds.create(req("fast", "Fast", BOX, Source.VECTOR_TILES, null, "protomaps", null));
     assertThat(await("fast").status()).isEqualTo(Status.READY);
 
-    // The download cannot start (another one running): refused, nothing stored.
-    when(vector.startDownload(any()))
-        .thenThrow(new IllegalStateException("A PMTiles download is already in progress"));
+    // The download cannot be started: refused, nothing stored.
+    when(vector.startDownload(any())).thenThrow(new IllegalStateException("no such layer"));
     assertThatThrownBy(
             () ->
                 builds.create(
