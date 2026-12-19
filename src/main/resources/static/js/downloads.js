@@ -55,14 +55,9 @@ async function refreshDownloadsIfOpen() {
 
 async function loadPreloads() {
   try {
-    const resp = await authFetch(apiPath('/preloads'));
-    if (!resp.ok) {
-      downloadsList.innerHTML = '<li class="empty-state">Preloads unavailable</li>';
-      return;
-    }
-    renderDownloads(await resp.json());
+    renderDownloads(await apiJson('/preloads'));
   } catch (e) {
-    downloadsList.innerHTML = '<li class="empty-state">Failed to load preloads</li>';
+    downloadsList.innerHTML = '<li class="empty-state">Preloads unavailable</li>';
   }
 }
 
@@ -73,12 +68,7 @@ async function loadExportJobs() {
     return;
   }
   try {
-    const resp = await authFetch(apiPath('/exports'));
-    if (!resp.ok) {
-      exportsSection.classList.add('hidden');
-      return;
-    }
-    renderExportJobs(await resp.json());
+    renderExportJobs(await apiJson('/exports'));
   } catch (e) {
     exportsSection.classList.add('hidden');
   }
@@ -143,11 +133,7 @@ async function downloadExportJob(jobId, filename) {
     }
   }
   try {
-    const dlResp = await authFetch(apiPath('/exports/' + jobId + '/download'));
-    if (!dlResp.ok) {
-      showToast(`Download failed (${dlResp.status})`, 'error');
-      return;
-    }
+    const dlResp = await api(`/exports/${encodeURIComponent(jobId)}/download`, { what: 'Download' });
     if (handle) {
       await dlResp.body.pipeTo(await handle.createWritable());
     } else {
@@ -165,7 +151,7 @@ async function downloadExportJob(jobId, filename) {
     }
     loadDownloads();
   } catch (e) {
-    showToast('Download failed', 'error');
+    showToast(e instanceof ApiError ? e.message : 'Download failed', 'error');
   }
 }
 
@@ -294,23 +280,19 @@ function preloadActionsHtml(p) {
 
 async function executeDeletePreload(id) {
   try {
-    const resp = await authFetch(apiPath(`/preloads/${encodeURIComponent(id)}`), {
-      method: 'DELETE'
-    });
-    if (resp.status === 204) {
-      preloadDeleteConfirm = null;
-      showToast('Preload removed', 'success');
-      await loadDownloads();
+    await api(`/preloads/${encodeURIComponent(id)}`, { method: 'DELETE', what: 'Delete' });
+    preloadDeleteConfirm = null;
+    showToast('Preload removed', 'success');
+    await loadDownloads();
+  } catch (e) {
+    if (e.status !== 404) {
+      showToast(e.message, 'error');
       return;
     }
-    if (resp.status === 404) {
-      // Someone else removed it, or the poll is showing a stale list — resync either way.
-      showToast('Preload not found', 'error');
-      preloadDeleteConfirm = null;
-      await loadDownloads();
-    } else showToast(await errorMessage(resp, 'Delete'), 'error');
-  } catch (e) {
-    showToast('Network error deleting preload', 'error');
+    // Someone else removed it, or the poll is showing a stale list — resync either way.
+    showToast('Preload not found', 'error');
+    preloadDeleteConfirm = null;
+    await loadDownloads();
   }
 }
 

@@ -31,17 +31,7 @@ async function submitImport() {
   submitBtn.disabled = true;
   importStatus.textContent = 'Uploading and ingesting — this may take a while…';
   try {
-    const resp = await authFetch(apiPath('/import'), { method: 'POST', body: fd });
-    if (!resp.ok) {
-      const text = await serverMessage(resp);
-      if (resp.status === 401 || resp.status === 403) {
-        importStatus.textContent = 'Login required.';
-      } else {
-        importStatus.textContent = `Import failed (${resp.status}): ${text}`;
-      }
-      return;
-    }
-    const summary = await resp.json();
+    const summary = await apiJson('/import', { method: 'POST', body: fd, what: 'Import' });
     hideImportModal();
     const added = (summary.layersAdded || []).length;
     const skipped = (summary.layersSkipped || []).length;
@@ -52,7 +42,7 @@ async function submitImport() {
     await loadLayers();
     await loadStats();
   } catch (e) {
-    importStatus.textContent = 'Network error during import.';
+    importStatus.textContent = e.message;
   } finally {
     submitBtn.disabled = false;
   }

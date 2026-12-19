@@ -53,44 +53,28 @@ async function submitGeoTiff() {
   submitBtn.disabled = true;
 
   try {
-    const resp = await authFetch(apiPath('/layers/geotiff'), {
-      method: 'POST',
-      body: fd
-    });
-    if (resp.status === 201) {
-      const layer = await resp.json();
-      const layerKey = layer.id || layer.name;
-      hideGeoTiffModal();
-      // "elevation; single-band Float32, ~788 to 1501" -> say what it became and why.
-      const detected = (resp.headers.get('X-GeoTIFF-Detected') || '').split('; ');
-      const kind = isDemLayer(layer) ? 'elevation' : 'imagery';
-      const why = detected[1] && detected[1] !== 'requested' ? ` \u2014 detected: ${detected[1]}` : '';
-      showToast(`Layer '${layer.name || layerKey}' created as ${kind}, max zoom ${layer.maxZoom}${why}`, 'success');
-      if (isDemLayer(layer)) {
-        // Elevation is data, not a picture: offer it in the Elevation picker, not as a base map.
-        layerMap[layerKey] = layer;
-        localStorage.setItem(ELEVATION_CHOICE_STORAGE_KEY, layerKey);
-        refreshElevationSelect();
-      } else {
-        addLayerToSelect(layer);
-        switchLayer(layerKey);
-        layerSelect.value = layerKey;
-      }
-      await loadStats();
-      return;
-    }
-    const text = await serverMessage(resp);
-    if (resp.status === 401 || resp.status === 403) {
-      geoTiffStatus.textContent = 'Login required.';
-    } else if (resp.status === 409) {
-      geoTiffStatus.textContent = text || 'Layer already exists.';
-    } else if (resp.status === 422) {
-      geoTiffStatus.textContent = text || 'Tiling failed.';
+    const resp = await api('/layers/geotiff', { method: 'POST', body: fd, what: 'Upload' });
+    const layer = await resp.json();
+    const layerKey = layer.id || layer.name;
+    hideGeoTiffModal();
+    // "elevation; single-band Float32, ~788 to 1501" -> say what it became and why.
+    const detected = (resp.headers.get('X-GeoTIFF-Detected') || '').split('; ');
+    const kind = isDemLayer(layer) ? 'elevation' : 'imagery';
+    const why = detected[1] && detected[1] !== 'requested' ? ` \u2014 detected: ${detected[1]}` : '';
+    showToast(`Layer '${layer.name || layerKey}' created as ${kind}, max zoom ${layer.maxZoom}${why}`, 'success');
+    if (isDemLayer(layer)) {
+      // Elevation is data, not a picture: offer it in the Elevation picker, not as a base map.
+      layerMap[layerKey] = layer;
+      localStorage.setItem(ELEVATION_CHOICE_STORAGE_KEY, layerKey);
+      refreshElevationSelect();
     } else {
-      geoTiffStatus.textContent = `Upload failed (${resp.status}): ${text}`;
+      addLayerToSelect(layer);
+      switchLayer(layerKey);
+      layerSelect.value = layerKey;
     }
+    await loadStats();
   } catch (e) {
-    geoTiffStatus.textContent = 'Network error during upload.';
+    geoTiffStatus.textContent = e.message;
   } finally {
     submitBtn.disabled = false;
   }

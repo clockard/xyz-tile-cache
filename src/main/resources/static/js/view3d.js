@@ -4,7 +4,7 @@
 // are vendored (scripts/vendor-ui.sh) and only loaded the first time 3D is switched on.
 //
 // Uses js/*.js globals: map (OpenLayers), layerMap, layerSelect, styleSelect, elevationSelect, auth,
-// apiPath, authFetch, currentStyle, isPmtilesLayer, isDemLayer, layerStyles, showToast,
+// apiPath, apiJson, currentStyle, isPmtilesLayer, isDemLayer, layerStyles, showToast,
 // updateAttribution, scheduleElevationLookup, hideElevationReadout.
 
 const RENDERER_STORAGE_KEY = 'xyz-tile-cache.3d-renderer';
@@ -149,9 +149,8 @@ async function describeScene() {
   const demLayer = demId ? layerMap[demId] : null;
   let terrain = null;
   if (demLayer) {
-    const resp = await authFetch(apiPath(`/layers/${encodeURIComponent(demId)}/tilejson`));
-    if (!resp.ok) throw new Error(`TileJSON for ${demId}: HTTP ${resp.status}`);
-    terrain = { id: demId, tilejson: await resp.json() };
+    const tilejson = await apiJson(`/layers/${encodeURIComponent(demId)}/tilejson`, { what: `TileJSON for ${demId}` });
+    terrain = { id: demId, tilejson };
   }
   const attribution = [layer && layer.attribution, demLayer && demLayer.attribution]
     .filter((a) => a && a.trim())

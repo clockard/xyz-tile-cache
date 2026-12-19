@@ -55,6 +55,7 @@ async function fetchElevation(id, lat, lng, extra = '') {
   const clampedLat = Math.max(-85.05, Math.min(85.05, lat));
   const location = `${clampedLat.toFixed(6)},${lng.toFixed(6)}`;
   try {
+    // The OpenTopoData API has its own error format, so not api().
     const resp = await authFetch(
       apiPath(`/v1/${encodeURIComponent(id)}?locations=${encodeURIComponent(location)}`),
       { signal: elevationAbort.signal }
