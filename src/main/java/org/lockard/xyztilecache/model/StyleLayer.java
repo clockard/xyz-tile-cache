@@ -51,6 +51,12 @@ public record StyleLayer(
   private static final Pattern STYLE_NAME = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
 
   /** True when {@code name} may name a style variant (or a PMTiles flavor) in {@code ?style=}. */
+  /**
+   * Name of a layer's own (unnamed) style in {@code /layers/{id}/styles}; requests may name it, and
+   * the controllers turn it into {@code null} (see {@code TileService.requestedStyle}).
+   */
+  public static final String DEFAULT_STYLE = "default";
+
   public static boolean isValidStyleName(String name) {
     return name != null && STYLE_NAME.matcher(name).matches();
   }
@@ -77,7 +83,7 @@ public record StyleLayer(
     excludedLayers = excludedLayers == null ? List.of() : List.copyOf(excludedLayers);
     if (styles == null) styles = Map.of();
     for (var e : styles.entrySet()) {
-      if (!isValidStyleName(e.getKey()) || e.getKey().equals("default")) {
+      if (!isValidStyleName(e.getKey()) || e.getKey().equals(DEFAULT_STYLE)) {
         throw new IllegalArgumentException(
             "Style name '"
                 + e.getKey()

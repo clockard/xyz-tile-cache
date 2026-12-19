@@ -29,7 +29,7 @@ public class StyleTileHandler {
   }
 
   /**
-   * @param style variant name, or {@code null}/{@code "default"} for the layer's own style
+   * @param style variant name, or {@code null} for the layer's own style
    * @param format {@code png}, {@code webp} or {@code jpg}; {@code null} = the layer's format
    */
   public Optional<TileResult> getTile(Layer layer, String style, String format, int z, int x, int y)
@@ -37,9 +37,7 @@ public class StyleTileHandler {
     if (!(layer instanceof StyleLayer rendered)) {
       throw new IllegalArgumentException("Not a style layer: " + layer.effectiveId());
     }
-    if (style != null
-        && !style.equals(StyleManifest.DEFAULT_STYLE)
-        && !rendered.styles().containsKey(style)) {
+    if (style != null && !rendered.styles().containsKey(style)) {
       throw new UnknownStyleException(layer.effectiveId(), style, styleNames(rendered));
     }
     Optional<StyleManifest> manifest = styleFiles.manifest(layer.effectiveId());
@@ -66,7 +64,7 @@ public class StyleTileHandler {
   /** {@code default} followed by the layer's variant names. */
   public static List<String> styleNames(StyleLayer layer) {
     List<String> names = new ArrayList<>();
-    names.add(StyleManifest.DEFAULT_STYLE);
+    names.add(StyleLayer.DEFAULT_STYLE);
     names.addAll(layer.styles().keySet());
     return names;
   }
