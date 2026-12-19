@@ -1,5 +1,6 @@
 package org.lockard.xyztilecache.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -65,6 +66,13 @@ public record PmtilesLayer(
         allowedGroups,
         encoding,
         sourceResolution);
+  }
+
+  /** Whether the archive is fetched over HTTP, as opposed to a file on this machine. */
+  @JsonIgnore
+  public boolean isRemote() {
+    return urlTemplate != null
+        && (urlTemplate.startsWith("http://") || urlTemplate.startsWith("https://"));
   }
 
   @Override

@@ -4,15 +4,14 @@ import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
-import org.lockard.xyztilecache.config.XyzConfiguration;
-import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.Preload;
-import org.lockard.xyztilecache.service.PreloadService;
+import org.lockard.xyztilecache.cache.TileStorage;
+import org.lockard.xyztilecache.model.BoundingBox;
+import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.style.StyleSource;
@@ -22,112 +21,127 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+/**
+ * Extracts areas of remote PMTiles archives with {@code pmtiles extract}, one at a time: {@link
+ * #enqueue} never refuses, an extract waits its turn behind the ones asked for earlier. The queue
+ * is this instance's; another instance on the same directory runs its own (they write different
+ * files).
+ */
 @Service
 public class PmtilesDownloader {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(PmtilesDownloader.class);
 
-  private final XyzConfiguration xyzConfig;
+  private static final String CANCELLED = "PMTiles download cancelled.";
+
+  private final TileStorage storage;
   private final LayerStore layerStore;
   private final TileInventoryStore inventory;
   private final PmtilesSourceUrls sourceUrls;
 
-  private final AtomicBoolean downloadInProgress = new AtomicBoolean(false);
-
   /**
-   * Extracts run on their own thread: they block for as long as the download takes, which on the
-   * common pool (one or two threads in a small container) would stall everything else using it.
+   * The queue. One thread, because an extract is a long download; its own, because on the common
+   * pool (one or two threads in a small container) it would stall everything else using it.
    */
   private final ExecutorService executor =
       Executors.newSingleThreadExecutor(
           Thread.ofPlatform().name("pmtiles-extract").daemon().factory());
 
-  /** The download currently running, so a delete can kill its external process. */
-  private final AtomicReference<RunningDownload> running = new AtomicReference<>();
+  /** The extracts waiting or running, so a cancel can find them. */
+  private final Set<Extract> extracts = ConcurrentHashMap.newKeySet();
 
   public PmtilesDownloader(
-      XyzConfiguration xyzConfig,
+      TileStorage storage,
       LayerStore layerStore,
       TileInventoryStore inventory,
       PmtilesSourceUrls sourceUrls) {
+    this.storage = storage;
     this.sourceUrls = sourceUrls;
-    this.xyzConfig = xyzConfig;
     this.layerStore = layerStore;
     this.inventory = inventory;
   }
 
   @PreDestroy
   void shutdown() {
-    RunningDownload current = running.get();
-    if (current != null) {
-      current.cancel();
-    }
+    extracts.forEach(Extract::cancel);
     executor.shutdownNow();
   }
 
-  public boolean isDownloadInProgress() {
-    return downloadInProgress.get();
+  /**
+   * Where the extract called {@code name} of a PMTiles layer (or STYLE sub-source) is stored. The
+   * one rule: the downloader writes there, and everything that reports on an extract asks here.
+   */
+  public static Path extractPath(TileStorage storage, String tileLayerId, String name) {
+    return storage
+        .layerDir(tileLayerId)
+        .toAbsolutePath()
+        .normalize()
+        .resolve(name.replaceAll("[^a-zA-Z0-9_\\-.]", "_") + ".pmtiles");
   }
 
   /**
-   * Kills the extract for {@code preloadId} if it is the one currently running. The process is
-   * destroyed, its partial output deleted by the normal failure path, and the download reported as
-   * cancelled rather than as a process failure.
+   * Queues an extract of {@code layer}'s archive over {@code bbox}, to the lower of {@code maxZoom}
+   * and the layer's own. The outcome is reported only through the returned future: the extract's
+   * file, or a failure (also when cancelled).
    *
-   * @return true if a download for that preload was running
+   * @param jobId what {@link #cancel} names; one job may queue several extracts
+   * @param name names the file, see {@link #extractPath}
+   * @param onStart run when the extract's turn comes; null for none
    */
-  public boolean cancelDownload(String preloadId) {
-    RunningDownload current = running.get();
-    if (current == null || !current.matches(preloadId)) {
-      return false;
-    }
-    LOGGER.info("Cancelling pmtiles extract for preload '{}'", preloadId);
-    current.cancel();
-    return true;
-  }
-
-  public static String outputFilename(String preloadName) {
-    return preloadName.replaceAll("[^a-zA-Z0-9_\\-.]", "_") + ".pmtiles";
+  public CompletableFuture<Path> enqueue(
+      String jobId,
+      String name,
+      BoundingBox bbox,
+      int maxZoom,
+      PmtilesLayer layer,
+      Runnable onStart) {
+    Extract extract = new Extract(jobId);
+    extracts.add(extract);
+    executor.execute(
+        () -> {
+          if (!extract.start()) {
+            return; // cancelled while it waited; its future is already settled
+          }
+          try {
+            if (onStart != null) {
+              onStart.run();
+            }
+            extract.result.complete(doDownload(name, bbox, maxZoom, layer, extract));
+          } catch (RuntimeException e) {
+            LOGGER.error("PMTiles download failed for job '{}'", jobId, e);
+            extract.result.completeExceptionally(e);
+          } finally {
+            extracts.remove(extract);
+          }
+        });
+    return extract.result;
   }
 
   /**
-   * Starts extracting {@code layer}'s archive for {@code preload}'s bbox. The outcome is reported
-   * only through the returned future, which completes exceptionally on failure; the caller ({@link
-   * PreloadService}) owns the preload's status.
+   * Stops the extracts of {@code jobId}: a waiting one leaves the queue, the running one is killed
+   * and its partial output deleted. Either way its future fails as cancelled.
+   *
+   * @return true if the job had an extract waiting or running
    */
-  public CompletableFuture<Void> startDownload(Preload preload, Layer layer) {
-    if (!downloadInProgress.compareAndSet(false, true)) {
-      throw new IllegalStateException("A PMTiles download is already in progress");
+  public boolean cancel(String jobId) {
+    boolean found = false;
+    for (Extract extract : extracts) {
+      if (extract.jobId.equals(jobId)) {
+        LOGGER.info("Cancelling pmtiles extract for job '{}'", jobId);
+        if (extract.cancel()) {
+          extracts.remove(extract);
+        }
+        found = true;
+      }
     }
-    // Registered before the async body starts so a cancel arriving in that window is not lost:
-    // the process is killed as soon as it is attached.
-    RunningDownload current = new RunningDownload(preload.getId());
-    running.set(current);
-    return CompletableFuture.runAsync(
-        () -> {
-          try {
-            doDownload(preload, layer, current);
-          } catch (RuntimeException e) {
-            LOGGER.error("PMTiles download failed for preload '{}'", preload.getId(), e);
-            throw e;
-          } finally {
-            running.compareAndSet(current, null);
-            downloadInProgress.set(false);
-          }
-        },
-        executor);
+    return found;
   }
 
   /** Runs the extract, throwing {@link DownloadFailedException} if it does not produce a file. */
-  private void doDownload(Preload preload, Layer layer, RunningDownload current) {
+  private Path doDownload(
+      String name, BoundingBox bbox, int maxZoom, PmtilesLayer layer, Extract current) {
     String layerId = layer.effectiveId();
-    Path downloadDir =
-        Path.of(xyzConfig.getBaseTileDirectory(), layerId).toAbsolutePath().normalize();
-    Path outputPath = downloadDir.resolve(outputFilename(preload.getName())).normalize();
-    if (!outputPath.startsWith(downloadDir)) {
-      throw new DownloadFailedException(
-          "PMTiles filename escapes download directory: " + outputPath);
-    }
+    Path outputPath = extractPath(storage, layerId, name);
 
     try {
       Files.createDirectories(outputPath.getParent());
@@ -145,7 +159,7 @@ public class PmtilesDownloader {
     try {
       ExternalTool.Result result =
           ExternalTool.run(
-              buildProcess(preload, layer, outputPath),
+              buildProcess(bbox, maxZoom, layer, outputPath),
               "pmtiles extract",
               current::attach,
               ExternalTool.TAIL_LINES);
@@ -154,7 +168,7 @@ public class PmtilesDownloader {
         discardArchive(layerId, previousSize);
         // A killed process exits non-zero; report why it really stopped.
         if (current.isCancelled()) {
-          throw new DownloadFailedException("PMTiles download cancelled.");
+          throw new DownloadFailedException(CANCELLED);
         }
         throw new DownloadFailedException(
             "pmtiles extract failed (exit "
@@ -172,7 +186,7 @@ public class PmtilesDownloader {
         Thread.currentThread().interrupt();
       }
       if (current.isCancelled()) {
-        throw new DownloadFailedException("PMTiles download cancelled.");
+        throw new DownloadFailedException(CANCELLED);
       }
       throw new DownloadFailedException(
           e instanceof ExternalTool.ToolUnavailableException
@@ -192,6 +206,7 @@ public class PmtilesDownloader {
     }
     // The new archive is opened, on every instance.
     layerStore.contentChanged(StyleSource.ownerId(layerId));
+    return outputPath;
   }
 
   /** Removes a deleted archive's bytes from the layer total, if it had been counted. */
@@ -202,41 +217,54 @@ public class PmtilesDownloader {
   }
 
   /**
-   * A download in flight, with the handle needed to stop it. {@code cancelled} and {@code process}
-   * are written in opposite orders by {@link #cancel()} and {@link #attach(Process)}, so whichever
-   * happens second sees the other's write and the process is never left running after a cancel.
+   * One extract, waiting or running. {@link #start()} and {@link #cancel()} take turns, so a cancel
+   * either keeps it from starting or finds it started; {@code cancelled} and {@code process} are
+   * written in opposite orders by {@link #cancel()} and {@link #attach(Process)}, so the process is
+   * never left running after a cancel.
    */
-  private static final class RunningDownload {
-    private final String preloadId;
-    private final AtomicBoolean cancelled = new AtomicBoolean();
+  private static final class Extract {
+    private final String jobId;
+    private final CompletableFuture<Path> result = new CompletableFuture<>();
+    private boolean started;
+    private volatile boolean cancelled;
     private volatile Process process;
 
-    RunningDownload(String preloadId) {
-      this.preloadId = preloadId;
+    Extract(String jobId) {
+      this.jobId = jobId;
     }
 
-    boolean matches(String id) {
-      return preloadId != null && preloadId.equals(id);
+    /** Its turn has come; false if it was cancelled while waiting. */
+    synchronized boolean start() {
+      started = !cancelled;
+      return started;
     }
 
     /** Publishes the started process, killing it immediately if a cancel already arrived. */
-    void attach(Process started) {
-      process = started;
-      if (cancelled.get()) {
-        started.destroyForcibly();
+    void attach(Process startedProcess) {
+      process = startedProcess;
+      if (cancelled) {
+        startedProcess.destroyForcibly();
       }
     }
 
-    void cancel() {
-      cancelled.set(true);
+    /**
+     * @return true if it was still waiting, and so is finished now
+     */
+    synchronized boolean cancel() {
+      cancelled = true;
+      if (!started) {
+        result.completeExceptionally(new DownloadFailedException(CANCELLED));
+        return true;
+      }
       Process current = process;
       if (current != null) {
         current.destroyForcibly();
       }
+      return false;
     }
 
     boolean isCancelled() {
-      return cancelled.get();
+      return cancelled;
     }
   }
 
@@ -247,12 +275,11 @@ public class PmtilesDownloader {
     }
   }
 
-  protected ProcessBuilder buildProcess(Preload preload, Layer layer, Path outputPath) {
-    // The preload's maxZoom reflects the whole (possibly mixed) job; the raster pass honors it
-    // as-is. The vector extract must not be asked for zoom levels beyond the vector layer's own
-    // maxZoom, so cap independently here rather than clamping the shared job zoom on the client.
-    int maxZoom = Math.min(PmtilesCli.requireValidMaxZoom(preload.getMaxZoom()), layer.maxZoom());
-    return PmtilesCli.extract(
-        sourceUrls.resolve(layer.urlTemplate()), outputPath, preload.getBoundingBox(), 0, maxZoom);
+  protected ProcessBuilder buildProcess(
+      BoundingBox bbox, int maxZoom, PmtilesLayer layer, Path outputPath) {
+    // A job's maxZoom covers all its layers; the extract must not be asked for zoom levels beyond
+    // this archive's own.
+    int zoom = Math.min(PmtilesCli.requireValidMaxZoom(maxZoom), layer.maxZoom());
+    return PmtilesCli.extract(sourceUrls.resolve(layer.urlTemplate()), outputPath, bbox, 0, zoom);
   }
 }

@@ -6,12 +6,12 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.InitDownloadFinishedEvent;
 import org.lockard.xyztilecache.model.Layer;
-import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
@@ -31,6 +31,7 @@ public class StartupDownloads {
   private static final Logger LOGGER = LoggerFactory.getLogger(StartupDownloads.class);
 
   private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final LayerStore layerStore;
   private final PreloadService preloadService;
   private final PmtilesDownloader pmtilesDownloader;
@@ -50,10 +51,12 @@ public class StartupDownloads {
 
   public StartupDownloads(
       final XyzConfiguration configuration,
+      final TileStorage storage,
       final LayerStore layerStore,
       final PreloadService preloadService,
       final PmtilesDownloader pmtilesDownloader) {
     this.configuration = configuration;
+    this.storage = storage;
     this.layerStore = layerStore;
     this.preloadService = preloadService;
     this.pmtilesDownloader = pmtilesDownloader;
@@ -99,17 +102,11 @@ public class StartupDownloads {
       return;
     }
     LOGGER.info("Starting init downloads for {} layer(s)...", initLayers.size());
-    // PmtilesDownloader runs one extract at a time, so PMTiles layers go one after another.
-    List<Layer> pmtilesLayers =
-        initLayers.stream().filter(l -> l.sourceType() == Layer.SourceType.PMTILES).toList();
-    if (!pmtilesLayers.isEmpty()) {
-      Thread.ofVirtual()
-          .name("init-pmtiles")
-          .start(() -> pmtilesLayers.forEach(this::initPmtilesLayerDownload));
-    }
     for (Layer layer : initLayers) {
       String layerId = layer.effectiveId();
-      if (layer.sourceType() != Layer.SourceType.PMTILES) {
+      if (layer instanceof PmtilesLayer pmtiles) {
+        initPmtilesLayerDownload(pmtiles);
+      } else {
         BoundingBox world = worldBbox(layer.initZoom());
         Thread.ofVirtual()
             .name("init-xyz-" + layerId)
@@ -122,28 +119,23 @@ public class StartupDownloads {
     }
   }
 
-  private void initPmtilesLayerDownload(Layer layer) {
-    String url = layer.urlTemplate();
-    if (url == null || url.isBlank()) {
+  /** Queues the world extract of a remote PMTiles layer, unless it is already there. */
+  private void initPmtilesLayerDownload(PmtilesLayer layer) {
+    String layerId = layer.effectiveId();
+    if (layer.urlTemplate() == null || layer.urlTemplate().isBlank()) {
       LOGGER.warn(
-          "Layer '{}' has initZoom > 0 but no urlTemplate; skipping init download",
-          layer.effectiveId());
+          "Layer '{}' has initZoom > 0 but no urlTemplate; skipping init download", layerId);
       return;
     }
-    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+    if (!layer.isRemote()) {
       LOGGER.info(
           "Layer '{}' has local urlTemplate; skipping init download (file already present)",
-          layer.effectiveId());
+          layerId);
       return;
     }
     int zoom = layer.initZoom();
-    String layerId = layer.effectiveId();
-    String preloadName = "init-world-" + layerId + "-z" + zoom;
-    Path outputPath =
-        Path.of(configuration.getBaseTileDirectory(), layerId)
-            .toAbsolutePath()
-            .normalize()
-            .resolve(PmtilesDownloader.outputFilename(preloadName));
+    String name = "init-world-" + layerId + "-z" + zoom;
+    Path outputPath = PmtilesDownloader.extractPath(storage, layerId, name);
     if (Files.exists(outputPath)) {
       LOGGER.info(
           "Init file already exists for PMTiles layer '{}' at zoom {}; skipping download",
@@ -156,20 +148,18 @@ public class StartupDownloads {
       }
       return;
     }
-    Preload preload = new Preload();
-    preload.setId(UUID.randomUUID().toString());
-    preload.setName(preloadName);
-    preload.setBoundingBox(worldBbox(zoom));
-    preload.setMaxZoom(zoom);
-    try {
-      LOGGER.info("Starting init download for PMTiles layer '{}' up to zoom {}", layerId, zoom);
-      pmtilesDownloader.startDownload(preload, layer).join();
-      if (Files.exists(outputPath)) {
-        initDownloadFinished(layer, zoom, Instant.now());
-      }
-    } catch (Exception e) {
-      LOGGER.error("Init download failed for PMTiles layer '{}'", layerId, e);
-    }
+    LOGGER.info("Queueing init download for PMTiles layer '{}' up to zoom {}", layerId, zoom);
+    // Waits its turn behind any other extract; nothing is skipped because the downloader is busy.
+    pmtilesDownloader
+        .enqueue("init-" + layerId, name, worldBbox(zoom), zoom, layer, null)
+        .whenComplete(
+            (file, error) -> {
+              if (error != null) {
+                LOGGER.error("Init download failed for PMTiles layer '{}'", layerId, error);
+              } else if (Files.exists(file)) {
+                initDownloadFinished(layer, zoom, Instant.now());
+              }
+            });
   }
 
   private static BoundingBox worldBbox(int maxZoom) {

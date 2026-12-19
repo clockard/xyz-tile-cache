@@ -187,8 +187,8 @@ class StylePmtilesSourceTests {
     var preload = new org.lockard.xyztilecache.model.Preload();
     preload.setName("area");
     preload.setLayers(List.of("pmstyle"));
-    assertThat(preloads.pmtilesExtractPath(preload))
-        .isEqualTo(tileDir.toPath().resolve("pmstyle/sources/pm/area.pmtiles"));
+    assertThat(preloads.pmtilesExtractPaths(preload))
+        .containsExactly(tileDir.toPath().resolve("pmstyle/sources/pm/area.pmtiles"));
   }
 
   @Test
