@@ -4,6 +4,18 @@
 
 // ── API tokens ────────────────────────────────────────────────────────────────
 
+/** Binds the API Tokens button and its dialog. */
+function initTokens() {
+  document.getElementById('tokens-btn').addEventListener('click', showTokensModal);
+  document.getElementById('close-tokens').addEventListener('click', hideTokensModal);
+  document.getElementById('create-token-btn').addEventListener('click', createApiToken);
+  document.getElementById('copy-token-btn').addEventListener('click', () =>
+    copyToClipboard(document.getElementById('token-secret').textContent, 'Token copied'));
+  document.getElementById('tokens-overlay').addEventListener('click', (e) => {
+    if (e.target.id === 'tokens-overlay') hideTokensModal();
+  });
+}
+
 function showTokensModal() {
   if (!isLoggedIn()) { showToast('Login required', 'error'); return; }
   document.getElementById('token-created').classList.add('hidden');

@@ -4,6 +4,14 @@
 
 // ── Offline mode ──────────────────────────────────────────────────────────────
 
+let offlineToggleBtn;
+
+/** Binds the Go Offline / Go Online button. */
+function initOffline() {
+  offlineToggleBtn = document.getElementById('offline-toggle-btn');
+  offlineToggleBtn.addEventListener('click', toggleOfflineMode);
+}
+
 async function loadOfflineMode() {
   try {
     updateOfflineModeBtn((await apiJson('/config/offline')).offline);

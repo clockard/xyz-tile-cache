@@ -19,7 +19,8 @@ let gcField, gcInput, gcResults;
 let gcSection, gcList, gcSource, gcLayer, gcUrl, gcFile, gcName, gcAddBtn, gcHint;
 let gcPreloadRow, gcPreloadCheck, gcPreloadLayer;
 
-document.addEventListener('DOMContentLoaded', () => {
+/** Binds place search, "What's here?" and the layer manager's geocoder section. Needs the map. */
+function initGeocoder() {
   gcField = document.getElementById('geocode-field');
   gcInput = document.getElementById('geocode-input');
   gcResults = document.getElementById('geocode-results');
@@ -55,9 +56,9 @@ document.addEventListener('DOMContentLoaded', () => {
   map.on('moveend', schedulePreview);
   loadSources();
   refreshGeocoderAvailability();
-});
+}
 
-/** Called by js/main.js and the panels when the user logs in or out: what the caller can search may change. */
+/** Called by applyAuthUiState (js/auth.js) on login and logout: what the caller can search may change. */
 function geocoderOnAuthChange() {
   if (gcField) refreshGeocoderAvailability();
 }
@@ -259,7 +260,7 @@ function isGeocodableLayer(layer) {
   return !!layer && !!tiles && tiles.layers.includes(layer.id);
 }
 
-/** Called by js/main.js and the panels when the preload layer selection changes. */
+/** Called by js/preload.js when the preload layer selection changes. */
 function geocoderRefreshPreloadRow(selectedKeys) {
   if (!gcPreloadRow) return;
   const candidates = selectedKeys.filter((k) => isGeocodableLayer(layerMap[k]));
@@ -298,7 +299,7 @@ async function geocoderCreateForPreload(preloadId, vectorLayerId) {
 
 // ── Layer manager: geocoder areas ───────────────────────────────────────────
 
-/** Called by js/main.js and the panels when the layer manager opens. */
+/** Called by js/layer-manager.js when the layer manager opens. */
 async function geocoderOnLayerManagerOpen() {
   if (!gcSection) return;
   gcSection.classList.toggle('hidden', !isAdmin());
@@ -479,7 +480,7 @@ async function addArea() {
     }
     if (area.preloadId) {
       showToast('Downloading the data; indexing starts when it finishes', 'success');
-      if (typeof openDownloadsPanel === 'function') openDownloadsPanel();
+      openDownloadsPanel();
     } else {
       showToast('Geocoder area added; building', 'success');
     }

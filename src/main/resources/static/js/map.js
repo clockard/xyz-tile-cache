@@ -4,7 +4,26 @@
 
 // ── Map ───────────────────────────────────────────────────────────────────────
 
+/** The base layer on the map. */
+let activeLayer = null;
+/** The box being drawn (preload or export area) and the selected preload's box. */
+let drawSource = null;
+let highlightSource = null;
+let layerSelect, styleSelect, styleSelectLabel, zoomIndicator, attributionEl;
+
+/** Builds the map and binds the Layer and Style pickers. */
 function initMap() {
+  layerSelect = document.getElementById('layer-select');
+  styleSelect = document.getElementById('style-select');
+  styleSelectLabel = document.getElementById('style-select-label');
+  zoomIndicator = document.getElementById('zoom-indicator');
+  attributionEl = document.getElementById('attribution');
+  layerSelect.addEventListener('change', () => switchLayer(layerSelect.value));
+  styleSelect.addEventListener('change', () => {
+    saveStyleChoice(layerSelect.value, styleSelect.value);
+    switchLayer(layerSelect.value);
+  });
+
   drawSource = new ol.source.Vector();
   highlightSource = new ol.source.Vector();
 
@@ -43,8 +62,6 @@ function initMap() {
 
   map.getView().on('change:resolution', updateZoomIndicator);
   updateZoomIndicator();
-  map.on('pointermove', onElevationPointer);
-  map.getViewport().addEventListener('mouseleave', hideElevationReadout);
 }
 
 function updateZoomIndicator() {
@@ -109,6 +126,10 @@ function sanitizeAttribution(html) {
   };
   appendChildren(parsed.body, out);
   return out;
+}
+
+function clearDownloadBbox() {
+  highlightSource.clear();
 }
 
 function showDownloadBbox(bounds) {
@@ -410,6 +431,12 @@ function drawBox(onBox) {
     onBox({ north, south, east, west });
   });
   map.addInteraction(boxDraw);
+}
+
+/** Stops any drawing and removes the drawn box from the map. */
+function clearDrawnBox() {
+  cancelBoxDraw();
+  drawSource.clear();
 }
 
 function cancelBoxDraw() {

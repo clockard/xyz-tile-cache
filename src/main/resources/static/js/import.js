@@ -4,6 +4,21 @@
 
 // ── Import modal ──────────────────────────────────────────────────────────────
 
+let importOverlay, importFileInput, importStatus;
+
+/** Binds the Import button and its dialog. */
+function initImport() {
+  importOverlay = document.getElementById('import-overlay');
+  importFileInput = document.getElementById('import-file-input');
+  importStatus = document.getElementById('import-status');
+  document.getElementById('import-btn').addEventListener('click', showImportModal);
+  document.getElementById('submit-import').addEventListener('click', submitImport);
+  document.getElementById('cancel-import').addEventListener('click', hideImportModal);
+  importOverlay.addEventListener('click', (e) => {
+    if (e.target === importOverlay) hideImportModal();
+  });
+}
+
 function showImportModal() {
   if (!isAdmin()) { showToast('Admin role required', 'error'); return; }
   importFileInput.value = '';

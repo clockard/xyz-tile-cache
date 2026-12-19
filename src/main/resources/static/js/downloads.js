@@ -4,6 +4,62 @@
 
 // ── Downloads panel ───────────────────────────────────────────────────────────
 
+let downloadsPollInterval = null;
+/** The preloads last shown, with `bounds` = [w, s, e, n]. */
+let currentDownloads = [];
+// Id of the preload showing an inline "are you sure?" row. Keyed by id rather than list position
+// so the 5s downloads poll can re-render underneath a pending confirmation without losing it.
+let preloadDeleteConfirm = null;
+let downloadsBtn, downloadsPanel, downloadsList, exportsSection, exportsList;
+
+/** Binds the Downloads button and the panel's preload and export lists. */
+function initDownloads() {
+  downloadsBtn = document.getElementById('downloads-btn');
+  downloadsPanel = document.getElementById('downloads-panel');
+  downloadsList = document.getElementById('downloads-list');
+  exportsSection = document.getElementById('exports-section');
+  exportsList = document.getElementById('exports-list');
+
+  downloadsBtn.addEventListener('click', toggleDownloadsPanel);
+  document.getElementById('close-downloads').addEventListener('click', closeDownloadsPanel);
+  downloadsList.addEventListener('click', onDownloadsClick);
+  exportsList.addEventListener('click', (e) => {
+    const btn = e.target.closest('.export-download-btn');
+    if (!btn) return;
+    downloadExportJob(btn.dataset.jobId, btn.dataset.filename);
+  });
+}
+
+function onDownloadsClick(e) {
+  const item = e.target.closest('.download-item');
+  if (!item) return;
+
+  // The delete controls live inside the clickable item, so claim the click before it falls
+  // through to the select/show-on-map behaviour.
+  if (e.target.closest('.download-delete-btn')) {
+    preloadDeleteConfirm = item.dataset.id;
+    renderDownloads(currentDownloads);
+    return;
+  }
+  if (e.target.closest('.download-cancel-del')) {
+    preloadDeleteConfirm = null;
+    renderDownloads(currentDownloads);
+    return;
+  }
+  if (e.target.closest('.download-confirm-del')) {
+    executeDeletePreload(item.dataset.id);
+    return;
+  }
+
+  const idx = parseInt(item.dataset.index, 10);
+  const d = currentDownloads[idx];
+  document.querySelectorAll('.download-item').forEach(el => el.classList.remove('selected'));
+  item.classList.add('selected');
+  if (d && Array.isArray(d.bounds) && d.bounds.length === 4) {
+    showDownloadBbox(d.bounds);
+  }
+}
+
 function toggleDownloadsPanel() {
   if (downloadsPanel.classList.contains('open')) {
     closeDownloadsPanel();
@@ -23,7 +79,7 @@ function closeDownloadsPanel() {
   downloadsPanel.classList.remove('open');
   downloadsBtn.classList.remove('active');
   preloadDeleteConfirm = null;
-  if (highlightSource) highlightSource.clear();
+  clearDownloadBbox();
   stopDownloadPolling();
 }
 

@@ -27,7 +27,8 @@ const view3d = {
 
 let view3dBtn, rendererSelect, rendererLabel, map3dEl;
 
-document.addEventListener('DOMContentLoaded', () => {
+/** Binds the 3D toggle and Renderer picker. Needs the Layer, Style and Elevation pickers. */
+function initView3d() {
   view3dBtn = document.getElementById('view3d-btn');
   rendererSelect = document.getElementById('renderer-select');
   rendererLabel = document.getElementById('renderer-select-label');
@@ -46,7 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
   [layerSelect, styleSelect, elevationSelect].forEach((el) =>
     el.addEventListener('change', () => schedule3dRefresh())
   );
-});
+}
 
 // ── Enter / leave ──────────────────────────────────────────────────────────────
 

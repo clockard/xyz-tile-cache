@@ -2,6 +2,40 @@
 // Drawing a preload area, the preload modal, its layer list and estimates.
 // Classic script: shares top-level declarations with the other js/*.js files.
 
+/** Default cap for a PMTiles extract whose layer reports no maxZoom. */
+const VECTOR_MAX_ZOOM = 15;
+
+let drawActive = false;
+/** The drawn area the preload dialog is for: {north, south, east, west}. */
+let pendingBbox = null;
+let drawBtn, preloadOverlay, bboxDisplay, zoomSlider, zoomValue, preloadNameInput;
+let preloadLayersContainer, preloadWarningRow, preloadAllowedUsers, preloadAllowedGroups;
+
+/** Binds the Draw Preload button and the preload dialog. */
+function initPreload() {
+  drawBtn = document.getElementById('draw-btn');
+  preloadOverlay = document.getElementById('preload-overlay');
+  bboxDisplay = document.getElementById('bbox-display');
+  zoomSlider = document.getElementById('zoom-slider');
+  zoomValue = document.getElementById('zoom-value');
+  preloadNameInput = document.getElementById('preload-name-input');
+  preloadLayersContainer = document.getElementById('preload-layers');
+  preloadWarningRow = document.getElementById('preload-warning-row');
+  preloadAllowedUsers = document.getElementById('preload-allowed-users');
+  preloadAllowedGroups = document.getElementById('preload-allowed-groups');
+
+  drawBtn.addEventListener('click', toggleDraw);
+  zoomSlider.addEventListener('input', () => {
+    zoomValue.textContent = zoomSlider.value;
+    updatePreloadEstimates();
+  });
+  document.getElementById('submit-preload').addEventListener('click', submitPreload);
+  document.getElementById('cancel-preload').addEventListener('click', hidePreloadModal);
+  preloadOverlay.addEventListener('click', (e) => {
+    if (e.target === preloadOverlay) hidePreloadModal();
+  });
+}
+
 // ── Draw interaction ──────────────────────────────────────────────────────────
 
 function startDraw() {
@@ -14,8 +48,7 @@ function startDraw() {
 }
 
 function cancelDraw() {
-  cancelBoxDraw();
-  drawSource.clear();
+  clearDrawnBox();
   setDrawButton(false);
 }
 
@@ -48,7 +81,7 @@ function showPreloadModal() {
 
 function hidePreloadModal() {
   preloadOverlay.classList.add('hidden');
-  drawSource.clear();
+  clearDrawnBox();
   pendingBbox = null;
   preloadNameInput.value = '';
   preloadAllowedUsers.value = '';
@@ -106,9 +139,7 @@ function getSelectedPreloadLayerKeys() {
 
 function updatePreloadEstimates() {
   if (!pendingBbox) return;
-  if (typeof geocoderRefreshPreloadRow === 'function') {
-    geocoderRefreshPreloadRow(getSelectedPreloadLayerKeys());
-  }
+  geocoderRefreshPreloadRow(getSelectedPreloadLayerKeys());
   const maxZoom = parseInt(zoomSlider.value, 10);
   let xyzSelected = false;
 
@@ -203,7 +234,7 @@ async function submitPreload() {
 
   try {
     const body = { name, boundingBox: bbox, maxZoom, layers: selected, allowedUsers, allowedGroups };
-    const geocodeLayer = typeof geocoderPreloadLayer === 'function' ? geocoderPreloadLayer(selected) : null;
+    const geocodeLayer = geocoderPreloadLayer(selected);
     const preload = await apiJson('/preloads', { json: body, what: 'Preload' });
     // The place-name area is a request of its own: the preload does not depend on it.
     const areaError = geocodeLayer ? await geocoderCreateForPreload(preload.id, geocodeLayer) : null;

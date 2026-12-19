@@ -4,6 +4,33 @@
 
 // ── GeoTIFF upload ────────────────────────────────────────────────────────────
 
+let geoTiffOverlay, geoTiffNameInput, geoTiffFileInput, geoTiffStatus;
+let geoTiffAllowedUsers, geoTiffAllowedGroups, geoTiffKind, geoTiffEncoding, geoTiffEncodingRow;
+
+/** Binds the Upload GeoTIFF button and its dialog. */
+function initGeoTiff() {
+  geoTiffOverlay = document.getElementById('geotiff-overlay');
+  geoTiffNameInput = document.getElementById('geotiff-name-input');
+  geoTiffFileInput = document.getElementById('geotiff-file-input');
+  geoTiffStatus = document.getElementById('geotiff-status');
+  geoTiffAllowedUsers = document.getElementById('geotiff-allowed-users');
+  geoTiffAllowedGroups = document.getElementById('geotiff-allowed-groups');
+  geoTiffKind = document.getElementById('geotiff-kind');
+  geoTiffEncoding = document.getElementById('geotiff-encoding');
+  geoTiffEncodingRow = document.getElementById('geotiff-encoding-row');
+
+  document.getElementById('upload-geotiff-btn').addEventListener('click', showGeoTiffModal);
+  // The encoding only matters for elevation; with auto-detect it applies if the file is a DEM.
+  geoTiffKind.addEventListener('change', () => {
+    geoTiffEncodingRow.classList.toggle('hidden', geoTiffKind.value === 'false');
+  });
+  document.getElementById('submit-geotiff').addEventListener('click', submitGeoTiff);
+  document.getElementById('cancel-geotiff').addEventListener('click', hideGeoTiffModal);
+  geoTiffOverlay.addEventListener('click', (e) => {
+    if (e.target === geoTiffOverlay) hideGeoTiffModal();
+  });
+}
+
 function showGeoTiffModal() {
   geoTiffNameInput.value = '';
   geoTiffFileInput.value = '';
