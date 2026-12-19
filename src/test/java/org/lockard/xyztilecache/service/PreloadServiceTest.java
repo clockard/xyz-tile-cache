@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.cache.CachedTile;
 import org.lockard.xyztilecache.cache.TileAccessRecorder;
 import org.lockard.xyztilecache.cache.TileLayerResolver;
 import org.lockard.xyztilecache.cache.TileStorage;
@@ -51,7 +52,7 @@ import org.mockito.ArgumentCaptor;
 class PreloadServiceTest {
 
   @SuppressWarnings("unchecked")
-  private final LoadingCache<Tile, byte[]> tileCache = mock(LoadingCache.class);
+  private final LoadingCache<Tile, CachedTile> tileCache = mock(LoadingCache.class);
 
   private LayerStore layerStore;
   private PreloadStore preloadStore;
@@ -355,7 +356,7 @@ class PreloadServiceTest {
   void rasterPreload_tracksProgressAndTimestampsThroughDone() throws Exception {
     Layer layer = xyzLayer("test");
     when(layerStore.getLayers()).thenReturn(Map.of("test", layer));
-    when(tileCache.get(any())).thenReturn(new byte[] {1});
+    when(tileCache.get(any())).thenReturn(new CachedTile(new byte[] {1}, false));
 
     // maxZoom 0 → exactly one tile, so the counters are deterministic.
     Preload result = service.submit("t", bbox(), 0, Set.of("test"), null, null);
@@ -403,7 +404,7 @@ class PreloadServiceTest {
         .thenAnswer(
             invocation -> {
               releaseRaster.await();
-              return new byte[] {1};
+              return new CachedTile(new byte[] {1}, false);
             });
 
     Preload result = service.submit("t", bbox(), 0, Set.of("test", "vec"), null, null);
@@ -424,7 +425,7 @@ class PreloadServiceTest {
     Layer raster = xyzLayer("test");
     PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("test", raster, "vec", vec));
-    when(tileCache.get(any())).thenReturn(new byte[] {1});
+    when(tileCache.get(any())).thenReturn(new CachedTile(new byte[] {1}, false));
     CompletableFuture<Path> download = new CompletableFuture<>();
     when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), eq(vec), any()))
         .thenReturn(download);
@@ -444,7 +445,7 @@ class PreloadServiceTest {
     Layer raster = xyzLayer("test");
     PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("test", raster, "vec", vec));
-    when(tileCache.get(any())).thenReturn(new byte[] {1});
+    when(tileCache.get(any())).thenReturn(new CachedTile(new byte[] {1}, false));
     when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), eq(vec), any()))
         .thenReturn(
             CompletableFuture.failedFuture(new IllegalStateException("pmtiles extract failed")));
@@ -546,7 +547,7 @@ class PreloadServiceTest {
             inv -> {
               fetched.incrementAndGet();
               release.await(5, TimeUnit.SECONDS);
-              return new byte[0];
+              return new CachedTile(new byte[0], false);
             });
     Preload result = service.submit("t", bbox(), 6, Set.of("osm"), null, null);
     org.awaitility.Awaitility.await().until(() -> fetched.get() > 0);
@@ -570,7 +571,7 @@ class PreloadServiceTest {
         .thenAnswer(
             inv -> {
               if (fetched.incrementAndGet() > 1) release.await(5, TimeUnit.SECONDS);
-              return new byte[0];
+              return new CachedTile(new byte[0], false);
             });
     // Stubbed before the job's threads use the store.
     when(preloadStore.findById(any())).thenReturn(java.util.Optional.of(new Preload()));
@@ -622,7 +623,7 @@ class PreloadServiceTest {
               fetched.incrementAndGet();
               fetchStarted.countDown();
               releaseFetches.await();
-              return new byte[] {1};
+              return new CachedTile(new byte[] {1}, false);
             });
 
     // A global bbox to zoom 8 is tens of thousands of tiles: far more than can slip through.
@@ -668,7 +669,7 @@ class PreloadServiceTest {
   void cancel_finishedPreload_returnsFalse() throws Exception {
     Layer layer = xyzLayer("test");
     when(layerStore.getLayers()).thenReturn(Map.of("test", layer));
-    when(tileCache.get(any())).thenReturn(new byte[] {1});
+    when(tileCache.get(any())).thenReturn(new CachedTile(new byte[] {1}, false));
 
     Preload result = service.submit("t", bbox(), 0, Set.of("test"), null, null);
     awaitTerminal(result);

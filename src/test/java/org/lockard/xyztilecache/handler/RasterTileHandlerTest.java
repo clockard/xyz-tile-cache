@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.cache.CachedTile;
 import org.lockard.xyztilecache.cache.TileNotFoundException;
 import org.lockard.xyztilecache.cache.TileSourceException;
 import org.lockard.xyztilecache.model.Tile;
@@ -163,10 +164,11 @@ class RasterTileHandlerTest {
   @Test
   void getTile_cacheHit_returnsTileWithDetectedContentType() throws Exception {
     @SuppressWarnings("unchecked")
-    LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
+    LoadingCache<Tile, CachedTile> cache = mock(LoadingCache.class);
     byte[] jpegBytes = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0x00};
     TileFileLayer layer = testLayer();
-    when(cache.get(new Tile(TileLayerId.of("test"), 1, 2, 3))).thenReturn(jpegBytes);
+    when(cache.get(new Tile(TileLayerId.of("test"), 1, 2, 3)))
+        .thenReturn(new CachedTile(jpegBytes, false));
 
     RasterTileHandler handler =
         new RasterTileHandler(
@@ -180,9 +182,40 @@ class RasterTileHandlerTest {
   }
 
   @Test
+  void getTile_staleTile_isServedOnceAndLeavesTheCache() throws Exception {
+    LoadingCache<Tile, CachedTile> cache =
+        com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+            .build(t -> new CachedTile(new byte[] {1, 2}, true));
+    RasterTileHandler handler =
+        new RasterTileHandler(
+            cache,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.TileAccessRecorder.class));
+
+    Optional<TileResult> result = handler.getTile(testLayer(), 3, 1, 2);
+
+    assertThat(result).get().extracting(TileResult::data).isEqualTo(new byte[] {1, 2});
+    assertThat(cache.asMap()).isEmpty();
+  }
+
+  @Test
+  void getTile_freshTile_staysInTheCache() throws Exception {
+    LoadingCache<Tile, CachedTile> cache =
+        com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+            .build(t -> new CachedTile(new byte[] {1, 2}, false));
+    RasterTileHandler handler =
+        new RasterTileHandler(
+            cache,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.TileAccessRecorder.class));
+
+    handler.getTile(testLayer(), 3, 1, 2);
+
+    assertThat(cache.asMap()).hasSize(1);
+  }
+
+  @Test
   void getTile_sourceFailure_isRethrownNotTurnedIntoNotFound() throws Exception {
     @SuppressWarnings("unchecked")
-    LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
+    LoadingCache<Tile, CachedTile> cache = mock(LoadingCache.class);
     TileFileLayer layer = testLayer();
     TileSourceException cause = new TileSourceException("HTTP 500", null);
     when(cache.get(new Tile(TileLayerId.of("test"), 1, 2, 3)))
@@ -199,7 +232,7 @@ class RasterTileHandlerTest {
   @Test
   void getTile_noSuchTile_propagates() throws Exception {
     @SuppressWarnings("unchecked")
-    LoadingCache<Tile, byte[]> cache = mock(LoadingCache.class);
+    LoadingCache<Tile, CachedTile> cache = mock(LoadingCache.class);
     TileFileLayer layer = testLayer();
     when(cache.get(new Tile(TileLayerId.of("test"), 1, 2, 3)))
         .thenThrow(new TileNotFoundException("404"));

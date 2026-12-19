@@ -4,7 +4,7 @@ import com.github.benmanes.caffeine.cache.LoadingCache;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
-import org.lockard.xyztilecache.cache.StaleTileException;
+import org.lockard.xyztilecache.cache.CachedTile;
 import org.lockard.xyztilecache.cache.TileAccessRecorder;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.Tile;
@@ -21,43 +21,38 @@ public class RasterTileHandler {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(RasterTileHandler.class);
 
-  private final LoadingCache<Tile, byte[]> tileCache;
+  private final LoadingCache<Tile, CachedTile> tileCache;
   private final TileAccessRecorder accessRecorder;
 
   public RasterTileHandler(
-      LoadingCache<Tile, byte[]> tileCache, TileAccessRecorder accessRecorder) {
+      LoadingCache<Tile, CachedTile> tileCache, TileAccessRecorder accessRecorder) {
     this.tileCache = tileCache;
     this.accessRecorder = accessRecorder;
   }
 
   public Optional<TileResult> getTile(TileFileLayer layer, int z, int x, int y) throws IOException {
+    Tile tile = new Tile(layer.tileLayerId(), x, y, z);
+    CachedTile cached;
     try {
-      Tile tile = new Tile(layer.tileLayerId(), x, y, z);
-      byte[] data = tileCache.get(tile);
-      accessRecorder.record(tile);
-      return Optional.of(toResult(layer, data));
+      cached = tileCache.get(tile);
     } catch (CompletionException e) {
-      Throwable cause = e.getCause();
-      if (cause instanceof StaleTileException stale) {
-        // Upstream is down but an expired disk tile exists; serve it without promoting the
-        // stale bytes into the in-memory cache so the next request retries the source.
-        LOGGER.debug(
-            "Serving stale tile {}/{}/{} for layer {} (upstream unavailable).",
-            z,
-            x,
-            y,
-            layer.effectiveId());
-        return Optional.of(toResult(layer, stale.staleData()));
-      }
       // No tile is TileNotFoundException (unchecked, so Caffeine does not wrap it); a failed source
       // is TileSourceException, a blocked one UpstreamUnavailableException.
-      if (cause instanceof IOException io) {
+      if (e.getCause() instanceof IOException io) {
         throw io;
       }
       throw new IOException(
           "Failed to load tile %d/%d/%d of layer %s".formatted(z, x, y, layer.effectiveId()),
-          cause);
+          e.getCause());
     }
+    if (cached.stale()) {
+      // Expired disk bytes served because the source is down: served once, not kept, so the next
+      // request asks the source again.
+      LOGGER.debug("Serving stale tile {} (upstream unavailable).", tile);
+      tileCache.asMap().remove(tile, cached);
+    }
+    accessRecorder.record(tile);
+    return Optional.of(toResult(layer, cached.data()));
   }
 
   private static final String MVT_CONTENT_TYPE = TileFormat.MVT.contentType();

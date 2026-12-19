@@ -67,6 +67,10 @@ class TileWriterTest {
     inventory.init();
   }
 
+  private org.lockard.xyztilecache.model.TileFileLayer files() {
+    return (org.lockard.xyztilecache.model.TileFileLayer) layer;
+  }
+
   private TileWriter newWriter() {
     return new TileWriter(
         new TileStorage(
@@ -95,7 +99,8 @@ class TileWriterTest {
   void toPath_constructsLayerZXYPath() {
     TileWriter writer = newWriter();
     Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
-    assertThat(writer.toPath(tile)).isEqualTo(tempDir.resolve(Path.of("test", "3", "1", "2.png")));
+    assertThat(writer.toPath(tile, files()))
+        .isEqualTo(tempDir.resolve(Path.of("test", "3", "1", "2.png")));
   }
 
   @Test
@@ -104,10 +109,10 @@ class TileWriterTest {
     Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
     byte[] data = {10, 20, 30};
 
-    writer.storeTile(tile, data);
+    writer.storeTile(tile, files(), data);
 
-    assertThat(writer.toPath(tile)).exists();
-    assertThat(Files.readAllBytes(writer.toPath(tile))).isEqualTo(data);
+    assertThat(writer.toPath(tile, files())).exists();
+    assertThat(Files.readAllBytes(writer.toPath(tile, files()))).isEqualTo(data);
   }
 
   @Test
@@ -116,7 +121,7 @@ class TileWriterTest {
     Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
     byte[] data = {10, 20, 30};
 
-    writer.storeTile(tile, data);
+    writer.storeTile(tile, files(), data);
 
     assertThat(inventory.tiles(layer.effectiveId())).isEqualTo(1);
     assertThat(inventory.bytes(layer.effectiveId())).isEqualTo(data.length);
@@ -127,8 +132,8 @@ class TileWriterTest {
     TileWriter writer = newWriter();
     Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
 
-    writer.storeTile(tile, new byte[] {10, 20, 30});
-    writer.storeTile(tile, new byte[] {10, 20, 30, 40, 50});
+    writer.storeTile(tile, files(), new byte[] {10, 20, 30});
+    writer.storeTile(tile, files(), new byte[] {10, 20, 30, 40, 50});
 
     assertThat(inventory.tiles(layer.effectiveId())).isEqualTo(1);
     assertThat(inventory.bytes(layer.effectiveId())).isEqualTo(5);
@@ -139,8 +144,8 @@ class TileWriterTest {
     TileWriter writer = newWriter();
     Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
 
-    writer.storeTile(tile, new byte[] {10, 20, 30, 40, 50});
-    writer.storeTile(tile, new byte[] {10, 20});
+    writer.storeTile(tile, files(), new byte[] {10, 20, 30, 40, 50});
+    writer.storeTile(tile, files(), new byte[] {10, 20});
 
     assertThat(inventory.tiles(layer.effectiveId())).isEqualTo(1);
     assertThat(inventory.bytes(layer.effectiveId())).isEqualTo(2);
@@ -154,7 +159,7 @@ class TileWriterTest {
     Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
     byte[] data = {7, 8, 9};
 
-    writer.storeTile(tile, data);
+    writer.storeTile(tile, files(), data);
 
     assertThat(dir.resolve("2.png")).exists();
     assertThat(Files.readAllBytes(dir.resolve("2.png"))).isEqualTo(data);
@@ -191,9 +196,9 @@ class TileWriterTest {
     TileWriter writer = newWriter();
     Tile tile = new Tile(TileLayerId.of("test"), 1, 2, 3);
 
-    writer.storeTile(tile, new byte[] {1, 2, 3});
+    writer.storeTile(tile, files(), new byte[] {1, 2, 3});
 
-    assertThat(writer.toPath(tile)).doesNotExist();
+    assertThat(writer.toPath(tile, files())).doesNotExist();
   }
 
   @Test

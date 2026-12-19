@@ -21,14 +21,14 @@ import org.mockito.Mockito;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-class OnlineCacheLoaderTest {
+class TileLoaderTest {
 
   @TempDir File tempDir;
 
   private XyzConfiguration configuration;
   private LayerStore layerStore;
   private TileWriter tileWriter;
-  private OnlineCacheLoader loader;
+  private TileLoader loader;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -49,7 +49,7 @@ class OnlineCacheLoaderTest {
     tileWriter = Mockito.mock(TileWriter.class);
     UpstreamThrottle throttle = new UpstreamThrottle(configuration);
     loader =
-        new OnlineCacheLoader(
+        new TileLoader(
             configuration,
             tileWriter,
             new LayerRuntimeRegistry(),
@@ -89,7 +89,9 @@ class OnlineCacheLoaderTest {
     file.getParentFile().mkdirs();
     Files.write(file.toPath(), new byte[] {9, 9, 9});
 
-    assertThat(loader.load(tile)).isEqualTo(new byte[] {9, 9, 9});
+    CachedTile loaded = loader.load(tile);
+    assertThat(loaded.data()).isEqualTo(new byte[] {9, 9, 9});
+    assertThat(loaded.stale()).isFalse();
     Mockito.verifyNoInteractions(tileWriter);
   }
 
