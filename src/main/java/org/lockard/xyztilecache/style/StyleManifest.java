@@ -86,18 +86,6 @@ public record StyleManifest(
     return allSources().stream().filter(s -> s.dir().equals(dir)).findFirst();
   }
 
-  /**
-   * The sub-sources of {@code parent} (whose manifest this is) as tile layers of their own: PMTiles
-   * archives or, with {@code pmtiles} false, cached XYZ sources.
-   */
-  public java.util.List<org.lockard.xyztilecache.model.Layer> tileLayers(
-      org.lockard.xyztilecache.model.StyleLayer parent, boolean pmtiles) {
-    return allSources().stream()
-        .filter(s -> s.isPmtiles() == pmtiles)
-        .map(s -> s.toTileLayer(parent))
-        .toList();
-  }
-
   /** Whether this variant uses {@code base}'s glyphs (and so is served its copies). */
   public boolean sharesGlyphsWith(StyleManifest base) {
     return java.util.Objects.equals(glyphsUrl, base.glyphsUrl());

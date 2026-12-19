@@ -52,8 +52,6 @@ class PmtilesLayerTileTypeTest {
         new PmtilesManager(
             layerStore,
             configuration,
-            new org.lockard.xyztilecache.style.StyleFiles(
-                configuration, tools.jackson.databind.json.JsonMapper.builder().build()),
             org.mockito.Mockito.mock(org.lockard.xyztilecache.service.HttpFetcher.class),
             new PmtilesSourceUrls(null),
             new org.lockard.xyztilecache.cache.TileStorage(
@@ -64,7 +62,11 @@ class PmtilesLayerTileTypeTest {
                         .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                         .build()),
                 org.mockito.Mockito.mock(
-                    org.lockard.xyztilecache.cache.CacheEvictionService.class)));
+                    org.lockard.xyztilecache.cache.CacheEvictionService.class)),
+            new org.lockard.xyztilecache.cache.TileLayerResolver(
+                layerStore,
+                new org.lockard.xyztilecache.style.StyleFiles(
+                    configuration, tools.jackson.databind.json.JsonMapper.builder().build())));
   }
 
   private static byte[] fixture(String name) throws Exception {

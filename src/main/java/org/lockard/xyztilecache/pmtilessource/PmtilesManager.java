@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.lockard.xyztilecache.cache.TileLayerResolver;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
@@ -27,7 +28,6 @@ import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.pmtiles.RemotePmtilesReader;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.store.LayerStore;
-import org.lockard.xyztilecache.style.StyleFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -48,24 +48,24 @@ public class PmtilesManager {
   private final XyzConfiguration xyzConfig;
   private final ConcurrentHashMap<TileLayerId, PmtilesSource> sources = new ConcurrentHashMap<>();
   private final ExecutorService cacheWriter = Executors.newVirtualThreadPerTaskExecutor();
-  private final StyleFiles styleFiles;
   private final HttpFetcher http;
   private final PmtilesSourceUrls sourceUrls;
   private final TileStorage storage;
+  private final TileLayerResolver resolver;
 
   public PmtilesManager(
       LayerStore layerStore,
       XyzConfiguration xyzConfig,
-      StyleFiles styleFiles,
       HttpFetcher http,
       PmtilesSourceUrls sourceUrls,
-      TileStorage storage) {
+      TileStorage storage,
+      TileLayerResolver resolver) {
     this.storage = storage;
+    this.resolver = resolver;
     this.http = http;
     this.sourceUrls = sourceUrls;
     this.layerStore = layerStore;
     this.xyzConfig = xyzConfig;
-    this.styleFiles = styleFiles;
   }
 
   @PostConstruct
@@ -81,9 +81,9 @@ public class PmtilesManager {
   /** (Re)opens the PMTiles sources of a STYLE layer from its manifest. */
   private void openStyleSources(StyleLayer layer) {
     closeStyleSources(layer.effectiveId());
-    styleFiles
-        .manifest(layer.effectiveId())
-        .ifPresent(m -> m.tileLayers(layer, true).forEach(this::initLayer));
+    resolver.tileLayers(layer).stream()
+        .filter(l -> l.sourceType() == Layer.SourceType.PMTILES)
+        .forEach(this::initLayer);
   }
 
   /** Closes every PMTiles source of a STYLE layer (before its files are replaced or removed). */

@@ -1,5 +1,6 @@
 package org.lockard.xyztilecache.cache;
 
+import java.util.List;
 import java.util.Optional;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
@@ -24,6 +25,21 @@ public class TileLayerResolver {
   public TileLayerResolver(LayerStore layerStore, StyleFiles styleFiles) {
     this.layerStore = layerStore;
     this.styleFiles = styleFiles;
+  }
+
+  /**
+   * The tile layers {@code layer} consists of: itself, or for a STYLE layer its sub-sources (none
+   * before its style is imported). The one answer to "what tiles does this layer have?" for
+   * preloads, exports and the PMTiles readers.
+   */
+  public List<Layer> tileLayers(Layer layer) {
+    if (!(layer instanceof StyleLayer style)) {
+      return List.of(layer);
+    }
+    return styleFiles
+        .manifest(style.effectiveId())
+        .map(m -> m.allSources().stream().map(s -> s.toTileLayer(style)).toList())
+        .orElse(List.of());
   }
 
   public Optional<Layer> resolve(TileLayerId tileLayerId) {

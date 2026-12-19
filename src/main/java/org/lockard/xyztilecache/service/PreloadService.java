@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.lockard.xyztilecache.XyzUtil;
+import org.lockard.xyztilecache.cache.TileLayerResolver;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileService;
@@ -36,12 +37,11 @@ import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.lockard.xyztilecache.model.PreloadProgress;
-import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
 import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
-import org.lockard.xyztilecache.style.StyleFiles;
 import org.lockard.xyztilecache.tools.PmtilesCli;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -68,7 +68,7 @@ public class PreloadService {
   private final PmtilesDownloader pmtilesDownloader;
   private final MeterRegistry meterRegistry;
   private final XyzConfiguration configuration;
-  private final StyleFiles styleFiles;
+  private final TileLayerResolver resolver;
   private final InstanceRegistry instances;
 
   private final ExecutorService xyzExecutor = Executors.newVirtualThreadPerTaskExecutor();
@@ -99,11 +99,11 @@ public class PreloadService {
       PmtilesDownloader pmtilesDownloader,
       MeterRegistry meterRegistry,
       XyzConfiguration configuration,
-      StyleFiles styleFiles,
+      TileLayerResolver resolver,
       InstanceRegistry instances,
       ApplicationEventPublisher eventPublisher) {
     this.eventPublisher = eventPublisher;
-    this.styleFiles = styleFiles;
+    this.resolver = resolver;
     this.instances = instances;
     this.layerStore = layerStore;
     this.tiles = tiles;
@@ -357,21 +357,6 @@ public class PreloadService {
     return zoom >= layer.effectiveMinZoom() && zoom <= layer.maxZoom();
   }
 
-  /**
-   * What a preload fetches for a layer. A STYLE layer has nothing of its own to fetch (its tiles
-   * are rendered on demand): preloading it fills its cached sub-sources, which is what the renderer
-   * reads, also offline.
-   */
-  private List<Layer> preloadTargets(Layer layer) {
-    if (!(layer instanceof StyleLayer style)) {
-      return List.of(layer);
-    }
-    return styleFiles
-        .manifest(style.effectiveId())
-        .map(m -> m.tileLayers(style, false))
-        .orElse(List.of());
-  }
-
   /** Where the PMTiles extracts of a preload are (or will be) stored; empty when it has none. */
   public List<Path> pmtilesExtractPaths(Preload preload) {
     return pmtilesTargets(preload.getLayers()).stream()
@@ -384,17 +369,19 @@ public class PreloadService {
    * and a STYLE layer's PMTiles sources.
    */
   private List<PmtilesLayer> pmtilesTargets(Collection<String> layerIds) {
-    Map<String, PmtilesLayer> targets = new LinkedHashMap<>();
+    return tileLayers(layerIds).stream()
+        .filter(PmtilesLayer.class::isInstance)
+        .map(PmtilesLayer.class::cast)
+        .toList();
+  }
+
+  /** The tile layers of the configured layers named, each once. */
+  private List<Layer> tileLayers(Collection<String> layerIds) {
+    Map<TileLayerId, Layer> targets = new LinkedHashMap<>();
     for (String id : layerIds) {
       Layer layer = layerStore.getLayers().get(id);
-      if (layer instanceof PmtilesLayer pmtiles) {
-        targets.putIfAbsent(pmtiles.effectiveId(), pmtiles);
-      } else if (layer instanceof StyleLayer style) {
-        styleFiles
-            .manifest(style.effectiveId())
-            .map(m -> m.tileLayers(style, true))
-            .orElse(List.of())
-            .forEach(l -> targets.putIfAbsent(l.effectiveId(), (PmtilesLayer) l));
+      if (layer != null) {
+        resolver.tileLayers(layer).forEach(t -> targets.putIfAbsent(t.tileLayerId(), t));
       }
     }
     return List.copyOf(targets.values());
@@ -466,11 +453,11 @@ public class PreloadService {
       // exhaust the heap for large bboxes. The semaphore bounds in-flight fetches so a preload
       // is parallel without hammering the source.
       List<XyzUtil.TileRange> ranges = XyzUtil.calculateBboxRanges(bbox);
+      // A STYLE layer's tiles are rendered on demand: preloading it fills its cached sub-sources,
+      // which is what the renderer reads, also offline. PMTiles tile layers are extracted instead.
       List<Layer> targets =
-          layers.stream()
-              .map(layerStore.getLayers()::get)
-              .filter(l -> l != null && l.sourceType() != Layer.SourceType.PMTILES)
-              .flatMap(l -> preloadTargets(l).stream())
+          tileLayers(layers).stream()
+              .filter(l -> l.sourceType() != Layer.SourceType.PMTILES)
               .toList();
       if (counter != null) {
         long total = 0;
