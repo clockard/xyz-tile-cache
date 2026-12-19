@@ -161,7 +161,7 @@ async function describeScene() {
 
 function drapeFor(name, layer) {
   const base = apiPath(`/tilesZXY/${encodeURIComponent(name)}/{z}/{x}/{y}`);
-  const isStyleLayer = layer.sourceType === 'STYLE';
+  const styleLayer = isStyleLayer(layer);
   const maxZoom = layer.maxZoom || 22;
   let style = currentStyle(name, layer);
   if (!style && isPmtilesLayer(layer) && (layer.tileFormat || 'pbf') === 'pbf') {
@@ -171,10 +171,10 @@ function drapeFor(name, layer) {
     style = styles[0];
   }
   if (isRawDataLayer(layer) && !style) return null;
-  const ext = isStyleLayer ? layer.format || 'png' : isPmtilesLayer(layer) && !style ? layer.tileFormat || 'png' : 'png';
+  const ext = styleLayer ? layer.format || 'png' : isPmtilesLayer(layer) && !style ? layer.tileFormat || 'png' : 'png';
   const query = style ? `?style=${encodeURIComponent(style)}` : '';
-  const tileSize = isStyleLayer ? layer.tileSize || 256 : 256;
-  const scale = isStyleLayer && layer.scale > 1 ? layer.scale : 1;
+  const tileSize = styleLayer ? layer.tileSize || 256 : 256;
+  const scale = styleLayer && layer.scale > 1 ? layer.scale : 1;
   return { url: `${base}.${ext}${query}`, tileSize, pixelSize: tileSize * scale, maxZoom };
 }
 

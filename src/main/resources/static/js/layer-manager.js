@@ -70,7 +70,6 @@ function renderLayerManagerList() {
     const cached = stats
       ? `${formatCount(stats.cachedTiles)} tiles cached &bull; ${escapeHtml(formatBytes(stats.cachedBytes))}${quota} &bull; ${formatCount(stats.tilesServedByInstance)} served`
       : '<span class="lm-stat-empty">Cache size unavailable</span>';
-    const clearable = !['LOCAL', 'PMTILES', 'VECTOR_PMTILES'].includes(layer.sourceType);
     return `<div class="lm-layer-row" data-name="${escapeHtml(layerId)}">
       <div class="lm-row-info">
         <span class="lm-row-name">${escapeHtml(displayName)}</span>
@@ -79,7 +78,7 @@ function renderLayerManagerList() {
       </div>
       <div class="lm-row-actions">
         <button class="lm-edit-btn">Edit</button>
-        ${clearable ? '<button class="lm-clear-btn" title="Delete cached tiles; they are fetched again when needed">Clear cache</button>' : ''}
+        ${isClearableLayer(layer) ? '<button class="lm-clear-btn" title="Delete cached tiles; they are fetched again when needed">Clear cache</button>' : ''}
         <button class="lm-delete-btn">Delete</button>
       </div>
     </div>`;
@@ -209,7 +208,7 @@ function populateLayerForm(layer) {
   stylePreviewExcluded = [];
   stylePreviewExcludedLayers = [];
   lfStyleLayerFilter.value = '';
-  if (layer && layer.sourceType === 'STYLE' && layer.urlTemplate) {
+  if (isStyleLayer(layer) && layer.urlTemplate) {
     loadStylePreview(layer.urlTemplate, layer.excludedSources || [], layer.excludedLayers || []);
   } else {
     renderStyleSourcesHint('Enter the style URL to list its sources.');
@@ -264,6 +263,28 @@ function readPolicy() {
     maxCacheBytes: quotaMb == null ? null : Math.round(quotaMb * 1024 * 1024),
   };
   return Object.values(policy).some((v) => v !== null) ? policy : null;
+}
+
+/** The source-resolution fields only apply to elevation layers. */
+function updateSourceResolutionRow() {
+  const show = !lfEncodingRow.classList.contains('hidden') && !!lfEncoding.value;
+  lfSourceResRow.classList.toggle('hidden', !show);
+}
+
+/**
+ * The form's source resolution: `{min, max}`, null when both fields are empty, or undefined (after a
+ * toast) when invalid. One value alone means uniform data (min = max).
+ */
+function readSourceResolution() {
+  const min = lfSourceResMin.value.trim() === '' ? null : Number(lfSourceResMin.value);
+  const max = lfSourceResMax.value.trim() === '' ? null : Number(lfSourceResMax.value);
+  if (min === null && max === null) return null;
+  const range = { min: min ?? max, max: max ?? min };
+  if (!(range.min > 0) || !(range.max >= range.min)) {
+    showToast('Source resolution needs 0 < min \u2264 max (metres)', 'error');
+    return undefined;
+  }
+  return range;
 }
 
 /** Files chosen in the PMTiles section, if any. */
@@ -414,7 +435,7 @@ async function saveLayer() {
   // A STYLE layer downloads its style, fonts and sprites before it is created.
   const busyLabel = files.length
     ? 'Uploading\u2026'
-    : layer.sourceType === 'STYLE'
+    : isStyleLayer(layer)
       ? 'Importing style\u2026'
       : saveBtn.textContent;
   const originalLabel = saveBtn.textContent;

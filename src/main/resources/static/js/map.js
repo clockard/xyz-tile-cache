@@ -265,8 +265,8 @@ function saveStyleChoice(layerId, style) {
 async function layerStyles(layer) {
   if (layer.styleInfo) return layer.styleInfo;
   const id = layer.id || layer.name;
-  let info = { default: layer.sourceType === 'STYLE' ? 'default' : 'vector', styles: [] };
-  if (layer.sourceType === 'STYLE' || isPmtilesLayer(layer)) {
+  let info = { default: isStyleLayer(layer) ? 'default' : 'vector', styles: [] };
+  if (isStyleLayer(layer) || isPmtilesLayer(layer)) {
     try {
       const resp = await authFetch(apiPath(`/layers/${encodeURIComponent(id)}/styles`));
       if (resp.ok) info = await resp.json();
@@ -328,7 +328,7 @@ function switchLayer(name) {
     } else {
       switchToRasterPmtiles(name, layer);
     }
-  } else if (layer.sourceType === 'STYLE') {
+  } else if (isStyleLayer(layer)) {
     // Drawn on demand by the renderer from the layer's style. tileSize is in CSS pixels; @2x
     // tiles carry twice the pixels for high-DPI screens.
     setMapTileLayer(
@@ -361,13 +361,13 @@ function xyzTileLayer(name, suffix, options = {}) {
 
 /** A STYLE variant or a PMTiles flavor: raster tiles drawn by the server's renderer. */
 function switchToRenderedStyle(name, layer, style) {
-  const isStyleLayer = layer.sourceType === 'STYLE';
-  const ext = isStyleLayer ? (layer.format || 'png') : 'png';
+  const styleLayer = isStyleLayer(layer);
+  const ext = styleLayer ? (layer.format || 'png') : 'png';
   setMapTileLayer(
     xyzTileLayer(name, `${ext}?style=${encodeURIComponent(style)}`, {
-      tileSize: isStyleLayer ? (layer.tileSize || 256) : 256,
-      tilePixelRatio: isStyleLayer && layer.scale > 1 ? layer.scale : 1,
-      maxZoom: isStyleLayer ? (layer.maxZoom || 22) : 22
+      tileSize: styleLayer ? (layer.tileSize || 256) : 256,
+      tilePixelRatio: styleLayer && layer.scale > 1 ? layer.scale : 1,
+      maxZoom: styleLayer ? (layer.maxZoom || 22) : 22
     })
   );
 }

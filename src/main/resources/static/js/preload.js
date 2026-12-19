@@ -55,75 +55,6 @@ function hidePreloadModal() {
   preloadAllowedGroups.value = '';
 }
 
-/**
- * True when a layer has an upstream to fetch more tiles from.
- *
- * <p>A layer with no source URL is already complete: an uploaded PMTiles archive holds what it
- * holds, and a tiled GeoTIFF has nowhere to go for more. Offering either for preload asks the
- * server for something it will refuse.
- */
-function canPreload(layer) {
-  // A STYLE layer's urlTemplate is its style; preloading it fills the tile sources the style uses.
-  return !!(layer && typeof layer.urlTemplate === 'string' && layer.urlTemplate.trim());
-}
-
-/**
- * True for a layer holding raw data rather than images: MVT vector tiles (.pbf) in an XYZ layer, or
- * a raster-dem (encoded elevation) of any type. Mirrors XyzLayer.isVectorTiles() and
- * Layer.demEncoding() on the server.
- */
-function isRawDataLayer(layer) {
-  if (isDemLayer(layer)) return true;
-  if (!layer || (layer.sourceType && layer.sourceType !== 'XYZ')) return false;
-  const info = layer.sourceInfo || {};
-  if (info.format === 'pbf') return true;
-  const url = (layer.urlTemplate || '').toLowerCase().split('?')[0];
-  return url.endsWith('.pbf') || url.endsWith('.mvt');
-}
-
-/** The elevation encoding of a DEM layer (`terrarium` / `mapbox`), or null for other layers. */
-function demEncodingOf(layer) {
-  if (!layer) return null;
-  return layer.encoding || (layer.sourceInfo && layer.sourceInfo.encoding) || null;
-}
-
-function isDemLayer(layer) {
-  return !!demEncodingOf(layer);
-}
-
-/** `{min, max}` metres of the data behind an elevation layer, or null when not recorded. */
-function sourceResolutionOf(layer) {
-  if (!layer) return null;
-  return layer.sourceResolution || (layer.sourceInfo && layer.sourceInfo.sourceResolution) || null;
-}
-
-function formatResolutionRange(r) {
-  const fmt = (v) => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10).toString();
-  return r.min === r.max ? `${fmt(r.min)} m` : `${fmt(r.min)}\u2013${fmt(r.max)} m`;
-}
-
-/** The source-resolution fields only apply to elevation layers. */
-function updateSourceResolutionRow() {
-  const show = !lfEncodingRow.classList.contains('hidden') && !!lfEncoding.value;
-  lfSourceResRow.classList.toggle('hidden', !show);
-}
-
-/**
- * The form's source resolution: `{min, max}`, null when both fields are empty, or undefined (after a
- * toast) when invalid. One value alone means uniform data (min = max).
- */
-function readSourceResolution() {
-  const min = lfSourceResMin.value.trim() === '' ? null : Number(lfSourceResMin.value);
-  const max = lfSourceResMax.value.trim() === '' ? null : Number(lfSourceResMax.value);
-  if (min === null && max === null) return null;
-  const range = { min: min ?? max, max: max ?? min };
-  if (!(range.min > 0) || !(range.max >= range.min)) {
-    showToast('Source resolution needs 0 < min \u2264 max (metres)', 'error');
-    return undefined;
-  }
-  return range;
-}
-
 function buildPreloadLayerCheckboxes() {
   preloadLayersContainer.innerHTML = '';
   const vectorIds = Object.keys(layerMap).filter(
@@ -149,28 +80,6 @@ function buildPreloadLayerCheckboxes() {
         : null,
     });
   });
-}
-
-/** Mirrors LayerPolicy.isPreloadAllowed() on the server. */
-function preloadAllowed(layer) {
-  return !(layer && layer.policy && layer.policy.preloadAllowed === false);
-}
-
-/**
- * True for a PMTiles-backed layer. The source type was renamed from VECTOR_PMTILES to PMTILES when
- * raster archives became supported; both are accepted so a layer list served by an older instance,
- * or read from a layers.json not yet rewritten, still classifies correctly.
- */
-function isPmtilesLayer(layer) {
-  const type = layer && layer.sourceType;
-  return type === 'PMTILES' || type === 'VECTOR_PMTILES';
-}
-
-function layerHasTimeComponent(layer) {
-  if (!layer) return false;
-  // Mirrors Layer.doesUrlHaveTime() on the server: a dimension flag, or a {time} placeholder.
-  if (layer.wmtsTime === true || layer.wmsTime === true) return true;
-  return typeof layer.urlTemplate === 'string' && layer.urlTemplate.includes('{time}');
 }
 
 function appendPreloadLayerRow(key, label, { recommended, checked, disabledReason = null }) {
@@ -258,10 +167,6 @@ function formatTileCount(n) {
   if (n < 1000) return String(n);
   if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}K`;
   return `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)}M`;
-}
-
-function cssEscape(s) {
-  return String(s).replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
 async function submitPreload() {
