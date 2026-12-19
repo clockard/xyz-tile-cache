@@ -1362,7 +1362,7 @@ bash scripts/keycloak/setup.sh
 
 ## Offline Mode
 
-Set `xyz.offline: true` (or switch it at runtime with `PUT /config/offline` / the toolbar's Go Offline button) to prevent any outbound requests. The proxy will serve tiles from the local disk cache only and return 404 for anything not already cached. This is useful for field deployments or air-gapped environments where network access is unavailable. The web UI is served entirely from the application — no external CDN requests are made at runtime.
+Set `xyz.offline: true` (or switch it at runtime with `PUT /config/offline` / the toolbar's Go Offline button) to prevent any outbound requests. The proxy will serve tiles from the local disk cache only and return 404 for anything not already cached; actions that need the network (importing or previewing a style) answer `409`. This is useful for field deployments or air-gapped environments where network access is unavailable. The web UI is served entirely from the application — no external CDN requests are made at runtime.
 
 **Pre-populating the cache** before going offline:
 
