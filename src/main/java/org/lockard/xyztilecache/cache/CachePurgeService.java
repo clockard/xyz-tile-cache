@@ -7,7 +7,6 @@ import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
@@ -19,7 +18,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import org.lockard.xyztilecache.XyzUtil;
-import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
@@ -56,7 +54,7 @@ public class CachePurgeService {
       Instant finishedAt,
       String error) {}
 
-  private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final TileInventoryStore inventory;
   private final LayerStore layerStore;
   private final MeterRegistry meterRegistry;
@@ -64,11 +62,11 @@ public class CachePurgeService {
   private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
   public CachePurgeService(
-      XyzConfiguration configuration,
+      TileStorage storage,
       TileInventoryStore inventory,
       LayerStore layerStore,
       MeterRegistry meterRegistry) {
-    this.configuration = configuration;
+    this.storage = storage;
     this.inventory = inventory;
     this.layerStore = layerStore;
     this.meterRegistry = meterRegistry;
@@ -117,7 +115,7 @@ public class CachePurgeService {
 
   private void run(Job job) {
     job.status = JobStatus.RUNNING;
-    Path layerDir = Paths.get(configuration.getBaseTileDirectory()).resolve(job.layerId);
+    Path layerDir = storage.layerDir(job.layerId);
     int min = job.minZoom == null ? 0 : job.minZoom;
     int max = job.maxZoom == null ? Integer.MAX_VALUE : job.maxZoom;
     Map<Integer, XyzUtil.TileRange> ranges = new ConcurrentHashMap<>();

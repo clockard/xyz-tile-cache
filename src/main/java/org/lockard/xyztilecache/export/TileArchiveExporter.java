@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,7 +14,7 @@ import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.cache.TileFiles;
-import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
@@ -68,11 +67,11 @@ public class TileArchiveExporter {
     }
   }
 
-  private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final JsonMapper mapper = JsonMapper.builder().build();
 
-  public TileArchiveExporter(XyzConfiguration configuration) {
-    this.configuration = configuration;
+  public TileArchiveExporter(TileStorage storage) {
+    this.storage = storage;
   }
 
   /**
@@ -107,7 +106,7 @@ public class TileArchiveExporter {
           return x >= r.xMin() && x <= r.xMax() && y >= r.yMin() && y <= r.yMax();
         };
 
-    Path layerDir = Paths.get(configuration.getBaseTileDirectory()).resolve(layer.effectiveId());
+    Path layerDir = storage.layerDir(layer.effectiveId());
     List<Path> archives = archives(layer, layerDir);
     Sink sink = new Sink(format, out);
     try {

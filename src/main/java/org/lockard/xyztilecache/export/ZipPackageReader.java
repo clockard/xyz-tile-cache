@@ -5,7 +5,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,6 +15,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.LayerConfig;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.ImportSummary;
@@ -54,6 +54,7 @@ public class ZipPackageReader {
       Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.pmtiles");
 
   private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final LayerStore layerStore;
   private final ObjectMapper objectMapper;
   private final LayerAccessService layerAccessService;
@@ -63,6 +64,7 @@ public class ZipPackageReader {
 
   public ZipPackageReader(
       XyzConfiguration configuration,
+      TileStorage storage,
       LayerStore layerStore,
       ObjectMapper objectMapper,
       LayerAccessService layerAccessService,
@@ -72,6 +74,7 @@ public class ZipPackageReader {
     this.styleFiles = styleFiles;
     this.styleAssets = styleAssets;
     this.configuration = configuration;
+    this.storage = storage;
     this.layerStore = layerStore;
     this.objectMapper = objectMapper;
     this.layerAccessService = layerAccessService;
@@ -138,7 +141,7 @@ public class ZipPackageReader {
    * any existing files on disk. Path traversal attempts are rejected.
    */
   public ImportSummary importZip(InputStream in, Authentication auth) throws IOException {
-    Path baseDir = Paths.get(configuration.getBaseTileDirectory()).toAbsolutePath().normalize();
+    Path baseDir = storage.baseDir().toAbsolutePath().normalize();
     Files.createDirectories(baseDir);
 
     List<String> added = new ArrayList<>();
