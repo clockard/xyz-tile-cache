@@ -176,7 +176,7 @@ public class ExportService {
       String ownerName)
       throws IOException {
     if (!extras.isEmpty() && format != TileArchiveExporter.Format.ZIP) {
-      throw new IllegalArgumentException("Geocoder areas can only be exported in the zip format.");
+      throw new IllegalArgumentException("Only a zip export carries content besides layers.");
     }
     List<PackageSection.Export> resolvedExtras = List.copyOf(extras);
     for (Layer layer : layers) {

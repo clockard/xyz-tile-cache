@@ -51,8 +51,8 @@ public interface PackageSection {
   /**
    * What this section adds to an export of {@code request} by {@code auth}, if anything.
    *
-   * @param zip whether the export is a zip package (other formats carry sections only when the
-   *     request names them)
+   * @param zip whether the export is a zip package; only a zip carries sections, so a section the
+   *     request names explicitly in another format should refuse with its own message
    */
   default Optional<Export> exportFor(ExportRequest request, boolean zip, Authentication auth) {
     return Optional.empty();

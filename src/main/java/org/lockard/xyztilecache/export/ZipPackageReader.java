@@ -62,6 +62,9 @@ public class ZipPackageReader {
   private final StyleFiles styleFiles;
   private final StyleAssets styleAssets;
 
+  /** Non-layer package content (geocoder areas, ...). */
+  private final List<PackageSection> packageSections;
+
   public ZipPackageReader(
       XyzConfiguration configuration,
       TileStorage storage,
@@ -70,7 +73,9 @@ public class ZipPackageReader {
       LayerAccessService layerAccessService,
       TileInventoryStore inventory,
       StyleFiles styleFiles,
-      StyleAssets styleAssets) {
+      StyleAssets styleAssets,
+      List<PackageSection> packageSections) {
+    this.packageSections = List.copyOf(packageSections);
     this.styleFiles = styleFiles;
     this.styleAssets = styleAssets;
     this.configuration = configuration;
@@ -79,14 +84,6 @@ public class ZipPackageReader {
     this.objectMapper = objectMapper;
     this.layerAccessService = layerAccessService;
     this.inventory = inventory;
-  }
-
-  private List<PackageSection> packageSections = List.of();
-
-  /** Non-layer package content (geocoder areas, ...). */
-  @org.springframework.beans.factory.annotation.Autowired(required = false)
-  void setPackageSections(List<PackageSection> sections) {
-    this.packageSections = List.copyOf(sections);
   }
 
   private PackageSection sectionFor(String entryName) {
@@ -135,137 +132,198 @@ public class ZipPackageReader {
   }
 
   /**
-   * Ingests a zip in the same shape produced by {@link ZipPackageWriter}. For each top-level layer
-   * directory: {@code layer.json} is registered with the {@link LayerStore} only if no layer with
-   * that id exists; raster tile files ({@code .png}) and pmtiles files ({@code .pmtiles}) overwrite
-   * any existing files on disk. Path traversal attempts are rejected.
+   * Ingests a zip in the same shape produced by {@link ZipPackageWriter}. Entries under a {@link
+   * PackageSection}'s directory go to that section; every other entry belongs to the layer named by
+   * its top-level directory: {@code layer.json} is registered with the {@link LayerStore} only if
+   * no layer with that id exists; tile files and STYLE / PMTiles flavor files overwrite existing
+   * ones; PMTiles archives are added unless present. Path traversal attempts and layers the caller
+   * cannot read are rejected.
    */
   public ImportSummary importZip(InputStream in, Authentication auth) throws IOException {
     Path baseDir = storage.baseDir().toAbsolutePath().normalize();
     Files.createDirectories(baseDir);
-
-    List<String> added = new ArrayList<>();
-    List<String> skipped = new ArrayList<>();
-    long tilesWritten = 0L;
-    long pmtilesImported = 0L;
-    Map<String, Boolean> layerAccess = new HashMap<>();
-    long[] budget = {configuration.getMaxImportBytes()};
-    // Imports write thousands of files; accumulate per layer and report once at the end rather
-    // than touching the inventory per tile. Reported in a finally block because an aborted import
-    // (size cap, denied layer) still leaves the files it already wrote on disk.
-    Map<String, long[]> written = new HashMap<>();
-    // Layers that received files: announced once each when the import ends.
-    Set<String> layersTouched = new HashSet<>();
-    // Per STYLE layer, decided at its first style entry: may this package write the style's own
-    // files? Deciding per entry would flip to "no" as soon as the package's manifest lands, and
-    // skip the entries after it (style.json sorts after style-manifest.json).
-    Map<String, Boolean> styleWritable = new HashMap<>();
-
-    Map<PackageSection, PackageSection.ImportSession> sessions = new LinkedHashMap<>();
-    List<String> sectionsImported = new ArrayList<>();
-    boolean completed = false;
     try (ZipInputStream zis = new ZipInputStream(in)) {
-      ZipEntry entry;
-      while ((entry = zis.getNextEntry()) != null) {
-        if (entry.isDirectory()) {
-          continue;
+      Import run = new Import(zis, baseDir, auth);
+      boolean completed = false;
+      try {
+        ZipEntry entry;
+        while ((entry = zis.getNextEntry()) != null) {
+          if (!entry.isDirectory()) run.entry(entry.getName());
         }
-        String name = entry.getName();
-        if (name.startsWith("/") || name.contains("..") || name.contains("\\")) {
-          throw new IllegalArgumentException("Illegal entry name: " + name);
-        }
-        PackageSection section = sectionFor(name);
-        if (section != null) {
-          sessions
-              .computeIfAbsent(section, sec -> sec.beginImport(auth))
-              .entry(
-                  name.substring(section.directory().length() + 1),
-                  target -> copyEntry(zis, target, baseDir, budget));
-          continue;
-        }
-
-        int slash = name.indexOf('/');
-        if (slash <= 0) {
-          continue; // ignore stray top-level files
-        }
-        String layerId = name.substring(0, slash);
-        if (!SAFE_LAYER_ID.matcher(layerId).matches()) {
-          throw new IllegalArgumentException("Invalid layer id in entry: " + layerId);
-        }
-        Path layerDir = baseDir.resolve(layerId).normalize();
-        if (!layerDir.startsWith(baseDir)) {
-          throw new IllegalArgumentException("Entry escapes base directory: " + name);
-        }
-        Path target = baseDir.resolve(name).normalize();
-        if (!target.startsWith(layerDir)) {
-          throw new IllegalArgumentException("Entry escapes layer directory: " + name);
-        }
-
-        if (!layerAccess.computeIfAbsent(layerId, id -> checkLayerAccess(id, auth))) {
-          throw new AccessDeniedException("Access denied to layer: " + layerId);
-        }
-
-        String tail = name.substring(slash + 1);
-        if ("layer.json".equals(tail)) {
-          handleLayerJson(zis, layerId, added, skipped);
-        } else if (layerStore.getLayers().get(layerId) instanceof StyleLayer
-            && styleEntryPath(layerDir, tail) != null) {
-          boolean writable =
-              styleWritable.computeIfAbsent(
-                  layerId, id -> added.contains(id) || styleFiles.manifest(id).isEmpty());
-          long bytes = importStyleEntry(zis, layerId, layerDir, tail, writable, budget, baseDir);
-          layersTouched.add(layerId);
-          if (bytes >= 0) {
-            // An archive holds many tiles in one file: bytes only, like PMTILES layers.
-            boolean tile = tail.startsWith(StyleFiles.SOURCES + "/") && !tail.endsWith(".pmtiles");
-            accumulate(written, layerId, tile ? 1 : 0, bytes);
-            if (tile) tilesWritten++;
-            if (tail.endsWith(".pmtiles")) pmtilesImported++;
-          }
-        } else if (layerStore.getLayers().get(layerId) instanceof Layer l
-            && l.sourceType() == Layer.SourceType.PMTILES
-            && flavorEntryPath(layerDir, tail) != null) {
-          Path flavorTarget = flavorEntryPath(layerDir, tail);
-          Files.createDirectories(flavorTarget.getParent());
-          long previous = TileInventoryStore.sizeOrMissing(flavorTarget);
-          long bytes = copyEntry(zis, flavorTarget, baseDir, budget);
-          accumulate(written, layerId, 0, bytes - Math.max(previous, 0));
-          layersTouched.add(layerId);
-        } else if (TILE_TAIL.matcher(tail).matches()) {
-          Files.createDirectories(target.getParent());
-          long previous = TileInventoryStore.sizeOrMissing(target);
-          long bytes = copyEntry(zis, target, baseDir, budget);
-          accumulate(written, layerId, previous < 0 ? 1 : 0, bytes - Math.max(previous, 0));
-          layersTouched.add(layerId);
-          tilesWritten++;
-        } else if (tail.endsWith(".pmtiles")) {
-          if (!SAFE_PMTILES_NAME.matcher(tail).matches()) {
-            LOGGER.warn("Skipping PMTiles entry with unsafe filename: {}", name);
-            continue;
-          }
-          Files.createDirectories(layerDir);
-          Path pmtilesTarget = layerDir.resolve(tail).normalize();
-          if (!pmtilesTarget.startsWith(layerDir)) {
-            LOGGER.warn("Skipping PMTiles entry that escapes layer directory: {}", name);
-            continue;
-          }
-          if (pmtilesTarget.toFile().exists()) {
-            LOGGER.warn("Skipping PMTiles entry {} because it already exists", name);
-            continue;
-          }
-          long bytes = copyEntry(zis, pmtilesTarget, baseDir, budget);
-          // A pmtiles archive is one file holding many tiles: its bytes count toward the layer's
-          // disk usage, but it is not a tile in the count.
-          accumulate(written, layerId, 0, bytes);
-          layersTouched.add(layerId);
-          pmtilesImported++;
-        }
+        run.finishSections();
+        completed = true;
+      } finally {
+        run.close(completed);
       }
+      return run.summary();
+    }
+  }
+
+  /** One import: its zip stream, what it has written so far, and the decisions it has made. */
+  private final class Import {
+    private final ZipInputStream zis;
+    private final Path baseDir;
+    private final Authentication auth;
+    private final long[] budget = {configuration.getMaxImportBytes()};
+
+    private final List<String> added = new ArrayList<>();
+    private final List<String> skipped = new ArrayList<>();
+    private long tilesWritten;
+    private long pmtilesImported;
+    private final Map<String, Boolean> layerAccess = new HashMap<>();
+
+    /**
+     * Imports write thousands of files; written tiles and bytes are accumulated per layer and
+     * reported once at the end rather than touching the inventory per tile. Reported in {@link
+     * #close} because an aborted import (size cap, denied layer) still leaves the files it already
+     * wrote on disk.
+     */
+    private final Map<String, long[]> written = new HashMap<>();
+
+    /** Layers that received files: announced once each when the import ends. */
+    private final Set<String> layersTouched = new HashSet<>();
+
+    /**
+     * Per STYLE layer, decided at its first style entry: may this package write the style's own
+     * files? Deciding per entry would flip to "no" as soon as the package's manifest lands, and
+     * skip the entries after it (style.json sorts after style-manifest.json).
+     */
+    private final Map<String, Boolean> styleWritable = new HashMap<>();
+
+    private final Map<PackageSection, PackageSection.ImportSession> sessions =
+        new LinkedHashMap<>();
+    private final List<String> sectionsImported = new ArrayList<>();
+
+    Import(ZipInputStream zis, Path baseDir, Authentication auth) {
+      this.zis = zis;
+      this.baseDir = baseDir;
+      this.auth = auth;
+    }
+
+    private long copy(Path target) throws IOException {
+      return copyEntry(zis, target, baseDir, budget);
+    }
+
+    /** Checks an entry's name and hands it to its section or layer. */
+    void entry(String name) throws IOException {
+      if (name.startsWith("/") || name.contains("..") || name.contains("\\")) {
+        throw new IllegalArgumentException("Illegal entry name: " + name);
+      }
+      PackageSection section = sectionFor(name);
+      if (section != null) {
+        sessions
+            .computeIfAbsent(section, sec -> sec.beginImport(auth))
+            .entry(name.substring(section.directory().length() + 1), this::copy);
+        return;
+      }
+
+      int slash = name.indexOf('/');
+      if (slash <= 0) {
+        return; // ignore stray top-level files
+      }
+      String layerId = name.substring(0, slash);
+      if (!SAFE_LAYER_ID.matcher(layerId).matches()) {
+        throw new IllegalArgumentException("Invalid layer id in entry: " + layerId);
+      }
+      Path layerDir = baseDir.resolve(layerId).normalize();
+      if (!layerDir.startsWith(baseDir)) {
+        throw new IllegalArgumentException("Entry escapes base directory: " + name);
+      }
+      Path target = baseDir.resolve(name).normalize();
+      if (!target.startsWith(layerDir)) {
+        throw new IllegalArgumentException("Entry escapes layer directory: " + name);
+      }
+      if (!layerAccess.computeIfAbsent(layerId, id -> checkLayerAccess(id, auth))) {
+        throw new AccessDeniedException("Access denied to layer: " + layerId);
+      }
+
+      String tail = name.substring(slash + 1);
+      Layer layer = layerStore.getLayers().get(layerId);
+      if ("layer.json".equals(tail)) {
+        handleLayerJson(zis, layerId, added, skipped);
+      } else if (layer instanceof StyleLayer && styleEntryPath(layerDir, tail) != null) {
+        styleEntry(layerId, layerDir, tail);
+      } else if (layer != null
+          && layer.sourceType() == Layer.SourceType.PMTILES
+          && flavorEntryPath(layerDir, tail) != null) {
+        flavorEntry(layerId, flavorEntryPath(layerDir, tail));
+      } else if (TILE_TAIL.matcher(tail).matches()) {
+        tileEntry(layerId, target);
+      } else if (tail.endsWith(".pmtiles")) {
+        pmtilesEntry(name, layerId, layerDir, tail);
+      }
+    }
+
+    private void styleEntry(String layerId, Path layerDir, String tail) throws IOException {
+      boolean writable =
+          styleWritable.computeIfAbsent(
+              layerId, id -> added.contains(id) || styleFiles.manifest(id).isEmpty());
+      long bytes = importStyleEntry(zis, layerId, layerDir, tail, writable, budget, baseDir);
+      layersTouched.add(layerId);
+      if (bytes >= 0) {
+        // An archive holds many tiles in one file: bytes only, like PMTILES layers.
+        boolean tile = tail.startsWith(StyleFiles.SOURCES + "/") && !tail.endsWith(".pmtiles");
+        accumulate(layerId, tile ? 1 : 0, bytes);
+        if (tile) tilesWritten++;
+        if (tail.endsWith(".pmtiles")) pmtilesImported++;
+      }
+    }
+
+    private void flavorEntry(String layerId, Path target) throws IOException {
+      Files.createDirectories(target.getParent());
+      long previous = TileInventoryStore.sizeOrMissing(target);
+      long bytes = copy(target);
+      accumulate(layerId, 0, bytes - Math.max(previous, 0));
+      layersTouched.add(layerId);
+    }
+
+    private void tileEntry(String layerId, Path target) throws IOException {
+      Files.createDirectories(target.getParent());
+      long previous = TileInventoryStore.sizeOrMissing(target);
+      long bytes = copy(target);
+      accumulate(layerId, previous < 0 ? 1 : 0, bytes - Math.max(previous, 0));
+      layersTouched.add(layerId);
+      tilesWritten++;
+    }
+
+    private void pmtilesEntry(String name, String layerId, Path layerDir, String tail)
+        throws IOException {
+      if (!SAFE_PMTILES_NAME.matcher(tail).matches()) {
+        LOGGER.warn("Skipping PMTiles entry with unsafe filename: {}", name);
+        return;
+      }
+      Files.createDirectories(layerDir);
+      Path target = layerDir.resolve(tail).normalize();
+      if (!target.startsWith(layerDir)) {
+        LOGGER.warn("Skipping PMTiles entry that escapes layer directory: {}", name);
+        return;
+      }
+      if (target.toFile().exists()) {
+        LOGGER.warn("Skipping PMTiles entry {} because it already exists", name);
+        return;
+      }
+      long bytes = copy(target);
+      // A pmtiles archive is one file holding many tiles: its bytes count toward the layer's
+      // disk usage, but it is not a tile in the count.
+      accumulate(layerId, 0, bytes);
+      layersTouched.add(layerId);
+      pmtilesImported++;
+    }
+
+    private void accumulate(String layerId, long tiles, long bytes) {
+      long[] delta = written.computeIfAbsent(layerId, id -> new long[2]);
+      delta[0] += tiles;
+      delta[1] += bytes;
+    }
+
+    void finishSections() throws IOException {
       for (PackageSection.ImportSession session : sessions.values()) {
         sectionsImported.addAll(session.finish());
       }
-      completed = true;
-    } finally {
+    }
+
+    /** Reports what was written, also after a failure half-way; aborts sections on failure. */
+    void close(boolean completed) {
       if (!completed) {
         sessions.values().forEach(PackageSection.ImportSession::abort);
       }
@@ -275,7 +333,9 @@ public class ZipPackageReader {
       layersTouched.forEach(layerStore::contentChanged);
     }
 
-    return new ImportSummary(added, skipped, tilesWritten, pmtilesImported, sectionsImported);
+    ImportSummary summary() {
+      return new ImportSummary(added, skipped, tilesWritten, pmtilesImported, sectionsImported);
+    }
   }
 
   private static final Pattern STYLE_SOURCE_TILE =
@@ -382,13 +442,6 @@ public class ZipPackageReader {
     long bytes = copyEntry(zis, target, baseDir, budget);
     if (tail.equals(StyleFiles.MANIFEST_JSON)) styleFiles.invalidate(layerId);
     return sourceFile ? bytes - Math.max(previous, 0) : bytes;
-  }
-
-  private static void accumulate(
-      Map<String, long[]> written, String layerId, long tiles, long bytes) {
-    long[] delta = written.computeIfAbsent(layerId, id -> new long[2]);
-    delta[0] += tiles;
-    delta[1] += bytes;
   }
 
   private boolean checkLayerAccess(String layerId, Authentication auth) {
