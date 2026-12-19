@@ -22,6 +22,7 @@ import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
+import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
@@ -138,7 +139,7 @@ public class PmtilesManager {
       return;
     }
 
-    if (source.startsWith("http://") || source.startsWith("https://")) {
+    if (layer instanceof PmtilesLayer pmtiles && pmtiles.isRemote()) {
       openLocalReaders(layerId, pmtilesFiles, null);
       openRemoteReader(layerId, source);
     } else {

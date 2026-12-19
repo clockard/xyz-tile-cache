@@ -3,6 +3,7 @@ package org.lockard.xyztilecache.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,10 +24,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.handler.RasterTileHandler;
+import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.Tile;
@@ -59,16 +65,19 @@ class PreloadServiceTest {
     when(instances.isAlive("this-instance")).thenReturn(true);
     // Default: the download finishes immediately and successfully. Tests that care about the
     // vector half's timing or outcome override this with their own future.
-    when(pmtilesDownloader.startDownload(any(), any()))
+    when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), any(), any()))
         .thenReturn(CompletableFuture.completedFuture(null));
+    XyzConfiguration configuration = new XyzConfiguration();
+    configuration.setBaseTileDirectory("/tiles");
     service =
         new PreloadService(
             layerStore,
-            tileCache,
+            new TileService(new RasterTileHandler(tileCache), null, null, null, null),
+            new TileStorage(configuration, null, null),
             preloadStore,
             pmtilesDownloader,
             new SimpleMeterRegistry(),
-            new XyzConfiguration(),
+            configuration,
             styleFiles,
             instances);
     service.registerMetrics();
@@ -93,13 +102,13 @@ class PreloadServiceTest {
     return l.toLayer();
   }
 
-  private static Layer pmtilesLayer(String id, String url) {
+  private static PmtilesLayer pmtilesLayer(String id, String url) {
     LayerProps l = new LayerProps();
     l.setId(id);
     l.setName(id);
     l.setSourceType(Layer.SourceType.PMTILES);
     l.setUrlTemplate(url);
-    return l.toLayer();
+    return (PmtilesLayer) l.toLayer();
   }
 
   // ── STYLE layers ───────────────────────────────────────────────────────────
@@ -132,20 +141,24 @@ class PreloadServiceTest {
 
     assertThat(p.getLayers()).containsExactly("s");
     verify(pmtilesDownloader)
-        .startDownload(
+        .enqueue(
+            eq(p.getId()),
+            eq("t"),
             any(),
+            eq(5),
             org.mockito.ArgumentMatchers.argThat(
                 l ->
                     l.effectiveId().equals("s/sources/pm")
                         && l.sourceType() == Layer.SourceType.PMTILES
-                        && l.urlTemplate().equals("https://x/a.pmtiles")));
+                        && l.urlTemplate().equals("https://x/a.pmtiles")),
+            any());
   }
 
   // ── vector layer validation ────────────────────────────────────────────────
 
   @Test
   void submit_vectorLayer_noUrlTemplate_throwsIllegalArgument() {
-    Layer vec = pmtilesLayer("vec", null);
+    PmtilesLayer vec = pmtilesLayer("vec", null);
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
     assertThatThrownBy(() -> service.submit("t", bbox(), 5, Set.of("vec"), null, null))
         .isInstanceOf(IllegalArgumentException.class)
@@ -154,7 +167,7 @@ class PreloadServiceTest {
 
   @Test
   void submit_vectorLayer_blankUrlTemplate_throwsIllegalArgument() {
-    Layer vec = pmtilesLayer("vec", "  ");
+    PmtilesLayer vec = pmtilesLayer("vec", "  ");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
     assertThatThrownBy(() -> service.submit("t", bbox(), 5, Set.of("vec"), null, null))
         .isInstanceOf(IllegalArgumentException.class)
@@ -162,18 +175,51 @@ class PreloadServiceTest {
   }
 
   @Test
-  void submit_vectorLayer_downloadAlreadyInProgress_throwsIllegalState() {
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+  void submit_severalPmtilesLayers_extractsEachAndFinishesWhenAllHave() throws Exception {
+    PmtilesLayer a = pmtilesLayer("a", "https://example.com/a.pmtiles");
+    PmtilesLayer b = pmtilesLayer("b", "https://example.com/b.pmtiles");
+    when(layerStore.getLayers()).thenReturn(Map.of("a", a, "b", b));
+    CompletableFuture<Path> first = new CompletableFuture<>();
+    CompletableFuture<Path> second = new CompletableFuture<>();
+    when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), eq(a), any())).thenReturn(first);
+    when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), eq(b), any())).thenReturn(second);
+
+    Preload result = service.submit("t", bbox(), 5, Set.of("a", "b"), null, null);
+
+    assertThat(service.pmtilesExtractPaths(result))
+        .extracting(path -> path.getParent().getFileName().toString() + "/" + path.getFileName())
+        .containsExactlyInAnyOrder("a/t.pmtiles", "b/t.pmtiles");
+    first.complete(null);
+    assertThat(result.getStatus()).isNotIn(JobStatus.DONE, JobStatus.FAILED);
+    second.complete(null);
+    awaitTerminal(result);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.DONE);
+  }
+
+  @Test
+  void submit_queuedExtract_isPendingWithAReasonUntilItsTurnComes() throws Exception {
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
-    when(pmtilesDownloader.isDownloadInProgress()).thenReturn(true);
-    assertThatThrownBy(() -> service.submit("t", bbox(), 5, Set.of("vec"), null, null))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("already in progress");
+    CompletableFuture<Path> download = new CompletableFuture<>();
+    ArgumentCaptor<Runnable> onStart = ArgumentCaptor.forClass(Runnable.class);
+    when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), eq(vec), onStart.capture()))
+        .thenReturn(download);
+
+    Preload result = service.submit("t", bbox(), 5, Set.of("vec"), null, null);
+
+    assertThat(result.getStatus()).isEqualTo(JobStatus.PENDING);
+    assertThat(result.getErrorMessage()).isEqualTo(PreloadService.WAITING_FOR_DOWNLOAD);
+    onStart.getValue().run();
+    assertThat(result.getStatus()).isEqualTo(JobStatus.RUNNING);
+    assertThat(result.getErrorMessage()).isNull();
+    download.complete(null);
+    awaitTerminal(result);
+    assertThat(result.getStatus()).isEqualTo(JobStatus.DONE);
   }
 
   @Test
   void submit_vectorLayer_invalidBbox_throwsWithoutPersisting() {
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
     BoundingBox bad = bbox();
     bad.setWest(10);
@@ -186,7 +232,7 @@ class PreloadServiceTest {
 
   @Test
   void submit_vectorOnly_skipsRasterPreloadPass() throws Exception {
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
 
     Preload result = service.submit("t", bbox(), 5, Set.of("vec"), null, null);
@@ -240,14 +286,12 @@ class PreloadServiceTest {
 
   @Test
   void submit_validVectorLayer_returnsPreloadAndStartsDownload() throws Exception {
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
-    when(pmtilesDownloader.isDownloadInProgress()).thenReturn(false);
 
     Preload result = service.submit("t", bbox(), 5, Set.of("vec"), null, null);
     assertThat(result).isNotNull();
-    // ownsTerminalStatus=false: the service marks the preload DONE/FAILED once every half reports.
-    verify(pmtilesDownloader).startDownload(any(), eq(vec));
+    verify(pmtilesDownloader).enqueue(any(), any(), any(), anyInt(), eq(vec), any());
   }
 
   @Test
@@ -343,7 +387,7 @@ class PreloadServiceTest {
   @Test
   void mixedPreload_vectorFinishesFirst_staysRunningUntilRasterDone() throws Exception {
     Layer raster = xyzLayer("test");
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("test", raster, "vec", vec));
     // Vector download is already complete when submit returns; the raster pass is still blocked.
     CountDownLatch releaseRaster = new CountDownLatch(1);
@@ -370,11 +414,12 @@ class PreloadServiceTest {
   @Test
   void mixedPreload_rasterFinishesFirst_staysRunningUntilVectorDone() throws Exception {
     Layer raster = xyzLayer("test");
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("test", raster, "vec", vec));
     when(tileCache.get(any())).thenReturn(new byte[] {1});
-    CompletableFuture<Void> download = new CompletableFuture<>();
-    when(pmtilesDownloader.startDownload(any(), eq(vec))).thenReturn(download);
+    CompletableFuture<Path> download = new CompletableFuture<>();
+    when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), eq(vec), any()))
+        .thenReturn(download);
 
     Preload result = service.submit("t", bbox(), 0, Set.of("test", "vec"), null, null);
 
@@ -389,10 +434,10 @@ class PreloadServiceTest {
   @Test
   void mixedPreload_vectorFails_wholeJobFails() throws Exception {
     Layer raster = xyzLayer("test");
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("test", raster, "vec", vec));
     when(tileCache.get(any())).thenReturn(new byte[] {1});
-    when(pmtilesDownloader.startDownload(any(), eq(vec)))
+    when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), eq(vec), any()))
         .thenReturn(
             CompletableFuture.failedFuture(new IllegalStateException("pmtiles extract failed")));
 
@@ -403,32 +448,6 @@ class PreloadServiceTest {
     assertThat(result.getErrorMessage()).contains("pmtiles extract failed");
     // The raster half still ran to completion and its counts were kept.
     assertThat(result.getCompletedTiles()).isEqualTo(1);
-  }
-
-  @Test
-  void mixedPreload_vectorDownloadRefused_doesNotLeaveJobRunning() throws Exception {
-    Layer raster = xyzLayer("test");
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
-    when(layerStore.getLayers()).thenReturn(Map.of("test", raster, "vec", vec));
-    when(tileCache.get(any())).thenReturn(new byte[] {1});
-    // Racy path: nothing was downloading at validation time, but something is by the time the
-    // download is actually started.
-    when(pmtilesDownloader.startDownload(any(), eq(vec)))
-        .thenThrow(new IllegalStateException("A PMTiles download is already in progress"));
-
-    assertThatThrownBy(() -> service.submit("t", bbox(), 0, Set.of("test", "vec"), null, null))
-        .isInstanceOf(IllegalStateException.class);
-
-    Preload submitted = captureAddedPreload();
-    awaitTerminal(submitted);
-    assertThat(submitted.getStatus()).isEqualTo(JobStatus.FAILED);
-    assertThat(submitted.getErrorMessage()).contains("already in progress");
-  }
-
-  private Preload captureAddedPreload() throws Exception {
-    ArgumentCaptor<Preload> captor = ArgumentCaptor.forClass(Preload.class);
-    verify(preloadStore).addPreload(captor.capture());
-    return captor.getValue();
   }
 
   /** Waits for the raster half to record its tile counts onto the preload. */
@@ -446,7 +465,7 @@ class PreloadServiceTest {
 
   @Test
   void progressFor_vectorOnlyPreload_isNull() throws Exception {
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
 
     Preload result = service.submit("t", bbox(), 5, Set.of("vec"), null, null);
@@ -622,15 +641,16 @@ class PreloadServiceTest {
 
   @Test
   void cancel_runningVectorPreload_killsTheDownload() throws Exception {
-    Layer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "https://example.com/tiles.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
-    CompletableFuture<Void> download = new CompletableFuture<>();
-    when(pmtilesDownloader.startDownload(any(), eq(vec))).thenReturn(download);
+    CompletableFuture<Path> download = new CompletableFuture<>();
+    when(pmtilesDownloader.enqueue(any(), any(), any(), anyInt(), eq(vec), any()))
+        .thenReturn(download);
 
     Preload result = service.submit("t", bbox(), 5, Set.of("vec"), null, null);
 
     assertThat(service.cancel(result.getId())).isTrue();
-    verify(pmtilesDownloader).cancelDownload(result.getId());
+    verify(pmtilesDownloader).cancel(result.getId());
     download.complete(null);
   }
 
@@ -664,7 +684,7 @@ class PreloadServiceTest {
 
   @Test
   void preloadXyzTiles_vectorPmtilesLayer_skipped() {
-    Layer vec = pmtilesLayer("vec", "/some/file.pmtiles");
+    PmtilesLayer vec = pmtilesLayer("vec", "/some/file.pmtiles");
     when(layerStore.getLayers()).thenReturn(Map.of("vec", vec));
     service.preloadXyzTiles(Set.of("vec"), bbox());
     verifyNoInteractions(tileCache);

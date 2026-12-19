@@ -131,12 +131,15 @@ public class PreloadController {
   }
 
   private PreloadInfo toInfo(Preload p) {
-    Path extract = preloadService.pmtilesExtractPath(p);
-    String pmtilesFilename = extract == null ? null : extract.getFileName().toString();
+    // A preload extracts one file per PMTiles archive, all under the same name.
+    List<Path> extracts = preloadService.pmtilesExtractPaths(p);
+    String pmtilesFilename = extracts.isEmpty() ? null : extracts.get(0).getFileName().toString();
     Long sizeBytes = null;
-    if (extract != null && Files.exists(extract)) {
+    for (Path extract : extracts) {
       try {
-        sizeBytes = Files.size(extract);
+        if (Files.exists(extract)) {
+          sizeBytes = (sizeBytes == null ? 0 : sizeBytes) + Files.size(extract);
+        }
       } catch (IOException e) {
         LOGGER.debug("Could not size {}", extract, e);
       }

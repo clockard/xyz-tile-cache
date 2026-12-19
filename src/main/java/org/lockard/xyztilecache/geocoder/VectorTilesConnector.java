@@ -9,6 +9,7 @@ import org.lockard.xyztilecache.XyzUtil;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.TileSourceHandler;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.service.PreloadService;
 import org.lockard.xyztilecache.service.TileJsonService;
@@ -33,14 +34,6 @@ public class VectorTilesConnector implements SourceConnector {
   private final TileJsonService tileJson;
   private final XyzConfiguration configuration;
   private final ObjectProvider<PreloadService> preloads;
-  private ObjectProvider<org.lockard.xyztilecache.pmtilessource.PmtilesDownloader> downloader;
-
-  /** To warn when another PMTiles download is running (optional for unit tests). */
-  @org.springframework.beans.factory.annotation.Autowired
-  void setDownloader(
-      ObjectProvider<org.lockard.xyztilecache.pmtilessource.PmtilesDownloader> downloader) {
-    this.downloader = downloader;
-  }
 
   public VectorTilesConnector(
       LayerStore layerStore,
@@ -123,10 +116,6 @@ public class VectorTilesConnector implements SourceConnector {
     long tiles = XyzUtil.calculateTileRange(VectorTileReader.box(area.bbox()), zoom).count();
     List<String> warnings = new java.util.ArrayList<>();
     if (downloadsAsExtract(area)) {
-      var running = downloader == null ? null : downloader.getIfAvailable();
-      if (running != null && running.isDownloadInProgress()) {
-        warnings.add("Another PMTiles download is running; try again when it has finished.");
-      }
       if (tiles > 10_000) {
         warnings.add(
             "A large area: %,d tiles at zoom %d. Zoom in to the place you want first."
@@ -173,14 +162,10 @@ public class VectorTilesConnector implements SourceConnector {
   public boolean downloadsAsExtract(GeocoderArea area) {
     Layer layer =
         area.vectorLayerId() == null ? null : layerStore.getLayers().get(area.vectorLayerId());
-    if (layer == null
-        || layer.sourceType() != Layer.SourceType.PMTILES
-        || configuration.isOffline()
-        || preloads.getIfAvailable() == null) {
-      return false;
-    }
-    String url = layer.urlTemplate();
-    return url != null && (url.startsWith("http://") || url.startsWith("https://"));
+    return layer instanceof PmtilesLayer pmtiles
+        && pmtiles.isRemote()
+        && !configuration.isOffline()
+        && preloads.getIfAvailable() != null;
   }
 
   /** The zoom the area's tiles are read at. */
@@ -195,11 +180,7 @@ public class VectorTilesConnector implements SourceConnector {
         : Math.min(VectorTileReader.DEFAULT_ZOOM, layer.maxZoom());
   }
 
-  /**
-   * Over a remote PMTiles layer: download the area as one PMTiles extract before building.
-   *
-   * @throws IllegalStateException if another PMTiles download is running
-   */
+  /** Over a remote PMTiles layer: download the area as one PMTiles extract before building. */
   @Override
   public Optional<String> startDownload(GeocoderArea area) throws IOException {
     if (!downloadsAsExtract(area)) return Optional.empty();

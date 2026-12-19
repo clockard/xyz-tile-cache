@@ -1,15 +1,18 @@
 package org.lockard.xyztilecache.service;
 
-import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -23,16 +26,17 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.lockard.xyztilecache.XyzUtil;
-import org.lockard.xyztilecache.cache.UpstreamThrottle;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.handler.TileService;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.JobStatus;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadFinishedEvent;
 import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.StyleLayer;
-import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
 import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -55,8 +59,12 @@ public class PreloadService {
 
   static final String INFLIGHT_GAUGE = "xyz_preload_inflight";
 
+  /** The message of a PENDING preload whose PMTiles extracts are queued behind another one. */
+  public static final String WAITING_FOR_DOWNLOAD = "Waiting for another PMTiles download.";
+
   private final LayerStore layerStore;
-  private final LoadingCache<Tile, byte[]> tileCache;
+  private final TileService tiles;
+  private final TileStorage storage;
   private final PreloadStore preloadStore;
   private final PmtilesDownloader pmtilesDownloader;
   private final MeterRegistry meterRegistry;
@@ -86,7 +94,8 @@ public class PreloadService {
 
   public PreloadService(
       LayerStore layerStore,
-      LoadingCache<Tile, byte[]> tileCache,
+      TileService tiles,
+      TileStorage storage,
       PreloadStore preloadStore,
       PmtilesDownloader pmtilesDownloader,
       MeterRegistry meterRegistry,
@@ -96,7 +105,8 @@ public class PreloadService {
     this.styleFiles = styleFiles;
     this.instances = instances;
     this.layerStore = layerStore;
-    this.tileCache = tileCache;
+    this.tiles = tiles;
+    this.storage = storage;
     this.preloadStore = preloadStore;
     this.pmtilesDownloader = pmtilesDownloader;
     this.meterRegistry = meterRegistry;
@@ -151,34 +161,22 @@ public class PreloadService {
               + ": their source's terms forbid bulk downloads (policy.preloadAllowed: false).");
     }
 
-    // One PMTiles extract per preload: a PMTILES layer, or else a STYLE layer's PMTiles source
-    // (extracted into {layerId}/sources/{dir}/ like a PMTILES layer's archives).
-    List<Layer> pmtilesCandidates =
-        validLayers.stream()
-            .map(layerStore.getLayers()::get)
-            .flatMap(l -> pmtilesTargets(l).stream())
-            .toList();
-    Layer pmtilesLayer = pmtilesCandidates.isEmpty() ? null : pmtilesCandidates.get(0);
-    if (pmtilesCandidates.size() > 1) {
-      LOGGER.warn(
-          "Preload covers {} PMTiles sources; only '{}' is extracted (one extract per preload).",
-          pmtilesCandidates.size(),
-          pmtilesLayer.effectiveId());
-    }
+    // One PMTiles extract per archive: a PMTILES layer's, and those of a STYLE layer's PMTiles
+    // sources (extracted into {layerId}/sources/{dir}/ like a PMTILES layer's archives).
+    List<PmtilesLayer> extracts = pmtilesTargets(validLayers);
 
     Set<String> rasterLayers =
         validLayers.stream()
             .filter(l -> layerStore.getLayers().get(l).sourceType() != Layer.SourceType.PMTILES)
             .collect(Collectors.toSet());
 
-    if (pmtilesLayer != null) {
-      if (pmtilesLayer.urlTemplate() == null || pmtilesLayer.urlTemplate().isBlank()) {
+    for (PmtilesLayer extract : extracts) {
+      if (extract.urlTemplate() == null || extract.urlTemplate().isBlank()) {
         throw new IllegalArgumentException(
-            "PMTiles layer '" + pmtilesLayer.effectiveId() + "' has no urlTemplate configured");
+            "PMTiles layer '" + extract.effectiveId() + "' has no urlTemplate configured");
       }
-      if (pmtilesDownloader.isDownloadInProgress()) {
-        throw new IllegalStateException("A PMTiles download is already in progress");
-      }
+    }
+    if (!extracts.isEmpty()) {
       // Fail fast on input the pmtiles extract would reject; validating here (before the preload
       // is persisted) keeps a doomed download from ever showing up as RUNNING.
       PmtilesCli.requireValidBoundingBox(boundingBox);
@@ -207,9 +205,10 @@ public class PreloadService {
 
     preloadStore.addPreload(preload);
 
-    // A mixed job has two independent halves; it is only finished when both of them are.
+    // A job has one part per extract plus one for its raster layers; it is only finished when
+    // all of them are. Nothing below can refuse: once stored, the preload runs.
     JobTracker tracker =
-        new JobTracker(preload, (rasterLayers.isEmpty() ? 0 : 1) + (pmtilesLayer == null ? 0 : 1));
+        new JobTracker(preload, (rasterLayers.isEmpty() ? 0 : 1) + extracts.size());
     AtomicBoolean cancelled = tracker.cancelled;
     running.put(preload.getId(), tracker);
 
@@ -219,16 +218,22 @@ public class PreloadService {
       progressById.put(preload.getId(), new ProgressCounter());
       submitXyz(preload, rasterLayers, jobBox, tracker, cancelled);
     }
-    if (pmtilesLayer != null) {
-      startVectorDownload(preload, pmtilesLayer, tracker);
+    for (PmtilesLayer extract : extracts) {
+      pmtilesDownloader
+          .enqueue(
+              preload.getId(), preload.getName(), jobBox, maxZoom, extract, tracker::partStarted)
+          .whenComplete((file, error) -> tracker.partFinished(errorMessage(error)));
+    }
+    if (!extracts.isEmpty()) {
+      tracker.waitingForDownload();
     }
     return preload;
   }
 
   /**
-   * Stops a running preload: the raster pass abandons its remaining tiles and any PMTiles extract
-   * is killed, its partial output removed. Tiles already fetched are kept — cancelling stops
-   * further work, it does not undo it.
+   * Stops a running preload: the raster pass abandons its remaining tiles, a PMTiles extract still
+   * waiting is dropped and a running one is killed, its partial output removed. Tiles already
+   * fetched are kept — cancelling stops further work, it does not undo it.
    *
    * @return true if the preload was still running
    */
@@ -236,31 +241,17 @@ public class PreloadService {
     if (preloadId == null) {
       return false;
     }
-    // Both halves must be told: they run independently and either may still be working.
+    // Every part must be told: they run independently and any may still be working.
     JobTracker job = running.get(preloadId);
     if (job != null) {
       job.cancelled.set(true);
     }
-    boolean vectorCancelled = pmtilesDownloader.cancelDownload(preloadId);
+    boolean vectorCancelled = pmtilesDownloader.cancel(preloadId);
     boolean cancelled = job != null || vectorCancelled;
     if (cancelled) {
       LOGGER.info("Cancelling preload '{}'", preloadId);
     }
     return cancelled;
-  }
-
-  private void startVectorDownload(Preload preload, Layer pmtilesLayer, JobTracker tracker) {
-    updateStatus(preload, JobStatus.RUNNING, null);
-    try {
-      pmtilesDownloader
-          .startDownload(preload, pmtilesLayer)
-          .whenComplete((ignored, error) -> tracker.partFinished(errorMessage(error)));
-    } catch (RuntimeException e) {
-      LOGGER.error("Failed to start vector download for preload {}", preload.getId(), e);
-      // The raster half may already be running, so the job still has to be closed out.
-      tracker.partFinished(errorMessage(e));
-      throw e;
-    }
   }
 
   /** Synchronous xyz preload used by startup bounding-box initialization. */
@@ -392,42 +383,37 @@ public class PreloadService {
         .orElse(List.of());
   }
 
+  /** Where the PMTiles extracts of a preload are (or will be) stored; empty when it has none. */
+  public List<Path> pmtilesExtractPaths(Preload preload) {
+    return pmtilesTargets(preload.getLayers()).stream()
+        .map(t -> PmtilesDownloader.extractPath(storage, t.effectiveId(), preload.getName()))
+        .toList();
+  }
+
   /**
-   * Where the PMTiles extract of a preload lands (the first archive it extracts from, which may be
-   * a STYLE layer's sub-source), or null when it extracts none.
+   * The PMTiles archives a preload of {@code layerIds} extracts from: PMTILES layers themselves,
+   * and a STYLE layer's PMTiles sources.
    */
-  public java.nio.file.Path pmtilesExtractPath(Preload preload) {
-    return preload.getLayers().stream()
-        .map(layerStore.getLayers()::get)
-        .filter(java.util.Objects::nonNull)
-        .flatMap(layer -> pmtilesTargets(layer).stream())
-        .findFirst()
-        .map(
-            target ->
-                java.nio.file.Path.of(
-                    configuration.getBaseTileDirectory(),
-                    target.effectiveId(),
-                    PmtilesDownloader.outputFilename(preload.getName())))
-        .orElse(null);
-  }
-
-  /** PMTiles archives a preload of {@code layer} extracts from: itself, or a STYLE's sources. */
-  private List<Layer> pmtilesTargets(Layer layer) {
-    if (layer.sourceType() == Layer.SourceType.PMTILES) {
-      return List.of(layer);
+  private List<PmtilesLayer> pmtilesTargets(Collection<String> layerIds) {
+    Map<String, PmtilesLayer> targets = new LinkedHashMap<>();
+    for (String id : layerIds) {
+      Layer layer = layerStore.getLayers().get(id);
+      if (layer instanceof PmtilesLayer pmtiles) {
+        targets.putIfAbsent(pmtiles.effectiveId(), pmtiles);
+      } else if (layer instanceof StyleLayer style) {
+        styleFiles
+            .manifest(style.effectiveId())
+            .map(m -> m.tileLayers(style, true))
+            .orElse(List.of())
+            .forEach(l -> targets.putIfAbsent(l.effectiveId(), (PmtilesLayer) l));
+      }
     }
-    if (!(layer instanceof StyleLayer style)) {
-      return List.of();
-    }
-    return styleFiles
-        .manifest(style.effectiveId())
-        .map(m -> m.tileLayers(style, true))
-        .orElse(List.of());
+    return List.copyOf(targets.values());
   }
 
   /**
-   * Runs the raster half of a preload and reports its outcome to {@code tracker}, which owns the
-   * status: a job that also has a PMTiles download is DONE only once that half has finished too.
+   * Runs the raster part of a preload and reports its outcome to {@code tracker}, which owns the
+   * status: a job that also has PMTiles extracts is DONE only once those have finished too.
    */
   private void runXyzPreload(
       Preload preload,
@@ -436,7 +422,7 @@ public class PreloadService {
       JobTracker tracker,
       AtomicBoolean cancelled) {
     ProgressCounter counter = progressById.get(preload.getId());
-    updateStatus(preload, JobStatus.RUNNING, null);
+    tracker.partStarted();
     String error = null;
     try {
       runXyzPreload(layers, bbox, counter, cancelled);
@@ -520,21 +506,24 @@ public class PreloadService {
           for (int x = range.xMin(); x <= range.xMax(); x++) {
             for (int y = range.yMin(); y <= range.yMax(); y++) {
               if (cancelled.get()) break enumerate;
-              Tile tile = new Tile(layerId, x, y, range.zoom());
+              int tileX = x;
+              int tileY = y;
               permits.acquire();
               xyzExecutor.submit(
                   () -> {
                     try {
                       if (cancelled.get()) return;
-                      // Bulk: rate-limited sources make the preload wait rather than fail.
-                      UpstreamThrottle.bulk(() -> tileCache.get(tile));
+                      tiles.fetchForPreload(layer, range.zoom(), tileX, tileY);
                       if (counter != null) counter.recordCompleted();
                     } catch (Exception e) {
                       if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                       if (counter != null) counter.recordFailed();
                       LOGGER.error(
-                          "Error pre-loading bounding box tile: {}.",
-                          tile,
+                          "Error pre-loading tile {}/{}/{} of layer {}.",
+                          range.zoom(),
+                          tileX,
+                          tileY,
+                          layerId,
                           e.getCause() != null ? e.getCause() : e);
                     } finally {
                       permits.release();
@@ -573,31 +562,49 @@ public class PreloadService {
   }
 
   /**
-   * Counts down the halves of one preload — a raster pass, a PMTiles download, or both — so that a
-   * mixed job only reaches a terminal status once every half has reported. The first error wins;
-   * the whole job fails if any half does.
+   * Counts down the parts of one preload — a raster pass and one PMTiles extract per archive — so
+   * that the job only reaches a terminal status once every part has reported. The first error wins;
+   * the whole job fails if any part does.
    */
   private final class JobTracker {
     private final Preload preload;
     private final AtomicInteger remaining;
     private final AtomicReference<String> firstError = new AtomicReference<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
+    private boolean started;
+    private boolean finished;
 
     JobTracker(Preload preload, int parts) {
       this.preload = preload;
       this.remaining = new AtomicInteger(parts);
     }
 
-    void partFinished(String error) {
+    /** A part began work: the job is running, whatever it was waiting for before. */
+    synchronized void partStarted() {
+      started = true;
+      if (!finished) {
+        updateStatus(preload, JobStatus.RUNNING, null);
+      }
+    }
+
+    /** Says why a job whose every part is a queued extract has not started yet. */
+    synchronized void waitingForDownload() {
+      if (!started && !finished) {
+        updateStatus(preload, JobStatus.PENDING, WAITING_FOR_DOWNLOAD);
+      }
+    }
+
+    synchronized void partFinished(String error) {
       if (error != null) {
         firstError.compareAndSet(null, error);
       }
       if (remaining.decrementAndGet() > 0) {
-        // The other half is still working: keep whatever this one recorded (tile counts) on disk,
+        // Other parts are still working: keep whatever this one recorded (tile counts) on disk,
         // but leave the job RUNNING.
         persist(preload);
         return;
       }
+      finished = true;
       running.remove(preload.getId());
       String failure = firstError.get();
       updateStatus(preload, failure == null ? JobStatus.DONE : JobStatus.FAILED, failure);

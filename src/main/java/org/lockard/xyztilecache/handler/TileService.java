@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.lockard.xyztilecache.cache.UpstreamThrottle;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.model.TileResult;
@@ -61,6 +62,21 @@ public class TileService implements TileSourceHandler {
       case STYLE -> styles.getTile(layer, null, null, z, x, y);
       default -> raster.getTile(layer, z, x, y);
     };
+  }
+
+  /**
+   * Fetches a tile as bulk work, so that it is cached: where the source is rate limited the call
+   * waits for its turn instead of failing as a map request would.
+   */
+  public void fetchForPreload(Layer layer, int z, int x, int y) throws IOException {
+    try {
+      // The mark is the calling thread's, and the tile is loaded on the calling thread.
+      UpstreamThrottle.bulk(() -> getTile(layer, z, x, y));
+    } catch (IOException | RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      throw new IOException(e);
+    }
   }
 
   /**

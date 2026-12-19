@@ -2,32 +2,36 @@ package org.lockard.xyztilecache.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
 import org.lockard.xyztilecache.store.LayerStore;
 
-/** PmtilesDownloader runs one extract at a time, so init downloads must not overlap. */
+/** Init downloads of PMTiles layers go through the downloader's queue. */
 class StartupDownloadsTest {
 
   @TempDir java.nio.file.Path base;
 
+  /** H8: none is skipped because the downloader is busy; each is queued, in layer order. */
   @Test
-  void pmtilesInitDownloadsRunOneAfterAnother() throws Exception {
+  void everyPmtilesInitDownloadIsQueued() throws Exception {
     XyzConfiguration config = new XyzConfiguration();
     config.setBaseTileDirectory(base.toString());
     Map<String, Layer> layers = new LinkedHashMap<>();
@@ -37,31 +41,47 @@ class StartupDownloadsTest {
     LayerStore store = mock(LayerStore.class);
     when(store.getLayers()).thenReturn(layers);
 
-    AtomicBoolean busy = new AtomicBoolean();
-    List<String> started = new CopyOnWriteArrayList<>();
+    List<String> queued = new CopyOnWriteArrayList<>();
     PmtilesDownloader downloader = mock(PmtilesDownloader.class);
-    when(downloader.startDownload(any(), any()))
+    when(downloader.enqueue(any(), any(), any(), anyInt(), any(), any()))
         .thenAnswer(
             inv -> {
-              Layer layer = inv.getArgument(1);
-              if (!busy.compareAndSet(false, true)) {
-                throw new IllegalStateException("A PMTiles download is already in progress");
-              }
-              started.add(layer.effectiveId());
-              return CompletableFuture.runAsync(
-                  () -> busy.set(false),
-                  CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS));
+              PmtilesLayer layer = inv.getArgument(4);
+              queued.add(
+                  layer.effectiveId() + " " + inv.getArgument(1) + " z" + inv.getArgument(3));
+              // Never finishes: the next one must be queued all the same.
+              return new CompletableFuture<Path>();
             });
 
     StartupDownloads app =
-        new StartupDownloads(config, store, mock(PreloadService.class), downloader);
+        new StartupDownloads(
+            config,
+            new TileStorage(config, null, null),
+            store,
+            mock(PreloadService.class),
+            downloader);
     app.initializeLayerDownloads();
 
-    long deadline = System.currentTimeMillis() + 5_000;
-    while (started.size() < 3 && System.currentTimeMillis() < deadline) {
-      Thread.sleep(20);
-    }
-    assertThat(started).containsExactly("a", "b", "c");
+    assertThat(queued)
+        .containsExactly("a init-world-a-z2 z2", "b init-world-b-z2 z2", "c init-world-c-z2 z2");
+  }
+
+  @Test
+  void anExtractAlreadyOnDiskIsNotDownloadedAgain() throws Exception {
+    XyzConfiguration config = new XyzConfiguration();
+    config.setBaseTileDirectory(base.toString());
+    TileStorage storage = new TileStorage(config, null, null);
+    LayerStore store = mock(LayerStore.class);
+    when(store.getLayers()).thenReturn(Map.of("a", pmtiles("a")));
+    Path extract = PmtilesDownloader.extractPath(storage, "a", "init-world-a-z2");
+    Files.createDirectories(extract.getParent());
+    Files.write(extract, new byte[] {1});
+    PmtilesDownloader downloader = mock(PmtilesDownloader.class);
+
+    new StartupDownloads(config, storage, store, mock(PreloadService.class), downloader)
+        .initializeLayerDownloads();
+
+    verifyNoInteractions(downloader);
   }
 
   private static PmtilesLayer pmtiles(String id) {
