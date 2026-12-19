@@ -21,6 +21,7 @@ import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
 import org.lockard.xyztilecache.store.LayerStore;
 
@@ -82,7 +83,7 @@ class StartupDownloadsTest {
             org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.CacheEvictionService.class));
     LayerStore store = mock(LayerStore.class);
     when(store.getLayers()).thenReturn(Map.of("a", pmtiles("a")));
-    Path extract = PmtilesDownloader.extractPath(storage, "a", "init-world-a-z2");
+    Path extract = PmtilesDownloader.extractPath(storage, TileLayerId.of("a"), "init-world-a-z2");
     Files.createDirectories(extract.getParent());
     Files.write(extract, new byte[] {1});
     PmtilesDownloader downloader = mock(PmtilesDownloader.class);

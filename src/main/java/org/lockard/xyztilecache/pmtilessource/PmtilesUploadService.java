@@ -17,6 +17,7 @@ import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.export.MbtilesConverter;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.store.LayerAlreadyExistsException;
@@ -373,12 +374,13 @@ public class PmtilesUploadService {
       throw new IllegalArgumentException(
           "Layer '" + id + "' is not a PMTiles layer; archives cannot be added to it.");
     }
-    return install(id, files, pmtilesManager.tileType(id));
+    return install(id, files, pmtilesManager.tileType(TileLayerId.of(id)));
   }
 
   /** What an upload response reports about the layer and its new archives. */
   public Map<String, Object> summary(String layerId, List<StagedArchive> installed) {
-    PmtilesTileType type = pmtilesManager.tileType(layerId).orElse(installed.getFirst().tileType());
+    PmtilesTileType type =
+        pmtilesManager.tileType(TileLayerId.of(layerId)).orElse(installed.getFirst().tileType());
     return Map.of(
         "id", layerId,
         "tileType", type.name(),

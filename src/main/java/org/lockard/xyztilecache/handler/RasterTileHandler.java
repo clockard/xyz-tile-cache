@@ -11,7 +11,6 @@ import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.model.TileFileLayer;
 import org.lockard.xyztilecache.model.TileFormat;
 import org.lockard.xyztilecache.model.TileResult;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -33,7 +32,7 @@ public class RasterTileHandler {
 
   public Optional<TileResult> getTile(TileFileLayer layer, int z, int x, int y) throws IOException {
     try {
-      Tile tile = new Tile(layer.effectiveId(), x, y, z);
+      Tile tile = new Tile(layer.tileLayerId(), x, y, z);
       byte[] data = tileCache.get(tile);
       accessRecorder.record(tile);
       return Optional.of(toResult(layer, data));
@@ -88,11 +87,6 @@ public class RasterTileHandler {
     if (!event.contentChanged()) {
       return;
     }
-    // A STYLE layer's sub-source tiles are keyed "{layerId}/sources/{dir}".
-    String subSources = event.layerId() + StyleSource.SEPARATOR;
-    tileCache
-        .asMap()
-        .keySet()
-        .removeIf(t -> t.layerId().equals(event.layerId()) || t.layerId().startsWith(subSources));
+    tileCache.asMap().keySet().removeIf(t -> t.layerId().belongsTo(event.layerId()));
   }
 }

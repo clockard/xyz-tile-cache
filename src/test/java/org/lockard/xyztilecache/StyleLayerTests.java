@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.style.StyleFiles;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -207,7 +208,8 @@ class StyleLayerTests {
   @Test
   void sourceTile_answeredLikeTileEndpoints() throws Exception {
     create("chart", "");
-    long before = runtime.state("chart/sources/seascape-vector").getTilesServed();
+    long before =
+        runtime.state(TileLayerId.parse("chart/sources/seascape-vector")).getTilesServed();
 
     mvc.perform(get("/layers/chart/sources/seascape-vector/6/10/12.pbf"))
         .andExpect(status().isOk())
@@ -216,7 +218,7 @@ class StyleLayerTests {
     mvc.perform(get("/layers/chart/sources/seascape-vector/6/64/12.pbf"))
         .andExpect(status().isNotFound());
 
-    assertThat(runtime.state("chart/sources/seascape-vector").getTilesServed())
+    assertThat(runtime.state(TileLayerId.parse("chart/sources/seascape-vector")).getTilesServed())
         .isEqualTo(before + 1);
   }
 

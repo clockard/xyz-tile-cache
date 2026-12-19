@@ -5,7 +5,6 @@ import org.lockard.xyztilecache.cache.LayerRuntimeRegistry;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.TileResult;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -44,7 +43,7 @@ class TileResponses {
     if (result.isEmpty()) {
       return ResponseEntity.noContent().build();
     }
-    runtime.state(layer.effectiveId()).incrementTilesServed();
+    runtime.state(layer.tileLayerId()).incrementTilesServed();
     TileResult tile = result.get();
     HttpHeaders headers = new HttpHeaders();
     headers.add(HttpHeaders.CONTENT_TYPE, tile.contentType());
@@ -64,8 +63,7 @@ class TileResponses {
     int expirationMinutes = layer.tileExpirationMinutes();
     // A STYLE layer's PMTiles sub-source is a cache of the style's source, which a refresh may
     // change: only a layer's own data is immutable.
-    boolean ownData =
-        layer.storesOwnTiles() && StyleSource.parseCompositeId(layer.effectiveId()).isEmpty();
+    boolean ownData = layer.storesOwnTiles() && !layer.tileLayerId().isSubSource();
     if (expirationMinutes == 0 && ownData) {
       return visibility + ", immutable, max-age=" + IMMUTABLE_MAX_AGE_SECONDS;
     }

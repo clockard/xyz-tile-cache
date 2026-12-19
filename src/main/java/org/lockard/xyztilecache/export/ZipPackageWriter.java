@@ -172,7 +172,8 @@ public class ZipPackageWriter {
       if (!Files.isDirectory(sourceDir)) continue;
       if (source.isPmtiles()) {
         // Same as a PMTILES layer: archives cropped to the bbox, plus cached tiles in it.
-        addPmtilesLayer(zos, tileLayer.effectiveId(), sourceDir, bbox, minZoom, maxZoom, tileLayer);
+        String entryDir = layerId + "/" + StyleFiles.SOURCES + "/" + source.dir();
+        addPmtilesLayer(zos, entryDir, sourceDir, bbox, minZoom, maxZoom, tileLayer);
         continue;
       }
       int end = Math.min(tileLayer.maxZoom(), bbox.maxZoom());
@@ -241,7 +242,7 @@ public class ZipPackageWriter {
 
   private void addPmtilesLayer(
       ZipOutputStream zos,
-      String layerId,
+      String entryDir,
       Path layerDir,
       BoundingBox bbox,
       Integer minZoom,
@@ -256,13 +257,13 @@ public class ZipPackageWriter {
 
     if (bbox == null) {
       for (Path p : pmtilesFiles) {
-        writeEntry(zos, layerId + "/" + p.getFileName().toString(), p);
+        writeEntry(zos, entryDir + "/" + p.getFileName().toString(), p);
       }
       addTiles(
           zos,
           layerDir,
-          layerId + "/",
-          "." + pmtilesManager.cachedTileExtension(layerId),
+          entryDir + "/",
+          "." + pmtilesManager.cachedTileExtension(layer.tileLayerId()),
           null,
           0,
           0);
@@ -272,7 +273,7 @@ public class ZipPackageWriter {
       int start = minZoom != null ? Math.max(0, minZoom) : 0;
 
       for (Path pmtilesPath : pmtilesFiles) {
-        extractAndAddPmtiles(zos, layerId, pmtilesPath, bbox, start, effectiveMax);
+        extractAndAddPmtiles(zos, entryDir, pmtilesPath, bbox, start, effectiveMax);
       }
 
       // Individually cached tiles use the archive's own extension, which is .pbf only when the
@@ -280,8 +281,8 @@ public class ZipPackageWriter {
       addTiles(
           zos,
           layerDir,
-          layerId + "/",
-          "." + pmtilesManager.cachedTileExtension(layerId),
+          entryDir + "/",
+          "." + pmtilesManager.cachedTileExtension(layer.tileLayerId()),
           bbox,
           start,
           effectiveMax);
@@ -290,7 +291,7 @@ public class ZipPackageWriter {
 
   private void extractAndAddPmtiles(
       ZipOutputStream zos,
-      String layerId,
+      String entryDir,
       Path pmtilesPath,
       BoundingBox bbox,
       int minZoom,
@@ -314,7 +315,7 @@ public class ZipPackageWriter {
               p -> {},
               ExternalTool.TAIL_LINES);
       if (result.ok() && Files.exists(tmpFile)) {
-        writeEntry(zos, layerId + "/" + pmtilesPath.getFileName().toString(), tmpFile);
+        writeEntry(zos, entryDir + "/" + pmtilesPath.getFileName().toString(), tmpFile);
       } else {
         LOGGER.warn(
             "pmtiles extract for '{}' failed (exit {}): {}",

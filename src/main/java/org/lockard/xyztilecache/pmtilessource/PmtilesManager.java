@@ -6,24 +6,21 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.lockard.xyztilecache.cache.TileLayerResolver;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.model.TileResult;
 import org.lockard.xyztilecache.pmtiles.PmtilesReader;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
@@ -31,12 +28,17 @@ import org.lockard.xyztilecache.pmtiles.RemotePmtilesReader;
 import org.lockard.xyztilecache.service.HttpFetcher;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.style.StyleFiles;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
+/**
+ * The open PMTiles sources, one {@link PmtilesSource} per tile layer: each PMTILES layer, and each
+ * {@code pmtiles://} source of a STYLE layer (a {@link TileLayerId} sub-source whose archives and
+ * cached tiles live in {@code {layerId}/sources/{dir}/}, as a PMTILES layer's live in its
+ * directory).
+ */
 @Service
 public class PmtilesManager {
 
@@ -44,30 +46,12 @@ public class PmtilesManager {
 
   private final LayerStore layerStore;
   private final XyzConfiguration xyzConfig;
-
-  private final ConcurrentHashMap<String, List<PmtilesReader>> localReaders =
-      new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<String, RemotePmtilesReader> remoteReaders =
-      new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<String, PmtilesTileCache> caches = new ConcurrentHashMap<>();
-
-  /**
-   * The tile type each layer settled on, taken from the first archive opened for it. A layer serves
-   * one kind of tile: clients get a single content type and a single tile extension per layer, and
-   * TileJSON and WMTS advertise one format. Archives that disagree are refused rather than mixed in
-   * — put a raster archive in its own layer.
-   */
-  private final ConcurrentHashMap<String, PmtilesTileType> layerTileTypes =
-      new ConcurrentHashMap<>();
-
+  private final ConcurrentHashMap<TileLayerId, PmtilesSource> sources = new ConcurrentHashMap<>();
   private final ExecutorService cacheWriter = Executors.newVirtualThreadPerTaskExecutor();
-
   private final StyleFiles styleFiles;
-
   private final HttpFetcher http;
   private final PmtilesSourceUrls sourceUrls;
   private final TileStorage storage;
-  private final TileLayerResolver resolver;
 
   public PmtilesManager(
       LayerStore layerStore,
@@ -75,10 +59,8 @@ public class PmtilesManager {
       StyleFiles styleFiles,
       HttpFetcher http,
       PmtilesSourceUrls sourceUrls,
-      TileStorage storage,
-      TileLayerResolver resolver) {
+      TileStorage storage) {
     this.storage = storage;
-    this.resolver = resolver;
     this.http = http;
     this.sourceUrls = sourceUrls;
     this.layerStore = layerStore;
@@ -96,13 +78,6 @@ public class PmtilesManager {
         .forEach(l -> openStyleSources((StyleLayer) l));
   }
 
-  // ── STYLE layer sub-sources ───────────────────────────────────────────────
-  //
-  // A STYLE layer's pmtiles:// sources are PMTiles layers of their own under the composite id
-  // "{layerId}/sources/{dir}": their archives (bbox extracts) and individually cached tiles live in
-  // {baseTileDirectory}/{layerId}/sources/{dir}/, exactly as a PMTILES layer's live in its
-  // directory.
-
   /** (Re)opens the PMTiles sources of a STYLE layer from its manifest. */
   private void openStyleSources(StyleLayer layer) {
     closeStyleSources(layer.effectiveId());
@@ -113,81 +88,45 @@ public class PmtilesManager {
 
   /** Closes every PMTiles source of a STYLE layer (before its files are replaced or removed). */
   public void closeStyleSources(String layerId) {
-    String prefix = layerId + StyleSource.SEPARATOR;
-    Set<String> ids = new HashSet<>(caches.keySet());
-    ids.addAll(localReaders.keySet());
-    ids.addAll(remoteReaders.keySet());
-    ids.stream().filter(id -> id.startsWith(prefix)).forEach(this::closeLayer);
+    sources.keySet().stream()
+        .filter(id -> id.isSubSource() && id.belongsTo(layerId))
+        .toList()
+        .forEach(this::closeLayer);
   }
 
+  /** Opens what is there now of a PMTiles layer (or STYLE sub-source), replacing what was open. */
   public void initLayer(Layer layer) {
-    String layerId = layer.effectiveId();
+    TileLayerId id = layer.tileLayerId();
     String source = layer.urlTemplate();
-
-    Path layerDir = layerDir(layerId);
-    List<Path> pmtilesFiles = new ArrayList<>(findAllPmtiles(layerDir));
-    caches.put(
-        layerId,
-        new PmtilesTileCache(
-            storage, layerId, () -> tileType(layerId).orElse(PmtilesTileType.MVT)));
-
+    List<Path> archives = new ArrayList<>(findAllPmtiles(storage.layerDir(id)));
+    PmtilesSource opened;
     if (source == null || source.isBlank()) {
-      openLocalReaders(layerId, pmtilesFiles, null);
-      LOGGER.warn("PMTiles layer '{}' has no urlTemplate; no reader opened", layerId);
-      return;
-    }
-
-    if (layer instanceof PmtilesLayer pmtiles && pmtiles.isRemote()) {
-      openLocalReaders(layerId, pmtilesFiles, null);
-      openRemoteReader(layerId, source);
+      LOGGER.warn("PMTiles layer '{}' has no urlTemplate; no reader opened", id);
+      opened = openLocal(id, archives, null, null);
+    } else if (layer instanceof PmtilesLayer pmtiles && pmtiles.isRemote()) {
+      opened = openLocal(id, archives, null, openRemoteReader(id, source));
     } else {
       Path sourcePath = Path.of(source).toAbsolutePath().normalize();
-      pmtilesFiles.removeIf(p -> p.toAbsolutePath().normalize().equals(sourcePath));
+      archives.removeIf(p -> sameFile(p, sourcePath));
       // Kept last so downloaded extracts are consulted before the full archive, but passed as the
       // authoritative path: the layer's declared source decides the layer's tile type.
-      pmtilesFiles.add(sourcePath);
-      openLocalReaders(layerId, pmtilesFiles, sourcePath);
+      archives.add(sourcePath);
+      opened = openLocal(id, archives, sourcePath, null);
     }
+    PmtilesSource previous = sources.put(id, opened);
+    if (previous != null) previous.close();
   }
 
-  public void closeLayer(String layerId) {
-    List<PmtilesReader> locals = localReaders.remove(layerId);
-    if (locals != null) locals.forEach(this::closeReaderSilently);
-    remoteReaders.remove(layerId);
-    caches.remove(layerId);
-    // Re-resolved on the next open: the layer's archives may have changed.
-    layerTileTypes.remove(layerId);
+  public void closeLayer(TileLayerId id) {
+    PmtilesSource previous = sources.remove(id);
+    if (previous != null) previous.close();
   }
 
-  public Optional<TileResult> getTile(String layerId, int z, int x, int y) throws IOException {
-    List<PmtilesReader> locals = localReaders.get(layerId);
-    if (locals != null) {
-      for (PmtilesReader local : locals) {
-        Optional<TileResult> localResult = local.getTile(z, x, y);
-        if (localResult.isPresent() && localResult.get().data().length > 0) {
-          return localResult;
-        }
-      }
-    }
-    PmtilesTileCache cache = caches.get(layerId);
-    if (cache != null) {
-      Optional<TileResult> cached = cache.get(z, x, y);
-      if (cached.isPresent()) return cached;
-    }
-    if (!xyzConfig.isOffline()) {
-      RemotePmtilesReader remote = remoteReaders.get(layerId);
-      if (remote != null) {
-        Optional<TileResult> result = remote.getTile(z, x, y);
-        if (result.isPresent() && cache != null) {
-          PmtilesTileCache target = cache;
-          TileResult tile = result.get();
-          CompletableFuture.runAsync(() -> target.store(z, x, y, tile), cacheWriter);
-        }
-        return result;
-      }
-    }
-
-    return Optional.empty();
+  public Optional<TileResult> getTile(TileLayerId id, int z, int x, int y) throws IOException {
+    PmtilesSource source = sources.get(id);
+    return source == null
+        ? Optional.empty()
+        : source.getTile(z, x, y, xyzConfig.isOffline(), cacheWriter);
   }
 
   /**
@@ -199,7 +138,7 @@ public class PmtilesManager {
     if (!event.contentChanged()) {
       return;
     }
-    closeLayer(event.layerId());
+    closeLayer(TileLayerId.of(event.layerId()));
     closeStyleSources(event.layerId());
     if (event.after() instanceof StyleLayer style) {
       openStyleSources(style);
@@ -219,35 +158,35 @@ public class PmtilesManager {
       cacheWriter.shutdownNow();
       Thread.currentThread().interrupt();
     }
-    localReaders.values().forEach(list -> list.forEach(this::closeReaderSilently));
-    localReaders.clear();
-    remoteReaders.clear();
-    caches.clear();
+    sources.values().forEach(PmtilesSource::close);
+    sources.clear();
   }
 
   /**
-   * Opens every readable archive, settles the layer's tile type, and drops the ones that disagree.
+   * Opens every readable archive, settles the layer's tile type, and drops the ones that disagree:
+   * archives that disagree are refused rather than mixed in — put a raster archive in its own
+   * layer.
    *
    * <p>{@code authoritative} is the layer's configured source archive when it is a local file. Its
    * type wins, so a stray archive left in the layer directory cannot redefine what the layer
    * serves. Without one — a remote-backed layer, or a layer with no source — the first archive
    * opened settles it.
    */
-  private void openLocalReaders(String layerId, List<Path> paths, Path authoritative) {
+  private PmtilesSource openLocal(
+      TileLayerId id, List<Path> paths, Path authoritative, RemotePmtilesReader remote) {
     List<PmtilesReader> opened = new ArrayList<>();
     for (Path path : paths) {
       try {
         opened.add(new PmtilesReader(path));
       } catch (IOException | IllegalArgumentException e) {
-        LOGGER.warn(
-            "Could not open PMTiles for layer '{}' at {}: {}", layerId, path, e.getMessage());
+        LOGGER.warn("Could not open PMTiles for layer '{}' at {}: {}", id, path, e.getMessage());
       }
     }
     if (opened.isEmpty()) {
-      return;
+      return new PmtilesSource(id, List.of(), remote, null, storage);
     }
 
-    PmtilesTileType layerType = settleTileType(layerId, opened, authoritative);
+    PmtilesTileType layerType = settleTileType(opened, authoritative);
 
     List<PmtilesReader> kept = new ArrayList<>();
     for (PmtilesReader reader : opened) {
@@ -255,7 +194,7 @@ public class PmtilesManager {
         kept.add(reader);
         LOGGER.info(
             "Opened local PMTiles reader for layer '{}' ({} tiles): {}",
-            layerId,
+            id,
             reader.tileType(),
             reader.getLocalFile());
       } else {
@@ -263,30 +202,24 @@ public class PmtilesManager {
             "Refusing PMTiles archive {} for layer '{}': it holds {} tiles but the layer serves"
                 + " {}. A layer carries one tile type; give this archive its own layer.",
             reader.getLocalFile(),
-            layerId,
+            id,
             reader.tileType(),
             layerType);
-        closeReaderSilently(reader);
+        PmtilesSource.closeQuietly(reader);
       }
     }
-    if (!kept.isEmpty()) {
-      localReaders.put(layerId, kept);
-    }
+    return new PmtilesSource(id, kept, remote, layerType, storage);
   }
 
   /**
    * The type the layer will serve: the configured source's if it opened, else the first archive's.
    */
-  private PmtilesTileType settleTileType(
-      String layerId, List<PmtilesReader> opened, Path authoritative) {
-    PmtilesTileType layerType =
-        opened.stream()
-            .filter(r -> authoritative != null && sameFile(r.getLocalFile(), authoritative))
-            .findFirst()
-            .orElse(opened.get(0))
-            .tileType();
-    layerTileTypes.put(layerId, layerType);
-    return layerType;
+  private static PmtilesTileType settleTileType(List<PmtilesReader> opened, Path authoritative) {
+    return opened.stream()
+        .filter(r -> authoritative != null && sameFile(r.getLocalFile(), authoritative))
+        .findFirst()
+        .orElse(opened.get(0))
+        .tileType();
   }
 
   private static boolean sameFile(Path a, Path b) {
@@ -298,55 +231,26 @@ public class PmtilesManager {
    * archive only once its header has been fetched. Empty means nothing has reported yet, and
    * callers should fall back rather than guess.
    */
-  public Optional<PmtilesTileType> tileType(String layerId) {
-    PmtilesTileType known = layerTileTypes.get(layerId);
-    if (known != null) {
-      return Optional.of(known);
-    }
-    RemotePmtilesReader remote = remoteReaders.get(layerId);
-    if (remote == null) {
-      return Optional.empty();
-    }
-    Optional<PmtilesTileType> remoteType = remote.tileType();
-    // Remember it so later callers skip the lookup, and so a downloaded extract from this same
-    // source is checked against it.
-    remoteType.ifPresent(type -> layerTileTypes.putIfAbsent(layerId, type));
-    return remoteType;
+  public Optional<PmtilesTileType> tileType(TileLayerId id) {
+    PmtilesSource source = sources.get(id);
+    return source == null ? Optional.empty() : source.tileType();
   }
 
   /**
-   * The JSON metadata of {@code layerId}'s archive: from a local archive when there is one,
-   * otherwise (online) from the remote archive. Empty when none can be read.
+   * The JSON metadata of {@code id}'s archive: from a local archive when there is one, otherwise
+   * (online) from the remote archive. Empty when none can be read.
    */
-  public Optional<byte[]> metadata(String layerId) {
-    List<PmtilesReader> locals = localReaders.get(layerId);
-    if (locals != null) {
-      for (PmtilesReader local : locals) {
-        try {
-          byte[] data = local.metadata();
-          if (data.length > 0) return Optional.of(data);
-        } catch (IOException e) {
-          LOGGER.debug("Metadata of {} unreadable: {}", local.getLocalFile(), e.getMessage());
-        }
-      }
-    }
-    RemotePmtilesReader remote = remoteReaders.get(layerId);
-    if (remote == null || xyzConfig.isOffline()) return Optional.empty();
-    try {
-      return remote.metadata();
-    } catch (IOException e) {
-      LOGGER.debug("Remote metadata of layer '{}' unreadable: {}", layerId, e.getMessage());
-      return Optional.empty();
-    }
+  public Optional<byte[]> metadata(TileLayerId id) {
+    PmtilesSource source = sources.get(id);
+    return source == null ? Optional.empty() : source.metadata(xyzConfig.isOffline());
   }
 
-  /** Extension for individually cached tiles of {@code layerId}, defaulting to vector. */
-  public String cachedTileExtension(String layerId) {
-    return tileType(layerId).orElse(PmtilesTileType.MVT).extension();
+  /** Extension for individually cached tiles of {@code id}, defaulting to vector. */
+  public String cachedTileExtension(TileLayerId id) {
+    return tileType(id).orElse(PmtilesTileType.MVT).extension();
   }
 
-  private void openRemoteReader(String layerId, String sourceUrl) {
-    if (sourceUrl == null || sourceUrl.isBlank()) return;
+  private RemotePmtilesReader openRemoteReader(TileLayerId id, String sourceUrl) {
     // Resolved lazily: a {date} template is probed for the newest published build on first use,
     // not at startup.
     RemotePmtilesReader reader =
@@ -355,28 +259,16 @@ public class PmtilesManager {
             http.client(),
             http.userAgent(),
             xyzConfig.getTileTimeoutSeconds());
-    remoteReaders.put(layerId, reader);
-    LOGGER.info("Opened remote PMTiles reader for layer '{}': {}", layerId, sourceUrl);
+    LOGGER.info("Opened remote PMTiles reader for layer '{}': {}", id, sourceUrl);
+    return reader;
   }
 
-  private List<Path> findAllPmtiles(Path dir) {
+  private static List<Path> findAllPmtiles(Path dir) {
     if (!Files.isDirectory(dir)) return List.of();
     try (Stream<Path> files = Files.list(dir)) {
       return files.filter(p -> p.toString().endsWith(".pmtiles")).collect(Collectors.toList());
     } catch (IOException e) {
       return List.of();
-    }
-  }
-
-  private Path layerDir(String layerId) {
-    return storage.layerDir(layerId);
-  }
-
-  private void closeReaderSilently(PmtilesReader reader) {
-    try {
-      reader.close();
-    } catch (IOException e) {
-      LOGGER.debug("Error closing PmtilesReader", e);
     }
   }
 }

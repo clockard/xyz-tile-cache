@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.pmtiles.PmtilesTileType;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
@@ -63,11 +64,7 @@ class PmtilesLayerTileTypeTest {
                         .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                         .build()),
                 org.mockito.Mockito.mock(
-                    org.lockard.xyztilecache.cache.CacheEvictionService.class)),
-            new org.lockard.xyztilecache.cache.TileLayerResolver(
-                layerStore,
-                new org.lockard.xyztilecache.style.StyleFiles(
-                    configuration, tools.jackson.databind.json.JsonMapper.builder().build())));
+                    org.lockard.xyztilecache.cache.CacheEvictionService.class)));
   }
 
   private static byte[] fixture(String name) throws Exception {
@@ -98,8 +95,8 @@ class PmtilesLayerTileTypeTest {
 
     manager.initLayer(pmtilesLayer("raster"));
 
-    assertThat(manager.tileType("raster")).contains(PmtilesTileType.PNG);
-    assertThat(manager.cachedTileExtension("raster")).isEqualTo("png");
+    assertThat(manager.tileType(TileLayerId.parse("raster"))).contains(PmtilesTileType.PNG);
+    assertThat(manager.cachedTileExtension(TileLayerId.parse("raster"))).isEqualTo("png");
   }
 
   @Test
@@ -108,8 +105,8 @@ class PmtilesLayerTileTypeTest {
 
     manager.initLayer(pmtilesLayer("vector"));
 
-    assertThat(manager.tileType("vector")).contains(PmtilesTileType.MVT);
-    assertThat(manager.cachedTileExtension("vector")).isEqualTo("pbf");
+    assertThat(manager.tileType(TileLayerId.parse("vector"))).contains(PmtilesTileType.MVT);
+    assertThat(manager.cachedTileExtension(TileLayerId.parse("vector"))).isEqualTo("pbf");
   }
 
   @Test
@@ -122,12 +119,13 @@ class PmtilesLayerTileTypeTest {
 
     // Whichever archive opened first sets the layer's type; the other is left out entirely rather
     // than serving tiles of the wrong kind under the same layer.
-    PmtilesTileType settled = manager.tileType("mixed").orElseThrow();
-    assertThat(manager.cachedTileExtension("mixed")).isEqualTo(settled.extension());
+    PmtilesTileType settled = manager.tileType(TileLayerId.parse("mixed")).orElseThrow();
+    assertThat(manager.cachedTileExtension(TileLayerId.parse("mixed")))
+        .isEqualTo(settled.extension());
 
     // Both fixtures hold 0/0/0, so if the refused archive were still in the layer it could answer
     // with the other type. Every tile the layer serves carries the settled type.
-    assertThat(manager.getTile("mixed", 0, 0, 0))
+    assertThat(manager.getTile(TileLayerId.parse("mixed"), 0, 0, 0))
         .hasValueSatisfying(
             tile -> assertThat(tile.contentType()).isEqualTo(settled.contentType()));
   }
@@ -141,41 +139,41 @@ class PmtilesLayerTileTypeTest {
     manager.initLayer(pmtilesLayer("layer-b"));
 
     // The whole point of refusing a mismatch: put the other kind in its own layer.
-    assertThat(manager.tileType("layer-a")).contains(PmtilesTileType.MVT);
-    assertThat(manager.tileType("layer-b")).contains(PmtilesTileType.PNG);
+    assertThat(manager.tileType(TileLayerId.parse("layer-a"))).contains(PmtilesTileType.MVT);
+    assertThat(manager.tileType(TileLayerId.parse("layer-b"))).contains(PmtilesTileType.PNG);
   }
 
   @Test
   void unknownLayer_hasNoTypeAndFallsBackToVector() {
-    assertThat(manager.tileType("never-opened")).isEmpty();
+    assertThat(manager.tileType(TileLayerId.parse("never-opened"))).isEmpty();
     // Callers that must name an extension keep the historical vector default.
-    assertThat(manager.cachedTileExtension("never-opened")).isEqualTo("pbf");
+    assertThat(manager.cachedTileExtension(TileLayerId.parse("never-opened"))).isEqualTo("pbf");
   }
 
   @Test
   void closingALayerForgetsItsType() throws Exception {
     placeArchive("recycled", "a.pmtiles", RASTER_FIXTURE);
     manager.initLayer(pmtilesLayer("recycled"));
-    assertThat(manager.tileType("recycled")).contains(PmtilesTileType.PNG);
+    assertThat(manager.tileType(TileLayerId.parse("recycled"))).contains(PmtilesTileType.PNG);
 
-    manager.closeLayer("recycled");
+    manager.closeLayer(TileLayerId.parse("recycled"));
 
     // Re-resolved on the next open, since the layer's archives may have been replaced.
-    assertThat(manager.tileType("recycled")).isEmpty();
+    assertThat(manager.tileType(TileLayerId.parse("recycled"))).isEmpty();
   }
 
   @Test
   void reopeningAfterSwappingTheArchiveAdoptsTheNewType() throws Exception {
     placeArchive("swapped", "a.pmtiles", VECTOR_FIXTURE);
     manager.initLayer(pmtilesLayer("swapped"));
-    assertThat(manager.tileType("swapped")).contains(PmtilesTileType.MVT);
+    assertThat(manager.tileType(TileLayerId.parse("swapped"))).contains(PmtilesTileType.MVT);
 
-    manager.closeLayer("swapped");
+    manager.closeLayer(TileLayerId.parse("swapped"));
     Files.delete(tempDir.resolve("swapped").resolve("a.pmtiles"));
     placeArchive("swapped", "a.pmtiles", RASTER_FIXTURE);
     manager.initLayer(pmtilesLayer("swapped"));
 
-    assertThat(manager.tileType("swapped")).contains(PmtilesTileType.PNG);
+    assertThat(manager.tileType(TileLayerId.parse("swapped"))).contains(PmtilesTileType.PNG);
   }
 
   @Test
@@ -189,8 +187,8 @@ class PmtilesLayerTileTypeTest {
     manager.initLayer(pmtilesLayer("declared", source));
 
     // The declared source wins: a stray file cannot redefine what the layer serves.
-    assertThat(manager.tileType("declared")).contains(PmtilesTileType.PNG);
-    assertThat(manager.getTile("declared", 0, 0, 0))
+    assertThat(manager.tileType(TileLayerId.parse("declared"))).contains(PmtilesTileType.PNG);
+    assertThat(manager.getTile(TileLayerId.parse("declared"), 0, 0, 0))
         .hasValueSatisfying(tile -> assertThat(tile.contentType()).isEqualTo("image/png"));
   }
 
@@ -204,7 +202,7 @@ class PmtilesLayerTileTypeTest {
 
     manager.initLayer(pmtilesLayer("extracts", source));
 
-    assertThat(manager.tileType("extracts")).contains(PmtilesTileType.PNG);
-    assertThat(manager.getTile("extracts", 0, 0, 0)).isPresent();
+    assertThat(manager.tileType(TileLayerId.parse("extracts"))).contains(PmtilesTileType.PNG);
+    assertThat(manager.getTile(TileLayerId.parse("extracts"), 0, 0, 0)).isPresent();
   }
 }

@@ -15,6 +15,7 @@ import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.LocalLayer;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.mockito.Mockito;
 import tools.jackson.databind.DeserializationFeature;
@@ -80,7 +81,7 @@ class OnlineCacheLoaderTest {
 
   @Test
   void load_returnsBytesFromDiskForLocalLayer() throws Exception {
-    Tile tile = new Tile("local-layer", 1, 2, 3);
+    Tile tile = new Tile(TileLayerId.of("local-layer"), 1, 2, 3);
     File file =
         new File(
             tempDir,
@@ -94,7 +95,7 @@ class OnlineCacheLoaderTest {
 
   @Test
   void load_throwsWithoutHttpFetchWhenLocalLayerMissesTile() {
-    Tile tile = new Tile("local-layer", 1, 2, 99);
+    Tile tile = new Tile(TileLayerId.of("local-layer"), 1, 2, 99);
     assertThatThrownBy(() -> loader.load(tile))
         .isInstanceOf(TileNotFoundException.class)
         .hasMessageContaining("LOCAL");

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.cache.TileLayerResolver;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.StyleLayer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.security.RenderTokenAuthFilter;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -182,20 +183,6 @@ class StyleLayerUnitTest {
   }
 
   @Test
-  void compositeIds() {
-    assertThat(StyleSource.compositeId("chart", "dem")).isEqualTo("chart/sources/dem");
-    assertThat(StyleSource.parseCompositeId("chart/sources/dem"))
-        .hasValueSatisfying(
-            p -> {
-              assertThat(p[0]).isEqualTo("chart");
-              assertThat(p[1]).isEqualTo("dem");
-            });
-    assertThat(StyleSource.parseCompositeId("chart")).isEmpty();
-    assertThat(StyleSource.parseCompositeId("chart/sources/../x")).isEmpty();
-    assertThat(StyleSource.parseCompositeId(null)).isEmpty();
-  }
-
-  @Test
   void resolver_buildsSubSourceLayerFromManifest() {
     LayerStore store = mock(LayerStore.class);
     StyleFiles files = mock(StyleFiles.class);
@@ -219,17 +206,17 @@ class StyleLayerUnitTest {
     when(files.manifest("chart")).thenReturn(Optional.of(manifest));
     var resolver = new TileLayerResolver(store, files);
 
-    var sub = (XyzLayer) resolver.resolve("chart/sources/seascape-vector").orElseThrow();
+    var sub =
+        (XyzLayer)
+            resolver.resolve(TileLayerId.parse("chart/sources/seascape-vector")).orElseThrow();
     assertThat(sub.effectiveId()).isEqualTo("chart/sources/seascape-vector");
     assertThat(sub.tileFileExtension()).isEqualTo("pbf");
     assertThat(sub.effectiveMinZoom()).isEqualTo(4);
     assertThat(sub.maxZoom()).isEqualTo(15);
     assertThat(sub.allowedUsers()).containsExactly("alice");
-    assertThat(resolver.resolve("chart/sources/nope")).isEmpty();
-    assertThat(resolver.resolve("other/sources/x")).isEmpty();
-    assertThat(resolver.resolve("chart")).containsSame(parent);
-    assertThat(StyleSource.ownerId("chart/sources/seascape-vector")).isEqualTo("chart");
-    assertThat(StyleSource.ownerId("plain")).isEqualTo("plain");
+    assertThat(resolver.resolve(TileLayerId.parse("chart/sources/nope"))).isEmpty();
+    assertThat(resolver.resolve(TileLayerId.parse("other/sources/x"))).isEmpty();
+    assertThat(resolver.resolve(TileLayerId.parse("chart"))).containsSame(parent);
   }
 
   @Test

@@ -100,7 +100,7 @@ public class OnlineCacheLoader implements CacheLoader<Tile, byte[]> {
     }
 
     String layerId = layer.effectiveId();
-    LayerRuntimeState state = runtime.state(layerId);
+    LayerRuntimeState state = runtime.state(tile.layerId());
     final var requestStrategy = state.requestStrategy();
     if (requestStrategy == RequestStrategy.PROCEED) {
       return loadOnlineOrStale(tile, fetched, state, staleBytes);

@@ -25,6 +25,7 @@ import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.model.Preload;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 import org.lockard.xyztilecache.tools.PmtilesCli;
@@ -199,17 +200,19 @@ class PmtilesDownloaderTest {
 
   @Test
   void extractPath_sanitizesSpecialChars() {
-    assertThat(PmtilesDownloader.extractPath(storage(), "layer", "my region/2024"))
+    assertThat(
+            PmtilesDownloader.extractPath(storage(), TileLayerId.parse("layer"), "my region/2024"))
         .isEqualTo(tempDir.resolve("layer/my_region_2024.pmtiles"));
     // A sub-source's extract is in its own directory under the STYLE layer's; a name cannot
     // leave the directory.
-    assertThat(PmtilesDownloader.extractPath(storage(), "s/sources/pm", "../../x"))
+    assertThat(
+            PmtilesDownloader.extractPath(storage(), TileLayerId.parse("s/sources/pm"), "../../x"))
         .isEqualTo(tempDir.resolve("s/sources/pm/.._.._x.pmtiles"));
   }
 
   @Test
   void extractPath_safeCharsUnchanged() {
-    assertThat(PmtilesDownloader.extractPath(storage(), "layer", "region-A.1"))
+    assertThat(PmtilesDownloader.extractPath(storage(), TileLayerId.parse("layer"), "region-A.1"))
         .isEqualTo(tempDir.resolve("layer/region-A.1.pmtiles"));
   }
 
@@ -316,7 +319,7 @@ class PmtilesDownloaderTest {
     Files.createFile(release);
 
     assertThat(first.get(30, TimeUnit.SECONDS))
-        .isEqualTo(PmtilesDownloader.extractPath(storage(), "test-layer", "one"))
+        .isEqualTo(PmtilesDownloader.extractPath(storage(), TileLayerId.parse("test-layer"), "one"))
         .exists();
     assertThat(second.get(30, TimeUnit.SECONDS)).exists();
     assertThat(third.get(30, TimeUnit.SECONDS)).exists();

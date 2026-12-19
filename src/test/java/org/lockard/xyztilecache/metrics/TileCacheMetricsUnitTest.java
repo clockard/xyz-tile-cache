@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.cache.LayerRuntimeState;
 import org.lockard.xyztilecache.model.Layer;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.TileInventoryStore;
 
@@ -47,7 +48,7 @@ class TileCacheMetricsUnitTest {
             null);
 
     when(layerStore.getLayers()).thenReturn(Map.of("osm", osm));
-    osmState = runtime.state("osm");
+    osmState = runtime.state(TileLayerId.parse("osm"));
 
     org.lockard.xyztilecache.config.XyzConfiguration inventoryConfig =
         new org.lockard.xyztilecache.config.XyzConfiguration();
@@ -87,7 +88,7 @@ class TileCacheMetricsUnitTest {
 
   @Test
   void onLayerChanged_addedRegistersGauges_removedUnregisters() {
-    LayerRuntimeState newState = runtime.state("new");
+    LayerRuntimeState newState = runtime.state(TileLayerId.parse("new"));
 
     metrics.onLayerChanged(TestLayers.added("new"));
     assertThat(registry.find(TileCacheMetrics.CACHED_TILES).tag("layer", "new").gauge())

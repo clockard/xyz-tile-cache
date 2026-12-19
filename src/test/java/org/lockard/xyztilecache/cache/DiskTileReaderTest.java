@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.lockard.xyztilecache.TestLayers;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.Tile;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.model.XyzLayer;
 import org.lockard.xyztilecache.store.LayerStore;
 import tools.jackson.databind.DeserializationFeature;
@@ -83,7 +84,7 @@ class DiskTileReaderTest {
     } catch (java.io.IOException e) {
       throw new java.io.UncheckedIOException(e);
     }
-    return new Tile("test", 1, 2, 3);
+    return new Tile(TileLayerId.of("test"), 1, 2, 3);
   }
 
   @Test

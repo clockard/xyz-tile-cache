@@ -5,17 +5,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.lockard.xyztilecache.store.TileInventoryStore;
-import org.lockard.xyztilecache.style.StyleSource;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * The on-disk tile layout, {@code {base}/{tileLayerId}/{z}/{x}/{y}.{ext}}, and the one way tiles
- * are written to it. A tile layer id may be a STYLE layer's sub-source ({@code
- * {id}/sources/{dir}}): its tiles live under the STYLE layer's directory and count toward it.
+ * The on-disk tile layout, {@code {base}/{tileLayerDir}/{z}/{x}/{y}.{ext}}, and the one way tiles
+ * are written to it. A tile layer may be a STYLE layer's sub-source ({@link TileLayerId#dirIn}):
+ * its tiles live under the STYLE layer's directory and count toward it.
  */
 @Component
 public class TileStorage {
@@ -40,12 +40,17 @@ public class TileStorage {
     return Path.of(configuration.getBaseTileDirectory());
   }
 
-  /** The directory of a layer (or of a STYLE layer's sub-source). */
-  public Path layerDir(String tileLayerId) {
-    return baseDir().resolve(tileLayerId);
+  /** The directory of a configured layer. */
+  public Path layerDir(String layerId) {
+    return baseDir().resolve(layerId);
   }
 
-  public Path tileFile(String tileLayerId, int z, int x, int y, String ext) {
+  /** The directory of a tile layer: a configured layer's, or a STYLE sub-source's inside it. */
+  public Path layerDir(TileLayerId tileLayerId) {
+    return tileLayerId.dirIn(baseDir());
+  }
+
+  public Path tileFile(TileLayerId tileLayerId, int z, int x, int y, String ext) {
     return layerDir(tileLayerId)
         .resolve(String.valueOf(z))
         .resolve(String.valueOf(x))
@@ -56,7 +61,7 @@ public class TileStorage {
    * The stored file of a tile: under {@code ext}, else under {@code png}, where tiles of every
    * format were stored before layers had their own extension.
    */
-  public Optional<Path> findTile(String tileLayerId, int z, int x, int y, String ext) {
+  public Optional<Path> findTile(TileLayerId tileLayerId, int z, int x, int y, String ext) {
     Path preferred = tileFile(tileLayerId, z, x, y, ext);
     if (Files.exists(preferred)) return Optional.of(preferred);
     if (ext.equals("png")) return Optional.empty();
@@ -70,7 +75,7 @@ public class TileStorage {
    *
    * @return whether the tile was written
    */
-  public boolean write(String tileLayerId, Path file, byte[] data) {
+  public boolean write(TileLayerId tileLayerId, Path file, byte[] data) {
     if (FileOps.lowOnSpace(baseDir(), configuration.getMinFreeDiskBytes())) {
       LOGGER.warn(
           "Free disk space is below the minimum ({} MB); tile {} not stored.",
@@ -85,7 +90,7 @@ public class TileStorage {
       // tileExpirationMinutes (weather radar) grows without bound.
       long previousSize = TileInventoryStore.sizeOrMissing(file);
       Files.write(file, data);
-      String ownerId = StyleSource.ownerId(tileLayerId);
+      String ownerId = tileLayerId.owner();
       inventory.recordWrite(
           ownerId, previousSize < 0 ? 1 : 0, data.length - Math.max(previousSize, 0));
       eviction.afterWrite(ownerId);
