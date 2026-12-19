@@ -28,7 +28,10 @@ class ConversionFailureMessageTest {
     inventory.init();
     return new PmtilesUploadService(
         configuration,
-        new org.lockard.xyztilecache.cache.TileStorage(configuration, inventory, null),
+        new org.lockard.xyztilecache.cache.TileStorage(
+            configuration,
+            inventory,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.CacheEvictionService.class)),
         converter,
         null,
         inventory,

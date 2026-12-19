@@ -126,7 +126,7 @@ public class TileWriter {
     }
   }
 
-  protected Path toPath(final Tile tile) {
+  Path toPath(final Tile tile) {
     var layer = resolver.resolve(tile.layerId()).orElse(null);
     String ext = layer != null ? layer.tileFileExtension() : "png";
     return storage.tileFile(tile.layerId(), tile.z(), tile.x(), tile.y(), ext);

@@ -53,10 +53,17 @@ class OnlineCacheLoaderTest {
             tileWriter,
             new LayerRuntimeRegistry(),
             new SimpleMeterRegistry(),
-            new TileLayerResolver(layerStore, null),
+            new TileLayerResolver(
+                layerStore,
+                new org.lockard.xyztilecache.style.StyleFiles(
+                    configuration, tools.jackson.databind.json.JsonMapper.builder().build())),
             throttle,
             new org.lockard.xyztilecache.service.HttpFetcher(configuration, throttle),
-            new TileStorage(configuration, null, null));
+            new TileStorage(
+                configuration,
+                org.mockito.Mockito.mock(org.lockard.xyztilecache.store.TileInventoryStore.class),
+                org.mockito.Mockito.mock(
+                    org.lockard.xyztilecache.cache.CacheEvictionService.class)));
   }
 
   @AfterEach

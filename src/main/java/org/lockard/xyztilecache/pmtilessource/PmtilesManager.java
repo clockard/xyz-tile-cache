@@ -62,7 +62,6 @@ public class PmtilesManager {
 
   private final ExecutorService cacheWriter = Executors.newVirtualThreadPerTaskExecutor();
 
-  /** Null in unit tests that need no STYLE layers. */
   private final StyleFiles styleFiles;
 
   private final HttpFetcher http;
@@ -107,7 +106,6 @@ public class PmtilesManager {
   /** (Re)opens the PMTiles sources of a STYLE layer from its manifest. */
   private void openStyleSources(StyleLayer layer) {
     closeStyleSources(layer.effectiveId());
-    if (styleFiles == null) return;
     styleFiles
         .manifest(layer.effectiveId())
         .ifPresent(m -> m.tileLayers(layer, true).forEach(this::initLayer));

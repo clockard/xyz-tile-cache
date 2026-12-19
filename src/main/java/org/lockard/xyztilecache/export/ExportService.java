@@ -161,35 +161,12 @@ public class ExportService {
 
   /**
    * Enqueues an export job and returns its initial status. The job runs asynchronously; callers
-   * poll {@link #getJob(String)} until the status transitions to DONE or FAILED.
-   */
-  public ExportJobStatus submit(
-      List<Layer> layers, BoundingBox bbox, Integer minZoom, Integer maxZoom, String ownerName)
-      throws IOException {
-    return submit(layers, bbox, minZoom, maxZoom, TileArchiveExporter.Format.ZIP, ownerName);
-  }
-
-  /**
-   * As {@link #submit(List, BoundingBox, Integer, Integer, String)} in a package format: a zip in
+   * poll {@link #getJob(String)} until the status transitions to DONE or FAILED. Formats: a zip in
    * this cache's own layout, or one MBTiles / PMTiles file per layer (a single layer downloads as
-   * that file, several as a zip of them).
+   * that file, several as a zip of them); {@code extras} (zip format only) is package content
+   * beyond the layers.
    */
-  public ExportJobStatus submit(
-      List<Layer> layers,
-      BoundingBox bbox,
-      Integer minZoom,
-      Integer maxZoom,
-      TileArchiveExporter.Format format,
-      String ownerName)
-      throws IOException {
-    return submit(layers, bbox, minZoom, maxZoom, format, List.of(), ownerName);
-  }
-
-  /**
-   * As {@link #submit(List, BoundingBox, Integer, Integer, TileArchiveExporter.Format, String)},
-   * with extra package content (zip format only).
-   */
-  public ExportJobStatus submit(
+  ExportJobStatus submit(
       List<Layer> layers,
       BoundingBox bbox,
       Integer minZoom,

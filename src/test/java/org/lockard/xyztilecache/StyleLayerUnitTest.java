@@ -231,8 +231,6 @@ class StyleLayerUnitTest {
     assertThat(resolver.resolve("chart")).containsSame(parent);
     assertThat(StyleSource.ownerId("chart/sources/seascape-vector")).isEqualTo("chart");
     assertThat(StyleSource.ownerId("plain")).isEqualTo("plain");
-    assertThat(new TileLayerResolver(store, null).resolve("chart/sources/seascape-vector"))
-        .isEmpty();
   }
 
   @Test

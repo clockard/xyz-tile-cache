@@ -9,23 +9,23 @@ import org.lockard.xyztilecache.model.BoundingBox;
 /** Command lines for the {@code pmtiles} CLI, with their arguments validated. */
 public final class PmtilesCli {
 
-  public static final String COMMAND = "pmtiles";
-
   private PmtilesCli() {}
 
   /**
    * {@code pmtiles extract} of {@code bbox} (zooms {@code minZoom}..{@code maxZoom}) from {@code
    * source} (a local archive or an http(s) URL) into {@code output}.
+   *
+   * @param command the CLI ({@code xyz.pmtilesCommand})
    */
   public static ProcessBuilder extract(
-      String source, Path output, BoundingBox bbox, int minZoom, int maxZoom) {
+      String command, String source, Path output, BoundingBox bbox, int minZoom, int maxZoom) {
     requireValidBoundingBox(bbox);
     requireValidMaxZoom(maxZoom);
     if (minZoom < 0 || minZoom > maxZoom) {
       throw new IllegalArgumentException("minZoom out of supported range");
     }
     List<String> cmd = new ArrayList<>();
-    cmd.add(COMMAND);
+    cmd.add(command);
     cmd.add("extract");
     cmd.add(source);
     cmd.add(safePathArg(output.toAbsolutePath().normalize()));

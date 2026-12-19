@@ -60,14 +60,15 @@ public class TileRenderer {
             .connectTimeout(Duration.ofSeconds(Math.max(1, configuration.getTileTimeoutSeconds())))
             .build();
     XyzConfiguration.Render render = configuration.getRender();
+    // A weight of 0 (memoryCacheBytes <= 0) keeps nothing: each entry is evicted on insert, on the
+    // calling thread, so it is never served.
     this.memoryCache =
-        render.getMemoryCacheBytes() > 0
-            ? Caffeine.newBuilder()
-                .maximumWeight(render.getMemoryCacheBytes())
-                .weigher((String k, TileResult v) -> v.data().length + k.length())
-                .expireAfterWrite(Duration.ofSeconds(Math.max(1, render.getMaxAgeSeconds())))
-                .build()
-            : null;
+        Caffeine.newBuilder()
+            .executor(Runnable::run)
+            .maximumWeight(Math.max(0, render.getMemoryCacheBytes()))
+            .weigher((String k, TileResult v) -> v.data().length + k.length())
+            .expireAfterWrite(Duration.ofSeconds(Math.max(1, render.getMaxAgeSeconds())))
+            .build();
   }
 
   public Optional<TileResult> render(Layer layer, Request request, int z, int x, int y)
@@ -94,10 +95,8 @@ public class TileRenderer {
             + x
             + "/"
             + y;
-    if (memoryCache != null) {
-      TileResult hit = memoryCache.getIfPresent(key);
-      if (hit != null) return Optional.of(hit);
-    }
+    TileResult hit = memoryCache.getIfPresent(key);
+    if (hit != null) return Optional.of(hit);
 
     LayerRuntimeState state = stateFor(layer);
     if (state.requestStrategy() == Layer.RequestStrategy.BLOCK) {
@@ -138,7 +137,7 @@ public class TileRenderer {
     String contentType =
         response.headers().firstValue("Content-Type").orElse(contentTypeFor(request.format()));
     TileResult result = new TileResult(response.body(), false, contentType);
-    if (memoryCache != null) memoryCache.put(key, result);
+    memoryCache.put(key, result);
     return Optional.of(result);
   }
 
@@ -204,7 +203,6 @@ public class TileRenderer {
 
   private void evict(String layerId) {
     runtime.resetRenderState(layerId);
-    if (memoryCache == null) return;
     String prefix = layerId + "/";
     memoryCache.asMap().keySet().removeIf(k -> k.startsWith(prefix));
   }

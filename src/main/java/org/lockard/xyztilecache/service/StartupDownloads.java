@@ -35,18 +35,10 @@ public class StartupDownloads {
   private final LayerStore layerStore;
   private final PreloadService preloadService;
   private final PmtilesDownloader pmtilesDownloader;
-  private ApplicationEventPublisher eventPublisher;
-
-  /** Optional so tests can build the application without a context. */
-  @org.springframework.beans.factory.annotation.Autowired(required = false)
-  void setEventPublisher(ApplicationEventPublisher eventPublisher) {
-    this.eventPublisher = eventPublisher;
-  }
+  private final ApplicationEventPublisher eventPublisher;
 
   private void initDownloadFinished(Layer layer, int zoom, Instant dataTime) {
-    if (eventPublisher != null) {
-      eventPublisher.publishEvent(new InitDownloadFinishedEvent(layer, zoom, dataTime));
-    }
+    eventPublisher.publishEvent(new InitDownloadFinishedEvent(layer, zoom, dataTime));
   }
 
   public StartupDownloads(
@@ -54,7 +46,9 @@ public class StartupDownloads {
       final TileStorage storage,
       final LayerStore layerStore,
       final PreloadService preloadService,
-      final PmtilesDownloader pmtilesDownloader) {
+      final PmtilesDownloader pmtilesDownloader,
+      final ApplicationEventPublisher eventPublisher) {
+    this.eventPublisher = eventPublisher;
     this.configuration = configuration;
     this.storage = storage;
     this.layerStore = layerStore;

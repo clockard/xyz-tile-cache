@@ -16,7 +16,6 @@ import org.lockard.xyztilecache.service.TileJsonService;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,14 +32,14 @@ public class VectorTilesConnector implements SourceConnector {
   private final TileSourceHandler tiles;
   private final TileJsonService tileJson;
   private final XyzConfiguration configuration;
-  private final ObjectProvider<PreloadService> preloads;
+  private final PreloadService preloads;
 
   public VectorTilesConnector(
       LayerStore layerStore,
       TileSourceHandler tiles,
       TileJsonService tileJson,
       XyzConfiguration configuration,
-      ObjectProvider<PreloadService> preloads) {
+      PreloadService preloads) {
     this.layerStore = layerStore;
     this.tiles = tiles;
     this.tileJson = tileJson;
@@ -164,8 +163,7 @@ public class VectorTilesConnector implements SourceConnector {
         area.vectorLayerId() == null ? null : layerStore.getLayers().get(area.vectorLayerId());
     return layer instanceof PmtilesLayer pmtiles
         && pmtiles.isRemote()
-        && !configuration.isOffline()
-        && preloads.getIfAvailable() != null;
+        && !configuration.isOffline();
   }
 
   /** The zoom the area's tiles are read at. */
@@ -186,15 +184,13 @@ public class VectorTilesConnector implements SourceConnector {
     if (!downloadsAsExtract(area)) return Optional.empty();
     int zoom = harvestZoom(area);
     Preload preload =
-        preloads
-            .getObject()
-            .submit(
-                area.name(),
-                VectorTileReader.box(area.bbox()),
-                zoom,
-                Set.of(area.vectorLayerId()),
-                area.allowedUsers(),
-                area.allowedGroups());
+        preloads.submit(
+            area.name(),
+            VectorTileReader.box(area.bbox()),
+            zoom,
+            Set.of(area.vectorLayerId()),
+            area.allowedUsers(),
+            area.allowedGroups());
     if (preload == null) {
       throw new IllegalArgumentException(
           "Layer '" + area.vectorLayerId() + "' cannot be downloaded.");

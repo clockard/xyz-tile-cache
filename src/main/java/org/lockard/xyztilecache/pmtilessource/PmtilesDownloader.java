@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.lockard.xyztilecache.cache.TileStorage;
+import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.model.BoundingBox;
 import org.lockard.xyztilecache.model.PmtilesLayer;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -38,6 +39,7 @@ public class PmtilesDownloader {
   private final LayerStore layerStore;
   private final TileInventoryStore inventory;
   private final PmtilesSourceUrls sourceUrls;
+  private final XyzConfiguration configuration;
 
   /**
    * The queue. One thread, because an extract is a long download; its own, because on the common
@@ -54,7 +56,9 @@ public class PmtilesDownloader {
       TileStorage storage,
       LayerStore layerStore,
       TileInventoryStore inventory,
-      PmtilesSourceUrls sourceUrls) {
+      PmtilesSourceUrls sourceUrls,
+      XyzConfiguration configuration) {
+    this.configuration = configuration;
     this.storage = storage;
     this.sourceUrls = sourceUrls;
     this.layerStore = layerStore;
@@ -275,11 +279,16 @@ public class PmtilesDownloader {
     }
   }
 
-  protected ProcessBuilder buildProcess(
-      BoundingBox bbox, int maxZoom, PmtilesLayer layer, Path outputPath) {
+  ProcessBuilder buildProcess(BoundingBox bbox, int maxZoom, PmtilesLayer layer, Path outputPath) {
     // A job's maxZoom covers all its layers; the extract must not be asked for zoom levels beyond
     // this archive's own.
     int zoom = Math.min(PmtilesCli.requireValidMaxZoom(maxZoom), layer.maxZoom());
-    return PmtilesCli.extract(sourceUrls.resolve(layer.urlTemplate()), outputPath, bbox, 0, zoom);
+    return PmtilesCli.extract(
+        configuration.getPmtilesCommand(),
+        sourceUrls.resolve(layer.urlTemplate()),
+        outputPath,
+        bbox,
+        0,
+        zoom);
   }
 }

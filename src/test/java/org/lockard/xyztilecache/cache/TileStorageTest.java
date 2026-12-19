@@ -26,7 +26,11 @@ class TileStorageTest {
     config.setMinFreeDiskBytes(0);
     inventory = new TileInventoryStore(config, JsonMapper.builder().build());
     inventory.init();
-    storage = new TileStorage(config, inventory, null);
+    storage =
+        new TileStorage(
+            config,
+            inventory,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.CacheEvictionService.class));
   }
 
   @AfterEach

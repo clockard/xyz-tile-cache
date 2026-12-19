@@ -43,8 +43,15 @@ class DiskTileReaderTest {
     loader =
         new DiskTileReader(
             configuration,
-            new TileStorage(configuration, null, null),
-            new TileLayerResolver(layerStore, null));
+            new TileStorage(
+                configuration,
+                org.mockito.Mockito.mock(org.lockard.xyztilecache.store.TileInventoryStore.class),
+                org.mockito.Mockito.mock(
+                    org.lockard.xyztilecache.cache.CacheEvictionService.class)),
+            new TileLayerResolver(
+                layerStore,
+                new org.lockard.xyztilecache.style.StyleFiles(
+                    configuration, tools.jackson.databind.json.JsonMapper.builder().build())));
   }
 
   @AfterEach

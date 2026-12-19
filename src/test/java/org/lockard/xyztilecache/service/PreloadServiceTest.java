@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lockard.xyztilecache.LayerProps;
 import org.lockard.xyztilecache.TestLayers;
+import org.lockard.xyztilecache.cache.TileAccessRecorder;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.handler.RasterTileHandler;
@@ -36,10 +37,14 @@ import org.lockard.xyztilecache.model.Preload;
 import org.lockard.xyztilecache.model.PreloadProgress;
 import org.lockard.xyztilecache.model.Tile;
 import org.lockard.xyztilecache.pmtilessource.PmtilesDownloader;
+import org.lockard.xyztilecache.pmtilessource.PmtilesManager;
 import org.lockard.xyztilecache.store.InstanceRegistry;
 import org.lockard.xyztilecache.store.LayerStore;
 import org.lockard.xyztilecache.store.PreloadStore;
+import org.lockard.xyztilecache.style.ProtomapsFlavors;
 import org.lockard.xyztilecache.style.StyleFiles;
+import org.lockard.xyztilecache.style.StyleTileHandler;
+import org.lockard.xyztilecache.style.TileRenderer;
 import org.mockito.ArgumentCaptor;
 
 class PreloadServiceTest {
@@ -72,14 +77,24 @@ class PreloadServiceTest {
     service =
         new PreloadService(
             layerStore,
-            new TileService(new RasterTileHandler(tileCache), null, null, null, null),
-            new TileStorage(configuration, null, null),
+            new TileService(
+                new RasterTileHandler(tileCache, mock(TileAccessRecorder.class)),
+                mock(PmtilesManager.class),
+                mock(StyleTileHandler.class),
+                mock(ProtomapsFlavors.class),
+                mock(TileRenderer.class)),
+            new TileStorage(
+                configuration,
+                org.mockito.Mockito.mock(org.lockard.xyztilecache.store.TileInventoryStore.class),
+                org.mockito.Mockito.mock(
+                    org.lockard.xyztilecache.cache.CacheEvictionService.class)),
             preloadStore,
             pmtilesDownloader,
             new SimpleMeterRegistry(),
             configuration,
             styleFiles,
-            instances);
+            instances,
+            event -> {});
     service.registerMetrics();
   }
 

@@ -29,7 +29,6 @@ import org.lockard.xyztilecache.store.PreloadStore;
 import org.lockard.xyztilecache.tools.FileOps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -53,13 +52,9 @@ public class GeocoderBuildService {
   private final GazetteerPipeline pipeline;
   private final OsmExtractFiles files;
   private final InstanceRegistry instances;
-  private ObjectProvider<PreloadStore> preloadStore;
 
   /** Where preloads are recorded, to catch one that finished before its area was stored. */
-  @org.springframework.beans.factory.annotation.Autowired
-  void setPreloadStore(ObjectProvider<PreloadStore> preloadStore) {
-    this.preloadStore = preloadStore;
-  }
+  private final PreloadStore preloadStore;
 
   private final ExecutorService executor =
       Executors.newSingleThreadExecutor(
@@ -109,7 +104,9 @@ public class GeocoderBuildService {
       GeocoderSources sources,
       GazetteerPipeline pipeline,
       OsmExtractFiles files,
-      InstanceRegistry instances) {
+      InstanceRegistry instances,
+      PreloadStore preloadStore) {
+    this.preloadStore = preloadStore;
     this.instances = instances;
     this.configuration = configuration;
     this.store = store;
@@ -371,9 +368,7 @@ public class GeocoderBuildService {
       throw new IllegalArgumentException(
           "preloadId is only for a source that reads a preload's tiles (VECTOR_TILES).");
     }
-    PreloadStore preloadsOnDisk = preloadStore == null ? null : preloadStore.getIfAvailable();
-    Preload preload =
-        preloadsOnDisk == null ? null : preloadsOnDisk.findById(preloadId).orElse(null);
+    Preload preload = preloadStore.findById(preloadId).orElse(null);
     if (preload == null) {
       throw new IllegalArgumentException("preloadId: no preload '" + preloadId + "'.");
     }
@@ -432,9 +427,8 @@ public class GeocoderBuildService {
    * of a preload that another instance ran.
    */
   private void settleWaiting(GeocoderArea a) {
-    PreloadStore preloadsOnDisk = preloadStore == null ? null : preloadStore.getIfAvailable();
-    if (preloadsOnDisk == null || !waitsHere(a)) return;
-    Optional<Preload> preload = preloadsOnDisk.findById(a.preloadId());
+    if (!waitsHere(a)) return;
+    Optional<Preload> preload = preloadStore.findById(a.preloadId());
     if (preload.isPresent()) {
       settle(a, preload.get());
     } else {

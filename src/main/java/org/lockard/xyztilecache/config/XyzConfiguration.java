@@ -33,6 +33,9 @@ public class XyzConfiguration {
 
   private int preloadConcurrency = 4;
 
+  /** The {@code pmtiles} CLI, which extracts areas of PMTiles archives. */
+  private String pmtilesCommand = "pmtiles";
+
   /** How often the tile inventory is written to disk, when anything changed. */
   private int inventoryFlushSeconds = 30;
 
@@ -81,6 +84,14 @@ public class XyzConfiguration {
 
   public void setImportDirectory(String importDirectory) {
     this.importDirectory = importDirectory;
+  }
+
+  public String getPmtilesCommand() {
+    return pmtilesCommand;
+  }
+
+  public void setPmtilesCommand(String pmtilesCommand) {
+    this.pmtilesCommand = pmtilesCommand;
   }
 
   public long getMinFreeDiskBytes() {

@@ -167,7 +167,10 @@ class RasterTileHandlerTest {
     Layer layer = testLayer();
     when(cache.get(new Tile("test", 1, 2, 3))).thenReturn(jpegBytes);
 
-    RasterTileHandler handler = new RasterTileHandler(cache);
+    RasterTileHandler handler =
+        new RasterTileHandler(
+            cache,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.TileAccessRecorder.class));
     Optional<TileResult> result = handler.getTile(layer, 3, 1, 2);
 
     assertThat(result).isPresent();
@@ -183,7 +186,10 @@ class RasterTileHandlerTest {
     TileSourceException cause = new TileSourceException("HTTP 500", null);
     when(cache.get(new Tile("test", 1, 2, 3))).thenThrow(new CompletionException(cause));
 
-    RasterTileHandler handler = new RasterTileHandler(cache);
+    RasterTileHandler handler =
+        new RasterTileHandler(
+            cache,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.TileAccessRecorder.class));
 
     assertThatThrownBy(() -> handler.getTile(layer, 3, 1, 2)).isSameAs(cause);
   }
@@ -195,7 +201,10 @@ class RasterTileHandlerTest {
     Layer layer = testLayer();
     when(cache.get(new Tile("test", 1, 2, 3))).thenThrow(new TileNotFoundException("404"));
 
-    RasterTileHandler handler = new RasterTileHandler(cache);
+    RasterTileHandler handler =
+        new RasterTileHandler(
+            cache,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.TileAccessRecorder.class));
 
     assertThatThrownBy(() -> handler.getTile(layer, 3, 1, 2))
         .isInstanceOf(TileNotFoundException.class);
