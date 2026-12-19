@@ -107,11 +107,7 @@ class LayerController {
     if (v[0] < -180 || v[2] > 180 || v[1] < -90 || v[3] > 90 || v[0] >= v[2] || v[1] >= v[3]) {
       throw new IllegalArgumentException("bbox is out of range or empty");
     }
-    BoundingBox bbox = new BoundingBox();
-    bbox.setWest(v[0]);
-    bbox.setSouth(v[1]);
-    bbox.setEast(v[2]);
-    bbox.setNorth(v[3]);
+    BoundingBox bbox = BoundingBox.of(v[0], v[1], v[2], v[3]);
     return bbox;
   }
 

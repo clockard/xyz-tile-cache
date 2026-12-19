@@ -77,8 +77,7 @@ public class GeocoderPackage implements PackageSection {
       GeocoderArea.GeoBox box =
           bbox == null
               ? null
-              : new GeocoderArea.GeoBox(
-                  bbox.getWest(), bbox.getSouth(), bbox.getEast(), bbox.getNorth());
+              : new GeocoderArea.GeoBox(bbox.west(), bbox.south(), bbox.east(), bbox.north());
       return geocoder.readableAreas(auth).stream()
           .filter(a -> box == null || (a.bbox() != null && box.covers(a.bbox())))
           .toList();

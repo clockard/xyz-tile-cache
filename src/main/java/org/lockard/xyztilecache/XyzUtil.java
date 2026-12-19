@@ -20,19 +20,19 @@ public class XyzUtil {
     }
   }
 
-  /** One {@link TileRange} per zoom level from 0 through {@code bbox.getMaxZoom()} inclusive. */
+  /** One {@link TileRange} per zoom level from 0 through {@code bbox.maxZoom()} inclusive. */
   public static List<TileRange> calculateBboxRanges(BoundingBox bbox) {
     List<TileRange> ranges = new ArrayList<>();
-    for (int i = 0; i <= bbox.getMaxZoom(); i++) {
+    for (int i = 0; i <= bbox.maxZoom(); i++) {
       ranges.add(calculateTileRange(bbox, i));
     }
     return ranges;
   }
 
   public static TileRange calculateTileRange(BoundingBox bbox, int zoom) {
-    Point upperLeft = getTileNumber(bbox.getNorth(), bbox.getWest(), zoom);
-    Point lowerLeft = getTileNumber(bbox.getSouth(), bbox.getWest(), zoom);
-    Point upperRight = getTileNumber(bbox.getNorth(), bbox.getEast(), zoom);
+    Point upperLeft = getTileNumber(bbox.north(), bbox.west(), zoom);
+    Point lowerLeft = getTileNumber(bbox.south(), bbox.west(), zoom);
+    Point upperRight = getTileNumber(bbox.north(), bbox.east(), zoom);
     return new TileRange(zoom, upperLeft.x, upperRight.x, upperLeft.y, lowerLeft.y);
   }
 

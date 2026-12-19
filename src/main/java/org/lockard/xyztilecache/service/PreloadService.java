@@ -181,13 +181,7 @@ public class PreloadService {
     Preload preload = new Preload();
     preload.setId(UUID.randomUUID().toString());
     preload.setName(displayName(name, boundingBox, maxZoom));
-    // A copy: the job's max zoom is set on it, and the caller's object stays as it was.
-    BoundingBox jobBox = new BoundingBox();
-    jobBox.setWest(boundingBox.getWest());
-    jobBox.setSouth(boundingBox.getSouth());
-    jobBox.setEast(boundingBox.getEast());
-    jobBox.setNorth(boundingBox.getNorth());
-    jobBox.setMaxZoom(maxZoom);
+    BoundingBox jobBox = boundingBox.withMaxZoom(maxZoom);
     preload.setBoundingBox(jobBox);
     preload.setMaxZoom(maxZoom);
     preload.setLayers(List.copyOf(validLayers));
@@ -646,10 +640,10 @@ public class PreloadService {
     return String.format(
         Locale.US,
         "bbox_%.4f_%.4f_%.4f_%.4f_z%d",
-        bbox.getWest(),
-        bbox.getSouth(),
-        bbox.getEast(),
-        bbox.getNorth(),
+        bbox.west(),
+        bbox.south(),
+        bbox.east(),
+        bbox.north(),
         maxZoom);
   }
 }

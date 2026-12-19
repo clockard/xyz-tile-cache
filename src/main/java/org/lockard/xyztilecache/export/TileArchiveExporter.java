@@ -97,7 +97,7 @@ public class TileArchiveExporter {
     requireExportable(layer, format);
     int start = minZoom != null ? Math.max(0, minZoom) : 0;
     int end = layer.maxZoom();
-    if (bbox != null) end = Math.min(end, bbox.getMaxZoom());
+    if (bbox != null) end = Math.min(end, bbox.maxZoom());
     if (maxZoom != null) end = Math.min(end, maxZoom);
     int lastZoom = end;
     Map<Integer, XyzUtil.TileRange> ranges = new java.util.HashMap<>();
@@ -233,7 +233,7 @@ public class TileArchiveExporter {
       double[] bounds =
           bbox == null
               ? WORLD
-              : new double[] {bbox.getWest(), bbox.getSouth(), bbox.getEast(), bbox.getNorth()};
+              : new double[] {bbox.west(), bbox.south(), bbox.east(), bbox.north()};
       int minZ = count == 0 ? 0 : minZoom;
       int maxZ = count == 0 ? 0 : maxZoom;
       String name = layer.name() != null ? layer.name() : layer.effectiveId();

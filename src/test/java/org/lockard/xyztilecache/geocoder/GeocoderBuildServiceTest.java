@@ -347,11 +347,7 @@ class GeocoderBuildServiceTest {
 
   private static Preload preload(
       String id, String name, int maxZoom, List<String> layers, List<String> users) {
-    BoundingBox bbox = new BoundingBox();
-    bbox.setWest(9.9);
-    bbox.setSouth(49.9);
-    bbox.setEast(10.1);
-    bbox.setNorth(50.1);
+    BoundingBox bbox = BoundingBox.of(9.9, 49.9, 10.1, 50.1);
     Preload p = new Preload();
     p.setId(id);
     p.setName(name);
@@ -645,7 +641,7 @@ class GeocoderBuildServiceTest {
             org.mockito.ArgumentMatchers.eq(java.util.Set.of("protomaps")),
             any(),
             any());
-    assertThat(bbox.getValue().getWest()).isEqualTo(BOX.west());
+    assertThat(bbox.getValue().west()).isEqualTo(BOX.west());
     // A local archive, or offline: no download.
     GeocoderArea local =
         new GeocoderArea(

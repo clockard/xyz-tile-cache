@@ -113,12 +113,7 @@ class StylePreloadExportTests {
 
   private static BoundingBox box(
       double north, double south, double east, double west, int maxZoom) {
-    BoundingBox b = new BoundingBox();
-    b.setNorth(north);
-    b.setSouth(south);
-    b.setEast(east);
-    b.setWest(west);
-    b.setMaxZoom(maxZoom);
+    BoundingBox b = new BoundingBox(west, south, east, north, maxZoom);
     return b;
   }
 

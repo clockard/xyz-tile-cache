@@ -386,7 +386,7 @@ public class GeocoderBuildService {
         r.name() == null || r.name().isBlank() ? preload.getName() : r.name(),
         r.bbox() != null || box == null
             ? r.bbox()
-            : new GeoBox(box.getWest(), box.getSouth(), box.getEast(), box.getNorth()),
+            : new GeoBox(box.west(), box.south(), box.east(), box.north()),
         r.source(),
         r.pbfUrl(),
         r.vectorLayerId(),

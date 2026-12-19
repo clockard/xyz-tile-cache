@@ -32,12 +32,7 @@ public final class PmtilesCli {
     cmd.add(
         "--bbox="
             + String.format(
-                Locale.US,
-                "%f,%f,%f,%f",
-                bbox.getWest(),
-                bbox.getSouth(),
-                bbox.getEast(),
-                bbox.getNorth()));
+                Locale.US, "%f,%f,%f,%f", bbox.west(), bbox.south(), bbox.east(), bbox.north()));
     if (minZoom > 0) cmd.add("--minzoom=" + minZoom);
     cmd.add("--maxzoom=" + maxZoom);
     return new ProcessBuilder(cmd).redirectErrorStream(true);
@@ -56,10 +51,10 @@ public final class PmtilesCli {
     if (bbox == null) {
       throw new IllegalArgumentException("boundingBox is required");
     }
-    double west = bbox.getWest();
-    double south = bbox.getSouth();
-    double east = bbox.getEast();
-    double north = bbox.getNorth();
+    double west = bbox.west();
+    double south = bbox.south();
+    double east = bbox.east();
+    double north = bbox.north();
     if (!Double.isFinite(west)
         || !Double.isFinite(south)
         || !Double.isFinite(east)
