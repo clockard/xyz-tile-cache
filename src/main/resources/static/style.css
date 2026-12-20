@@ -768,6 +768,34 @@ body {
   font-size: 0.83rem;
 }
 
+#login-keycloak-row.hidden {
+  display: none;
+}
+
+#login-keycloak-btn {
+  width: 100%;
+  padding: 7px 18px;
+  border-radius: var(--radius);
+  font-size: 0.83rem;
+  cursor: pointer;
+  background: var(--accent);
+  color: #fff;
+  border: 1px solid var(--accent);
+  transition: background 0.15s, border-color 0.15s;
+}
+
+#login-keycloak-btn:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.login-or {
+  margin: 0.9rem 0 0.7rem;
+  color: #666;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
 #login-status {
   color: #b91c1c;
   font-size: 0.83rem;

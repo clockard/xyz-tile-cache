@@ -13,7 +13,7 @@ let layerMap = {};
 // ── Auth state ────────────────────────────────────────────────────────────────
 
 const auth = {
-  config: null,             // { mode, issuerUri?, clientId? } from /auth/config
+  config: null,             // { mode, issuerUri?, clientId?, adminToken? } from /auth/config
   accessToken: null,
   refreshToken: null,
   expiresAt: 0,
