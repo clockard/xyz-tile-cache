@@ -134,7 +134,7 @@ Any number of instances may share a `baseTileDirectory`; no sticky sessions are 
 xyz:
   auth:
     mode: jwt              # jwt | token
-    adminToken: ""         # used when mode=token
+    adminToken: ""         # the only credential when mode=token; in jwt mode, set it to accept it too
     clientId: xyz-tile-cache  # OAuth2 client id reported to the UI in jwt mode
 
 spring:
@@ -145,10 +145,18 @@ spring:
           issuer-uri: ${KEYCLOAK_ISSUER_URI:}
 ```
 
-Two auth backends are supported:
+Two auth backends are supported, and the admin token can be used next to Keycloak:
 
 - **`jwt`** (default) — Keycloak resource-server flow. All write endpoints require a Bearer JWT; the user must hold the realm role configured in `xyz.adminRole` (default `admin`). The realm `groups` claim is used for per-layer group ACLs. Set `KEYCLOAK_ISSUER_URI` to your realm URL.
 - **`token`** — a single static admin token. Anyone presenting `Authorization: Bearer <xyz.auth.adminToken>` is treated as admin. Per-layer ACLs reduce to "public reads + admin reads" because there is no per-user identity. Useful for headless deployments or when Keycloak is overkill. Leave `KEYCLOAK_ISSUER_URI` unset in this mode.
+- **`jwt` with an admin token** — keep `mode: jwt` and set `xyz.auth.adminToken` (env `XYZ_AUTH_ADMINTOKEN`). Keycloak JWTs work as above, and `Authorization: Bearer <xyz.auth.adminToken>` is accepted as admin as well: for scripts, monitoring, or getting in while Keycloak is down. With the token left blank (the default), `jwt` mode accepts JWTs only.
+
+Notes on the admin token:
+
+- It grants the admin role to whoever holds it and has no user identity (requests act as `admin`). Use a long random value (`openssl rand -hex 32`); the server warns at startup when it is shorter than 16 characters, and logs that it is enabled next to Keycloak.
+- It is accepted only in the `Authorization: Bearer` header — not as `X-API-Key` or `?key=`. For those, create a personal API token with it.
+- A bearer credential that is neither the admin token, a valid JWT nor an API token is answered `401`.
+- In the UI, **Login** asks for the token in `token` mode; in `jwt` mode with an admin token it offers both "Sign in with Keycloak" and the token field. `GET /auth/config` reports `"adminToken": true` in that case (never the token itself).
 
 Read access is anonymous-friendly: layers with empty `allowedUsers` and `allowedGroups` lists are public, others require an authenticated principal that matches one of the entries (or the admin role).
 
@@ -175,9 +183,9 @@ The secret is shown only in that response; only its SHA-256 is stored (`api-toke
 | `DELETE` | `/api-tokens/{id}` | signed in | Revoke one of your tokens (admins: anyone's). |
 
 - The user's identity — subject, `preferred_username`, `groups` and roles — is **copied when the token is created**. A later change in Keycloak (a removed group or role) does not reach existing tokens: revoke and recreate them, or rely on expiry. Admins can list and revoke everyone's tokens.
-- Tokens are managed only with an interactive login (or the static admin token in `token` mode): a request authenticated by an API token cannot list, create or revoke tokens, so a leaked token cannot extend itself.
+- Tokens are managed only with an interactive login (or the static admin token): a request authenticated by an API token cannot list, create or revoke tokens, so a leaked token cannot extend itself.
 - An invalid, revoked or expired token is answered `401`, never downgraded to anonymous.
-- In `token` mode the static admin creates tokens that act as that admin.
+- The static admin token (in `token` mode, or next to Keycloak) creates tokens that act as that admin.
 
 ```yaml
 xyz:
@@ -1189,7 +1197,7 @@ The capabilities document lists only the layers the caller may read. Public laye
 To consume a private layer, send `Authorization: Bearer <token>` on **both** the capabilities request and the tile requests:
 
 - **token mode** — the static `xyz.auth.adminToken`.
-- **jwt mode** — a JWT holding the admin role, or a user listed in the layer's ACL.
+- **jwt mode** — a JWT holding the admin role, or a user listed in the layer's ACL; also the static `xyz.auth.adminToken` when one is set.
 
 ## Security
 
@@ -1206,7 +1214,7 @@ To consume a private layer, send `Authorization: Bearer <token>` on **both** the
 ### Actuator / metrics
 
 - `/actuator/health/**` and `/actuator/info` are public (for container health probes).
-- `/actuator/prometheus` and any other actuator endpoint require the admin role, because the metrics carry per-layer identifiers and request volumes that would otherwise leak the names of private layers. Point your scraper at it with the admin token (token mode) or a service-account JWT holding the admin role, or expose management on a separate, non-public port with `management.server.port`.
+- `/actuator/prometheus` and any other actuator endpoint require the admin role, because the metrics carry per-layer identifiers and request volumes that would otherwise leak the names of private layers. Point your scraper at it with the admin token (token mode, or jwt mode with `xyz.auth.adminToken` set) or a service-account JWT holding the admin role, or expose management on a separate, non-public port with `management.server.port`.
 - Only `health`, `info`, and `prometheus` are exposed at all (`management.endpoints.web.exposure.include`).
 
 ### Input hardening

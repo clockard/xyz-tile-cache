@@ -41,7 +41,8 @@ spring:
 xyz:
   auth:
     mode: jwt                   # jwt | token. token = single static admin token (no Keycloak)
-    adminToken: ""              # used when mode=token; presented as Authorization: Bearer <token>
+    adminToken: ""              # Authorization: Bearer <token> = admin. The only credential when mode=token;
+                                # in jwt mode, set it to accept it next to Keycloak JWTs (blank = JWTs only)
     clientId: xyz-tile-cache    # OAuth2 client id reported to the UI (jwt mode)
     apiTokens:                  # personal API tokens (/api-tokens): each acts as its creator
       enabled: true
