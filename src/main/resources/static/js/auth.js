@@ -1,5 +1,5 @@
 'use strict';
-// Sign-in: OIDC (PKCE, silent SSO, refresh), token mode, authFetch.
+// Sign-in: OIDC (PKCE, silent SSO, refresh), the static admin token, authFetch.
 // Classic script: shares top-level declarations with the other js/*.js files.
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
@@ -11,6 +11,9 @@ const SSO_SILENT_CHECK_KEY = 'xyz-sso-silent';
 
 let loginBtn, logoutBtn, userDisplay;
 
+/** The session is the static admin token (token mode, or next to Keycloak), not an OIDC login. */
+let adminTokenSession = false;
+
 /** Binds the login and logout buttons and the token-mode login dialog. */
 function initLogin() {
   loginBtn = document.getElementById('login-btn');
@@ -18,6 +21,7 @@ function initLogin() {
   userDisplay = document.getElementById('user-display');
   loginBtn.addEventListener('click', login);
   logoutBtn.addEventListener('click', logout);
+  document.getElementById('login-keycloak-btn').addEventListener('click', keycloakLogin);
   document.getElementById('submit-login').addEventListener('click', submitLogin);
   document.getElementById('cancel-login').addEventListener('click', hideLoginModal);
   document.getElementById('login-overlay').addEventListener('click', (e) => {
@@ -39,14 +43,14 @@ async function initAuth() {
     // No auth config available — run anonymously.
   }
 
-  if (auth.config && auth.config.mode === 'token') {
+  if (acceptsAdminToken()) {
     const stored = localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
     if (stored) {
-      auth.accessToken = stored;
-      auth.user = tokenModeUser();
+      startAdminTokenSession(stored);
+      return;
     }
-    return;
   }
+  if (isTokenMode()) return;
 
   if (await maybeCompleteAuthRedirect()) return;
   loadStoredTokens();
@@ -139,11 +143,30 @@ async function trySilentSsoCheck() {
   window.location.href = `${auth.config.issuerUri}/protocol/openid-connect/auth?${authParams}`;
 }
 
-async function login() {
-  if (auth.config && auth.config.mode === 'token') {
+function isTokenMode() {
+  return !!(auth.config && auth.config.mode === 'token');
+}
+
+/** The server takes the static admin token: token mode, or jwt mode with xyz.auth.adminToken. */
+function acceptsAdminToken() {
+  return isTokenMode() || !!(auth.config && auth.config.adminToken);
+}
+
+function startAdminTokenSession(token) {
+  adminTokenSession = true;
+  auth.accessToken = token;
+  auth.user = tokenModeUser();
+}
+
+function login() {
+  if (acceptsAdminToken()) {
     showLoginModal();
     return;
   }
+  return keycloakLogin();
+}
+
+async function keycloakLogin() {
   if (!auth.config || !auth.config.issuerUri) {
     showToast('Auth is not configured on this server', 'error');
     return;
@@ -170,7 +193,8 @@ async function login() {
 }
 
 async function logout() {
-  if (auth.config && auth.config.mode === 'token') {
+  if (adminTokenSession) {
+    adminTokenSession = false;
     localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
     auth.accessToken = null;
     auth.user = null;
@@ -205,6 +229,10 @@ function showLoginModal() {
   const status = document.getElementById('login-status');
   input.value = '';
   status.textContent = '';
+  // Next to Keycloak the dialog offers both; in token mode only the token.
+  const both = !isTokenMode();
+  document.getElementById('login-keycloak-row').classList.toggle('hidden', !both);
+  document.getElementById('login-title').textContent = both ? 'Login' : 'Admin Login';
   overlay.classList.remove('hidden');
   setTimeout(() => input.focus(), 0);
 }
@@ -235,8 +263,7 @@ async function submitLogin() {
     return;
   }
   localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
-  auth.accessToken = token;
-  auth.user = tokenModeUser();
+  startAdminTokenSession(token);
   hideLoginModal();
   applyAuthUiState();
   await loadLayers();
@@ -345,7 +372,7 @@ function hasAdminRole(roles) {
 }
 
 /**
- * Synthetic user for token mode. There is no identity in a static token — the server grants it the
+ * Synthetic user for an admin-token session. There is no identity in a static token — the server grants it the
  * admin authority outright — so report the configured role rather than a hardcoded 'admin'.
  */
 function tokenModeUser() {

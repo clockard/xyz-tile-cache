@@ -45,7 +45,11 @@ import tools.jackson.databind.json.JsonMapper;
  * Security Policy violation — that last part replaces checking the console by hand.
  */
 @Tag("ui")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    // Not dynamic properties: a subclass that needs another auth set-up redeclares the annotation
+    // (a superclass's @DynamicPropertySource wins over a subclass's).
+    properties = {"xyz.auth.mode=token", "xyz.auth.adminToken=" + UiTestBase.ADMIN_TOKEN})
 public abstract class UiTestBase {
 
   static final String ADMIN_TOKEN = "ui-test-admin-token";
@@ -75,8 +79,6 @@ public abstract class UiTestBase {
   @DynamicPropertySource
   static void uiProperties(DynamicPropertyRegistry registry) {
     registry.add("xyz.baseTileDirectory", BASE_DIR::toString);
-    registry.add("xyz.auth.mode", () -> "token");
-    registry.add("xyz.auth.adminToken", () -> ADMIN_TOKEN);
     registry.add("xyz.layers", List::of);
   }
 

@@ -356,7 +356,11 @@
 
   <div id="login-overlay" class="hidden">
     <div id="login-modal">
-      <h3>Admin Login</h3>
+      <h3 id="login-title">Admin Login</h3>
+      <div id="login-keycloak-row" class="hidden">
+        <button id="login-keycloak-btn">Sign in with Keycloak</button>
+        <div class="login-or">or use the admin token</div>
+      </div>
       <div class="form-row">
         <label for="login-token-input">Admin Token</label>
         <input type="password" id="login-token-input" autocomplete="off">
