@@ -270,11 +270,13 @@ try:
     tx, ty = tile_xy(46.7055, -121.7576, 14)
     r = get(f"/layers/systest-dem/terrain/14/{tx}/{(1 << 14) - 1 - ty}.terrain")  # TMS row
     check(sec, "Cesium mesh from uploaded DEM", r.status_code == 200 and len(r.content) > 100, f"{r.status_code} {len(r.content)}B")
-    r = upload("systest-img", f"{NOTDEMS}/rgb-photo.tif")
+    r = upload("Systest RGB photo", f"{NOTDEMS}/rgb-photo.tif", id="systest-img")
     created_layers.append("systest-img")
     det = r.headers.get("X-GeoTIFF-Detected", "")
     check(sec, "RGB auto-detected as imagery", r.status_code == 201 and det.startswith("imagery;")
           and "encoding" not in r.json(), det)
+    check(sec, "upload with id + display name", r.status_code == 201 and r.json().get("id") == "systest-img"
+          and r.json().get("name") == "Systest RGB photo", r.text[:80])
     ix, iy = tile_xy(46.75, -121.75, 11)
     r = get(f"/tilesZXY/systest-img/11/{ix}/{iy}.png")
     check(sec, "imagery layer serves tiles", r.status_code == 200 and is_png(r.content), f"{r.status_code}")

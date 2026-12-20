@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.DemEncoding;
@@ -31,6 +32,9 @@ public class GeoTiffUploadService {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(GeoTiffUploadService.class);
 
+  /** Longest display name accepted when a separate {@code id} is given. */
+  static final int MAX_NAME_LENGTH = 200;
+
   /** The uploaded bytes, written where the service asks. */
   @FunctionalInterface
   public interface Content {
@@ -40,10 +44,13 @@ public class GeoTiffUploadService {
   /**
    * An upload request.
    *
+   * @param id the layer id (directory name, tile URLs); null or blank = {@code name}
+   * @param name the display name; also the id when {@code id} is absent
    * @param elevation {@code auto}, or true/false (also yes/no, elevation/imagery, dem/image)
    * @param encoding {@code terrarium} (default) or {@code mapbox}, for elevation
    */
   public record Request(
+      @Nullable String id,
       String name,
       String fileName,
       Content content,
@@ -76,6 +83,8 @@ public class GeoTiffUploadService {
 
   public Uploaded upload(Request request) throws IOException {
     String name = request.name() == null ? "" : request.name().trim();
+    boolean idGiven = request.id() != null && !request.id().isBlank();
+    String id = idGiven ? request.id().trim() : name;
     String elevationRaw = request.elevation() == null ? "auto" : request.elevation().trim();
     Boolean elevationRequested = parseElevation(elevationRaw);
     if (elevationRequested == null && !"auto".equalsIgnoreCase(elevationRaw)) {
@@ -88,22 +97,26 @@ public class GeoTiffUploadService {
                 .orElseThrow(
                     () ->
                         new IllegalArgumentException("encoding must be 'terrarium' or 'mapbox'."));
-    if (!LayerStore.SAFE_LAYER_ID.matcher(name).matches()) {
+    if (idGiven && (name.isEmpty() || name.length() > MAX_NAME_LENGTH)) {
       throw new IllegalArgumentException(
-          "Layer name must be 1-64 chars of letters, digits, '.', '-' or '_' "
+          "Layer name must be 1-" + MAX_NAME_LENGTH + " characters.");
+    }
+    if (!LayerStore.SAFE_LAYER_ID.matcher(id).matches()) {
+      throw new IllegalArgumentException(
+          "Layer id must be 1-64 chars of letters, digits, '.', '-' or '_' "
               + "(starting with a letter or digit).");
     }
-    if (layerStore.getLayers().containsKey(name)) {
-      throw new LayerAlreadyExistsException("Layer '" + name + "' already exists.");
+    if (layerStore.getLayers().containsKey(id)) {
+      throw new LayerAlreadyExistsException("Layer '" + id + "' already exists.");
     }
     Path baseDir = storage.baseDir().toAbsolutePath().normalize();
-    Path outputDir = baseDir.resolve(name).normalize();
+    Path outputDir = baseDir.resolve(id).normalize();
     if (!outputDir.startsWith(baseDir)) {
-      throw new IllegalArgumentException("Invalid layer name.");
+      throw new IllegalArgumentException("Invalid layer id.");
     }
     if (Files.exists(outputDir)) {
       throw new IllegalStateException(
-          "Tile directory for '" + name + "' already exists. Remove it first.");
+          "Tile directory for '" + id + "' already exists. Remove it first.");
     }
     if (FileOps.lowOnSpace(baseDir, configuration.getMinFreeDiskBytes())) {
       throw new ResponseStatusException(
@@ -124,12 +137,12 @@ public class GeoTiffUploadService {
         DemDetector.Detection d = inspect(() -> tiler.detect(tempFile, request.fileName()));
         encoding = d.elevation() ? requestedEncoding : null;
         detected = (d.elevation() ? "elevation" : "imagery") + "; " + d.reason();
-        LOGGER.info("GeoTIFF '{}' detected as {}.", name, detected);
+        LOGGER.info("GeoTIFF '{}' detected as {}.", id, detected);
       }
       GeoTiffTiler.Result result = tile(tempFile, outputDir, encoding);
       Layer layer =
           new LocalLayer(
-              name,
+              id,
               name,
               null,
               result.maxZoom(),
@@ -149,8 +162,8 @@ public class GeoTiffUploadService {
       }
       // gdal2tiles wrote the whole pyramid outside the TileWriter path, so record the totals it
       // measured rather than a delta.
-      inventory.recordAbsolute(name, result.tileCount(), result.totalBytes());
-      return new Uploaded(layerStore.getLayers().get(name), detected);
+      inventory.recordAbsolute(id, result.tileCount(), result.totalBytes());
+      return new Uploaded(layerStore.getLayers().get(id), detected);
     } finally {
       Files.deleteIfExists(tempFile);
     }

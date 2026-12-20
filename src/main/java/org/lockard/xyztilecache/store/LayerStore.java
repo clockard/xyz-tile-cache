@@ -19,6 +19,7 @@ import org.lockard.xyztilecache.config.XyzConfiguration;
 import org.lockard.xyztilecache.elevation.DemEncoding;
 import org.lockard.xyztilecache.model.Layer;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
+import org.lockard.xyztilecache.model.TileLayerId;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -96,7 +97,10 @@ public class LayerStore extends JsonFileStore<Layer> {
   }
 
   private Path contentMarker(String id) {
-    return Paths.get(configuration.getBaseTileDirectory(), id, CONTENT_MARKER);
+    // The layout rule is TileLayerId's; TileStorage (which depends on this store) uses it too.
+    return TileLayerId.of(id)
+        .dirIn(Paths.get(configuration.getBaseTileDirectory()))
+        .resolve(CONTENT_MARKER);
   }
 
   private Optional<String> readContentToken(String id) {

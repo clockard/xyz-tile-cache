@@ -4,13 +4,14 @@
 
 // ── GeoTIFF upload ────────────────────────────────────────────────────────────
 
-let geoTiffOverlay, geoTiffNameInput, geoTiffFileInput, geoTiffStatus;
+let geoTiffOverlay, geoTiffIdInput, geoTiffDisplayNameInput, geoTiffFileInput, geoTiffStatus;
 let geoTiffAllowedUsers, geoTiffAllowedGroups, geoTiffKind, geoTiffEncoding, geoTiffEncodingRow;
 
 /** Binds the Upload GeoTIFF button and its dialog. */
 function initGeoTiff() {
   geoTiffOverlay = document.getElementById('geotiff-overlay');
-  geoTiffNameInput = document.getElementById('geotiff-name-input');
+  geoTiffIdInput = document.getElementById('geotiff-id-input');
+  geoTiffDisplayNameInput = document.getElementById('geotiff-display-name-input');
   geoTiffFileInput = document.getElementById('geotiff-file-input');
   geoTiffStatus = document.getElementById('geotiff-status');
   geoTiffAllowedUsers = document.getElementById('geotiff-allowed-users');
@@ -32,7 +33,8 @@ function initGeoTiff() {
 }
 
 function showGeoTiffModal() {
-  geoTiffNameInput.value = '';
+  geoTiffIdInput.value = '';
+  geoTiffDisplayNameInput.value = '';
   geoTiffFileInput.value = '';
   geoTiffStatus.textContent = '';
   geoTiffAllowedUsers.value = '';
@@ -52,11 +54,12 @@ async function submitGeoTiff() {
     geoTiffStatus.textContent = 'Login required.';
     return;
   }
-  const name = geoTiffNameInput.value.trim();
+  const id = geoTiffIdInput.value.trim();
+  const name = geoTiffDisplayNameInput.value.trim() || id;
   const file = geoTiffFileInput.files[0];
 
-  if (!name) {
-    geoTiffStatus.textContent = 'Layer name is required.';
+  if (!id) {
+    geoTiffStatus.textContent = 'Layer ID is required.';
     return;
   }
   if (!file) {
@@ -65,6 +68,7 @@ async function submitGeoTiff() {
   }
 
   const fd = new FormData();
+  fd.append('id', id);
   fd.append('name', name);
   fd.append('file', file);
   const users = geoTiffAllowedUsers.value.trim();

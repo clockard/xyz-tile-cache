@@ -166,11 +166,13 @@ class WorkflowUiTest extends UiTestBase {
     assertThat(gdal.waitFor()).isZero();
     openAppAsAdmin();
     clickToolbar("upload-geotiff-btn");
-    page.fill("#geotiff-name-input", "ui-geotiff");
+    page.fill("#geotiff-id-input", "ui-geotiff");
+    page.fill("#geotiff-display-name-input", "UI GeoTIFF upload");
     page.setInputFiles("#geotiff-file-input", tif);
     page.click("#submit-geotiff");
     assertThat(page.locator("#layer-select option[value=ui-geotiff]"))
         .hasCount(1, new LocatorAssertions.HasCountOptions().setTimeout(120_000));
+    assertThat(page.locator("#layer-select option[value=ui-geotiff]")).hasText("UI GeoTIFF upload");
   }
 
   private static boolean onPath(String tool) {

@@ -214,8 +214,12 @@
     <div id="geotiff-modal">
       <h3>Upload GeoTIFF</h3>
       <div class="form-row">
-        <label for="geotiff-name-input">Layer ID</label>
-        <input type="text" id="geotiff-name-input" placeholder="e.g. my-orthophoto">
+        <label for="geotiff-id-input">Layer ID <span class="field-hint">(letters, digits, '.', '-', '_')</span></label>
+        <input type="text" id="geotiff-id-input" placeholder="e.g. my-orthophoto">
+      </div>
+      <div class="form-row">
+        <label for="geotiff-display-name-input">Display Name <span class="field-hint">(optional; defaults to the ID)</span></label>
+        <input type="text" id="geotiff-display-name-input" maxlength="200" placeholder="e.g. Orthophoto 2026">
       </div>
       <div class="form-row">
         <label for="geotiff-file-input">File</label>

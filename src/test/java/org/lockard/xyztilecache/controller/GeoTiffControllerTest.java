@@ -3,6 +3,7 @@ package org.lockard.xyztilecache.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -171,6 +172,86 @@ class GeoTiffControllerTest {
         .andExpect(jsonPath("$.name").value("uploaded"))
         .andExpect(jsonPath("$.sourceType").value("LOCAL"))
         .andExpect(jsonPath("$.maxZoom").value(0));
+  }
+
+  @Test
+  void uploadGeoTiff_withIdAndDisplayName_usesIdForLayerAndTiles(@Autowired MockMvc mvc)
+      throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "input.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("id", "ortho-2026")
+                .param("name", "Orthophoto 2026 (spring)")
+                .with(userJwt()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.id").value("ortho-2026"))
+        .andExpect(jsonPath("$.name").value("Orthophoto 2026 (spring)"));
+    assertThat(Paths.get(tileDir.getAbsolutePath(), "ortho-2026", "0", "0", "0.png")).exists();
+    mvc.perform(get("/layers/ortho-2026/tilejson")).andExpect(status().isOk());
+  }
+
+  @Test
+  void uploadGeoTiff_withBlankId_usesName(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "input.tif", "image/tiff", new byte[] {1, 2, 3, 4});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("id", " ")
+                .param("name", "blank-id")
+                .with(userJwt()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.id").value("blank-id"))
+        .andExpect(jsonPath("$.name").value("blank-id"));
+  }
+
+  @Test
+  void uploadGeoTiff_withUnsafeId_returns400(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "input.tif", "image/tiff", new byte[] {1, 2, 3});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("id", "../bad")
+                .param("name", "Fine name")
+                .with(userJwt()))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void uploadGeoTiff_withIdOfExistingLayer_returns409(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "input.tif", "image/tiff", new byte[] {1, 2, 3});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("id", "existing")
+                .param("name", "Something new")
+                .with(userJwt()))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void uploadGeoTiff_nameWithSpacesAndNoId_returns400(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "input.tif", "image/tiff", new byte[] {1, 2, 3});
+    mvc.perform(multipart("/layers/geotiff").file(file).param("name", "My Layer").with(userJwt()))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void uploadGeoTiff_withIdAndTooLongName_returns400(@Autowired MockMvc mvc) throws Exception {
+    MockMultipartFile file =
+        new MockMultipartFile("file", "input.tif", "image/tiff", new byte[] {1, 2, 3});
+    mvc.perform(
+            multipart("/layers/geotiff")
+                .file(file)
+                .param("id", "long-name")
+                .param("name", "x".repeat(201))
+                .with(userJwt()))
+        .andExpect(status().isBadRequest());
   }
 
   @Test

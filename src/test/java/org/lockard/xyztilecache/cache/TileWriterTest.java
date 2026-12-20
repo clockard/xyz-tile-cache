@@ -72,17 +72,19 @@ class TileWriterTest {
   }
 
   private TileWriter newWriter() {
-    return new TileWriter(
+    TileStorage storage =
         new TileStorage(
             configuration,
             inventory,
-            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.CacheEvictionService.class)),
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.CacheEvictionService.class));
+    return new TileWriter(
+        storage,
         layerStore,
         inventory,
         new TileLayerResolver(
             layerStore,
             new org.lockard.xyztilecache.style.StyleFiles(
-                configuration, tools.jackson.databind.json.JsonMapper.builder().build())));
+                storage, tools.jackson.databind.json.JsonMapper.builder().build())));
   }
 
   @AfterEach

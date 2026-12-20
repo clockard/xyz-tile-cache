@@ -3,7 +3,6 @@ package org.lockard.xyztilecache.style;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -266,11 +265,9 @@ public class StyleLayerService {
     }
   }
 
-  /** Imports into a new staging directory under the base tile directory and returns it. */
+  /** Imports into a new staging directory and returns it. */
   private Path stage(StyleLayer layer) throws IOException {
-    Path base = Paths.get(configuration.getBaseTileDirectory());
-    Files.createDirectories(base);
-    Path staging = Files.createTempDirectory(base, ".style-import-");
+    Path staging = files.newStagingDir();
     try {
       importer.importInto(layer, staging);
       return staging;
