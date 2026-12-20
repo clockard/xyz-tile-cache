@@ -106,7 +106,7 @@ GET /tilesZYX/{layer}/{z}/{y}/{x}.{ext}[?style=]
 - WireMock mocks tile HTTP sources; `@TempDir` + `@DynamicPropertySource` isolate disk/config.
 - Integration tests use `MockMvc` with full Spring context. `LayerRuntimeStateTest` is a pure unit test for the breaker.
 - `TestAuth.admin([name])` / `TestAuth.user(name, groups...)` for signed-in MockMvc calls; `LayerProps` builds `xyz.layers` entries; `TestLayers` has the record factories.
-- UI tests (`ui/*UiTest`, tag `ui`, `UiTestBase`): real app on a random port, token auth, WireMock sources, headless Chromium; fail on any console error, page error or CSP violation; screenshots in `target/ui-artifacts/`. Add one for UI changes.
+- UI tests (`ui/*UiTest`, tag `ui`, `UiTestBase`): real app on a random port, token auth (`JwtWithAdminTokenUiTest` redeclares `@SpringBootTest` for `jwt` + admin token — a second instance on the same directory — and answers Keycloak's login page with `page.route`), WireMock sources, headless Chromium; fail on any console error, page error or CSP violation; screenshots in `target/ui-artifacts/`. Add one for UI changes.
 - Multi-instance tests (tag `multi`, in the default build; `mvn test -Dgroups=multi` runs only them): `TwoInstanceTestBase.start()` starts another full application context on the test's shared `@TempDir` (`xyz.layerSyncSeconds=1`, own MockMvc); `letInstancesSync()` waits out a sync tick. `JsonFileStore`'s in-JVM lock is per lock file so the contexts take turns like processes.
 - `MultiInstanceHazardTests` holds the cross-instance behaviour (`stop(instance)` = a clean shutdown of one). `@KnownHazard("H…, fixed in …")` marks a test of behaviour the app does not have yet: it passes while an assertion fails and fails once all hold. The fix removes the annotation; never weaken the test instead.
 - `test` Spring profile (set in `surefire`) loads `src/test/resources/application-test.yml` to stub `spring.security.oauth2.resourceserver.jwt.*` so no Keycloak is needed. Authenticated requests use `SecurityMockMvcRequestPostProcessors.jwt()`.
@@ -138,8 +138,8 @@ Write endpoints (`POST/PUT/DELETE`) require a bearer token with the realm role c
 
 ### Auth modes (`xyz.auth.mode`)
 
-- `jwt` (default) — Keycloak resource-server flow. Set `KEYCLOAK_ISSUER_URI`.
-- `token` — single static token in `xyz.auth.adminToken` presented as `Authorization: Bearer <token>`. Treated as admin. Per-layer ACLs reduce to public + admin (no per-user identity). Leave `KEYCLOAK_ISSUER_URI` unset (default empty so Spring skips `JwtDecoder` autoconfig).
+- `jwt` (default) — Keycloak resource-server flow. Set `KEYCLOAK_ISSUER_URI`. With a non-blank `xyz.auth.adminToken` the static admin token is accepted too (`Auth.hasAdminToken()`): `AdminTokenAuthFilter` authenticates a match and leaves any other bearer to the JWT decoder (`rejectUnknown=false`); `SecurityConfig.keycloakTokensOnly` skips a request that filter authenticated (`AdminTokenAuthFilter.authenticated`). `/auth/config` then reports `adminToken: true` and the UI's login dialog offers Keycloak and the token (`auth.js`: `acceptsAdminToken`, `adminTokenSession` — a session is told by what it holds, not by the mode).
+- `token` — single static token in `xyz.auth.adminToken` presented as `Authorization: Bearer <token>` (Bearer only, also in `jwt` mode). Treated as admin; any other bearer is a 401 from the filter. Per-layer ACLs reduce to public + admin (no per-user identity). Leave `KEYCLOAK_ISSUER_URI` unset (default empty so Spring skips `JwtDecoder` autoconfig).
 
 ### Local Keycloak
 
