@@ -351,7 +351,7 @@ sources: the tiles they return are already stale by the next request.
 
 #### LOCAL layers (uploaded GeoTIFFs)
 
-`LOCAL` layers have no upstream URL — tiles are read from disk only. They are typically created by uploading a GeoTIFF to `POST /layers/geotiff` (see the API section), which writes XYZ tiles into `{baseTileDirectory}/{id}/`:
+`LOCAL` layers have no upstream URL — tiles are read from disk only. They are typically created by uploading a GeoTIFF to `POST /layers/geotiff` (see the API section), which writes XYZ tiles into `{baseTileDirectory}/{id}/`. The optional `id` form field sets the layer id and `name` the display name; without `id`, `name` serves as both:
 
 - **Imagery** is tiled with `gdal2tiles.py`. Bands that are not 8-bit are rescaled to 8-bit first.
 - **Elevation data** is tiled as terrain-RGB PNGs that keep the real heights, and the layer gets an `encoding` (see [Elevation (DEM) layers](#elevation-dem-layers)). The upload detects which kind a file is (`elevation=auto`); `elevation=true`/`false` forces it.
@@ -703,7 +703,7 @@ Responses:
 | `DELETE` | `/layers/{id}` | admin | Remove a layer and delete its cached tiles from disk. |
 | `DELETE` | `/layers/{id}/tiles` | admin | Purge cached tiles, keeping the layer: all, or `?bbox=west,south,east,north&minZoom=&maxZoom=`. `202` with a job; see [Cache lifecycle](#cache-lifecycle). |
 | `GET` | `/layers/{id}/tiles/purges[/{jobId}]` | admin | Purge jobs of the layer (kept for an hour after they finish). |
-| `POST` | `/layers/geotiff` | admin | Multipart upload (`name`, `file`, optional `allowedUsers`, `allowedGroups`, `elevation`, `encoding`). Registers the GeoTIFF as a `LOCAL` layer. `elevation=auto` (default) detects elevation data: one band of heights (float or Int16 values within −12,000..9,000 m, not a −1..1 index), or a vertical CRS, a length unit, or a DEM word in the band description or file name. DEMs are tiled as terrain-RGB (`encoding`: `terrarium` default, or `mapbox`), imagery with `gdal2tiles.py`. `true`/`false` force the choice. The `X-GeoTIFF-Detected` response header says which was used and why, e.g. `elevation; single-band Float32, ~788 to 1501`. |
+| `POST` | `/layers/geotiff` | admin | Multipart upload (`name`, `file`, optional `id`, `allowedUsers`, `allowedGroups`, `elevation`, `encoding`). Registers the GeoTIFF as a `LOCAL` layer. `id` is the layer id (letters, digits, `.`, `-`, `_`) and `name` its display name (any text, up to 200 characters); without `id`, `name` is both and must be a valid id. `elevation=auto` (default) detects elevation data: one band of heights (float or Int16 values within −12,000..9,000 m, not a −1..1 index), or a vertical CRS, a length unit, or a DEM word in the band description or file name. DEMs are tiled as terrain-RGB (`encoding`: `terrarium` default, or `mapbox`), imagery with `gdal2tiles.py`. `true`/`false` force the choice. The `X-GeoTIFF-Detected` response header says which was used and why, e.g. `elevation; single-band Float32, ~788 to 1501`. |
 
 STYLE layers also serve (per the layer's ACL). PMTiles basemap layers serve `styles`,
 `style.json?style=<flavor>`, `fonts` and `sprite` for their flavors:

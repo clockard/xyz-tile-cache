@@ -23,6 +23,7 @@ class GeoTiffController {
 
   @PostMapping(value = "/layers/geotiff", consumes = "multipart/form-data")
   ResponseEntity<?> uploadGeoTiff(
+      @Nullable @RequestParam(value = "id", required = false) String id,
       @RequestParam("name") String name,
       @RequestParam("file") MultipartFile file,
       @Nullable @RequestParam(value = "allowedUsers", required = false) String allowedUsers,
@@ -36,6 +37,7 @@ class GeoTiffController {
     GeoTiffUploadService.Uploaded uploaded =
         uploads.upload(
             new GeoTiffUploadService.Request(
+                id,
                 name,
                 file.getOriginalFilename(),
                 target -> file.transferTo(target.toFile()),

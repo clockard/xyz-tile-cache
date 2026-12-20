@@ -191,7 +191,7 @@ public class OsmExtractFiles {
 
   private void copy(InputStream in, Path target, long total, BuildProgress progress, String phase)
       throws IOException {
-    Path base = Paths.get(configuration.getBaseTileDirectory());
+    Path directory = target.toAbsolutePath().getParent();
     byte[] buffer = new byte[1 << 16];
     long written = 0;
     try (OutputStream out = Files.newOutputStream(target)) {
@@ -202,7 +202,7 @@ public class OsmExtractFiles {
         // Every read, not every 16 MiB: a slow download stops when its build is cancelled.
         if (progress.cancelled()) throw new IOException("Build cancelled.");
         if ((written & ((1 << 24) - 1)) < read) {
-          if (FileOps.usableSpace(base) < configuration.getMinFreeDiskBytes()) {
+          if (FileOps.usableSpace(directory) < configuration.getMinFreeDiskBytes()) {
             throw new IOException("Not enough free disk space for the extract.");
           }
           if (phase != null) progress.update(phase, written, total);

@@ -774,7 +774,8 @@ body {
   min-height: 1.2em;
 }
 
-#geotiff-name-input,
+#geotiff-id-input,
+#geotiff-display-name-input,
 #geotiff-admin-key-input,
 #geotiff-file-input,
 #preload-name-input {

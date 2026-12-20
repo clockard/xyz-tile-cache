@@ -3,14 +3,13 @@ package org.lockard.xyztilecache.style;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.lockard.xyztilecache.config.XyzConfiguration;
+import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.model.LayerChangedEvent;
 import org.lockard.xyztilecache.model.StyleLayer;
 import org.lockard.xyztilecache.store.LayerStore;
@@ -61,12 +60,12 @@ public class StyleFiles {
   static final Pattern SAFE_DATA_FILE =
       Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\.(geojson|json|png|jpg|jpeg|webp|gif)");
 
-  private final XyzConfiguration configuration;
+  private final TileStorage storage;
   private final ObjectMapper mapper;
   private final Map<String, Optional<StyleManifest>> manifests = new ConcurrentHashMap<>();
 
-  public StyleFiles(XyzConfiguration configuration, ObjectMapper mapper) {
-    this.configuration = configuration;
+  public StyleFiles(TileStorage storage, ObjectMapper mapper) {
+    this.storage = storage;
     this.mapper = mapper;
   }
 
@@ -144,8 +143,13 @@ public class StyleFiles {
   /** The layer's directory; {@link IllegalArgumentException} for anything but a valid layer id. */
   public Path layerDir(String layerId) {
     require(layerId != null && LayerStore.SAFE_LAYER_ID.matcher(layerId).matches(), "layer id");
-    Path base = Paths.get(configuration.getBaseTileDirectory());
-    return inside(base, base.resolve(layerId));
+    return inside(storage.baseDir(), storage.layerDir(layerId));
+  }
+
+  /** A new, empty directory beside the layer directories, to import a style into. */
+  public Path newStagingDir() throws IOException {
+    Path base = Files.createDirectories(storage.baseDir());
+    return Files.createTempDirectory(base, ".style-import-");
   }
 
   /**

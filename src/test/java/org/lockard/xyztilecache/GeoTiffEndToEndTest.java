@@ -108,7 +108,7 @@ class GeoTiffEndToEndTest {
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(response.getBody()).contains("Layer name must be");
+    assertThat(response.getBody()).contains("Layer id must be");
   }
 
   @Test

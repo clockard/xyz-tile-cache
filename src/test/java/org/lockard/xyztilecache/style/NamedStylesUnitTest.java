@@ -156,7 +156,12 @@ class NamedStylesUnitTest {
 
     var config = new org.lockard.xyztilecache.config.XyzConfiguration();
     config.setBaseTileDirectory("/tmp/base");
-    var files = new StyleFiles(config, JsonMapper.builder().build());
+    var storage =
+        new org.lockard.xyztilecache.cache.TileStorage(
+            config,
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.store.TileInventoryStore.class),
+            org.mockito.Mockito.mock(org.lockard.xyztilecache.cache.CacheEvictionService.class));
+    var files = new StyleFiles(storage, JsonMapper.builder().build());
     assertThat(files.layerDir("chart")).isEqualTo(Path.of("/tmp/base/chart"));
     for (String bad : new String[] {"..", "../etc", "a/b", "", "."}) {
       assertThatThrownBy(() -> files.layerDir(bad))
