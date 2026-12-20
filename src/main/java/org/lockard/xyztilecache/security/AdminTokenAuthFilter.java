@@ -18,22 +18,33 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthen
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+/**
+ * Authenticates the static admin token ({@code xyz.auth.adminToken}) presented as a Bearer
+ * credential. In token mode it is the only bearer credential besides personal API tokens, so any
+ * other one is rejected here ({@code rejectUnknown}). Next to Keycloak (jwt mode with an admin
+ * token set) a bearer that is not the admin token is left for the JWT decoder, which rejects what
+ * it cannot verify.
+ */
 public class AdminTokenAuthFilter extends OncePerRequestFilter {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(AdminTokenAuthFilter.class);
 
   private static final String BEARER = "Bearer ";
+  private static final String AUTHENTICATED_ATTRIBUTE =
+      AdminTokenAuthFilter.class.getName() + ".authenticated";
 
   private final String expectedToken;
   private final String adminAuthority;
+  private final boolean rejectUnknown;
   private final AuthenticationEntryPoint entryPoint = new BearerTokenAuthenticationEntryPoint();
 
-  public AdminTokenAuthFilter(String expectedToken, String adminRole) {
+  public AdminTokenAuthFilter(String expectedToken, String adminRole, boolean rejectUnknown) {
     // Trim the configured token: a stray space or newline picked up from YAML quoting, a docker
     // -e flag or $(cat token.txt) is impossible for any client to reproduce, because HTTP strips
     // trailing whitespace from header values in transit. Untrimmed, such a token can never match.
     this.expectedToken = expectedToken == null ? "" : expectedToken.trim();
     this.adminAuthority = Roles.authority(adminRole);
+    this.rejectUnknown = rejectUnknown;
   }
 
   @Override
@@ -56,6 +67,11 @@ public class AdminTokenAuthFilter extends OncePerRequestFilter {
       return;
     }
     if (!matches(presented)) {
+      if (!rejectUnknown) {
+        // Not the admin token: a Keycloak JWT, or something the JWT decoder will reject.
+        chain.doFilter(request, response);
+        return;
+      }
       // Match jwt mode: reject an invalid credential outright rather than silently degrading to
       // anonymous, which made a mistyped token indistinguishable from sending no token at all.
       // Logged at debug: this fires once per rejected request, so anything spraying tokens (or one
@@ -73,7 +89,13 @@ public class AdminTokenAuthFilter extends OncePerRequestFilter {
         new UsernamePasswordAuthenticationToken(
             "admin", null, List.of(new SimpleGrantedAuthority(adminAuthority)));
     SecurityContextHolder.getContext().setAuthentication(authentication);
+    request.setAttribute(AUTHENTICATED_ATTRIBUTE, Boolean.TRUE);
     chain.doFilter(request, response);
+  }
+
+  /** Whether this filter authenticated the request: its bearer credential is not a JWT. */
+  static boolean authenticated(HttpServletRequest request) {
+    return request.getAttribute(AUTHENTICATED_ATTRIBUTE) != null;
   }
 
   private boolean matches(String presented) {
