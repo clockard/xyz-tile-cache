@@ -101,7 +101,17 @@ class SecurityConfigTest {
     mvc.perform(get("/auth/config"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.mode").value("jwt"))
+        .andExpect(jsonPath("$.adminToken").value(false))
         .andExpect(jsonPath("$.adminRole").value("admin"));
+  }
+
+  @Test
+  void deleteLayer_bearerThatIsNotAJwt_returns401(@Autowired MockMvc mvc) throws Exception {
+    // No xyz.auth.adminToken here: jwt mode accepts JWTs (and API tokens) only.
+    mvc.perform(delete("/layers/anything").header("Authorization", "Bearer some-static-token"))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(delete("/layers/anything").header("Authorization", "Bearer "))
+        .andExpect(status().isUnauthorized());
   }
 
   @Test

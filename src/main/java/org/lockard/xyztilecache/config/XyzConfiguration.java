@@ -671,6 +671,11 @@ public class XyzConfiguration {
       this.adminToken = adminToken;
     }
 
+    /** A static admin token is configured: the only credential in token mode, extra in jwt mode. */
+    public boolean hasAdminToken() {
+      return adminToken != null && !adminToken.isBlank();
+    }
+
     public String getClientId() {
       return clientId;
     }

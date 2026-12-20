@@ -27,7 +27,7 @@ class AuthConfigController {
    * assuming the default. It is a role name, not a credential — the server re-checks every write.
    */
   @GetMapping("/config")
-  Map<String, String> config() {
+  Map<String, Object> config() {
     XyzConfiguration.Auth auth = configuration.getAuth();
     if (auth.getMode() == XyzConfiguration.Auth.Mode.TOKEN) {
       return Map.of("mode", "token", "adminRole", configuration.getAdminRole());
@@ -40,6 +40,9 @@ class AuthConfigController {
         "clientId",
         auth.getClientId(),
         "adminRole",
-        configuration.getAdminRole());
+        configuration.getAdminRole(),
+        // Whether the static admin token is accepted next to Keycloak sign-in (never its value).
+        "adminToken",
+        auth.hasAdminToken());
   }
 }

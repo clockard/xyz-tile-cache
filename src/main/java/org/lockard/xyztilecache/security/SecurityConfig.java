@@ -38,6 +38,8 @@ public class SecurityConfig {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(SecurityConfig.class);
 
+  private static final int MIN_ADMIN_TOKEN_LENGTH = 16;
+
   private final XyzConfiguration configuration;
   private final String contentSecurityPolicy;
   private final ApiTokenService apiTokens;
@@ -115,21 +117,37 @@ public class SecurityConfig {
         new RenderTokenAuthFilter(configuration.getRender().getServiceToken()),
         UsernamePasswordAuthenticationFilter.class);
 
-    if (configuration.getAuth().getMode() == XyzConfiguration.Auth.Mode.TOKEN) {
-      String adminToken = configuration.getAuth().getAdminToken();
-      if (adminToken == null || adminToken.isBlank()) {
-        LOGGER.warn(
-            "xyz.auth.mode=token but xyz.auth.adminToken is blank: no token can authenticate, so"
-                + " every write request will be rejected 401. Set xyz.auth.adminToken (env"
-                + " XYZ_AUTH_ADMIN_TOKEN).");
-      }
+    XyzConfiguration.Auth auth = configuration.getAuth();
+    boolean tokenMode = auth.getMode() == XyzConfiguration.Auth.Mode.TOKEN;
+    boolean hasAdminToken = auth.hasAdminToken();
+    if (tokenMode && !hasAdminToken) {
+      LOGGER.warn(
+          "xyz.auth.mode=token but xyz.auth.adminToken is blank: no token can authenticate, so"
+              + " every write request will be rejected 401. Set xyz.auth.adminToken (env"
+              + " XYZ_AUTH_ADMIN_TOKEN).");
+    }
+    if (hasAdminToken && auth.getAdminToken().trim().length() < MIN_ADMIN_TOKEN_LENGTH) {
+      LOGGER.warn(
+          "xyz.auth.adminToken is shorter than {} characters: it grants the admin role, so use a"
+              + " long random value.",
+          MIN_ADMIN_TOKEN_LENGTH);
+    }
+    if (tokenMode || hasAdminToken) {
+      // In token mode the admin token is the only bearer credential (besides API tokens), so the
+      // filter rejects any other; next to Keycloak the others are left to the JWT decoder.
       http.addFilterBefore(
-              new AdminTokenAuthFilter(
-                  configuration.getAuth().getAdminToken(), configuration.getAdminRole()),
-              UsernamePasswordAuthenticationFilter.class)
-          .exceptionHandling(
-              ex -> ex.authenticationEntryPoint(new BearerTokenAuthenticationEntryPoint()));
+          new AdminTokenAuthFilter(auth.getAdminToken(), configuration.getAdminRole(), tokenMode),
+          UsernamePasswordAuthenticationFilter.class);
+    }
+    if (tokenMode) {
+      http.exceptionHandling(
+          ex -> ex.authenticationEntryPoint(new BearerTokenAuthenticationEntryPoint()));
     } else {
+      if (hasAdminToken) {
+        LOGGER.info(
+            "xyz.auth.adminToken is set: the static admin token is accepted alongside Keycloak"
+                + " JWTs. Clear it to accept JWTs only.");
+      }
       http.oauth2ResourceServer(
           oauth2 ->
               oauth2
@@ -157,10 +175,17 @@ public class SecurityConfig {
     return source;
   }
 
-  /** Bearer tokens for the JWT decoder: everything but personal API tokens. */
+  /**
+   * Bearer tokens for the JWT decoder: everything but personal API tokens and the static admin
+   * token. The admin token is recognized by its filter having authenticated the request, before the
+   * header is parsed: it need not have the shape of a bearer token.
+   */
   static BearerTokenResolver keycloakTokensOnly() {
     DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
     return request -> {
+      if (AdminTokenAuthFilter.authenticated(request)) {
+        return null;
+      }
       String token = delegate.resolve(request);
       return ApiTokenService.looksLikeToken(token) ? null : token;
     };
