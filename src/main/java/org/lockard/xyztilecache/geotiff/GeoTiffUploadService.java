@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.lockard.xyztilecache.cache.TileStorage;
 import org.lockard.xyztilecache.config.XyzConfiguration;
@@ -139,7 +140,7 @@ public class GeoTiffUploadService {
         detected = (d.elevation() ? "elevation" : "imagery") + "; " + d.reason();
         LOGGER.info("GeoTIFF '{}' detected as {}.", id, detected);
       }
-      GeoTiffTiler.Result result = tile(tempFile, outputDir, encoding);
+      GeoTiffTiler.Result result = tile(tempFile, uploads, outputDir, encoding);
       Layer layer =
           new LocalLayer(
               id,
@@ -169,20 +170,29 @@ public class GeoTiffUploadService {
     }
   }
 
-  private GeoTiffTiler.Result tile(Path input, Path outputDir, DemEncoding encoding)
+  /**
+   * Tiles into a directory under {@code uploads} that this server names, then moves it to {@code
+   * outputDir}: the GDAL command lines never carry the caller's layer id, and the layer directory
+   * appears only when its pyramid is complete.
+   */
+  private GeoTiffTiler.Result tile(Path input, Path uploads, Path outputDir, DemEncoding encoding)
       throws IOException {
+    Path staging = Files.createDirectory(uploads.resolve("tiles-" + UUID.randomUUID()));
     try {
-      return encoding != null
-          ? tiler.tileElevation(input, outputDir, encoding)
-          : tiler.tile(input, outputDir);
+      GeoTiffTiler.Result result =
+          encoding != null
+              ? tiler.tileElevation(input, staging, encoding)
+              : tiler.tile(input, staging);
+      Files.move(staging, outputDir);
+      return result;
     } catch (IOException e) {
-      FileOps.deleteTreeQuietly(outputDir);
       throw new ResponseStatusException(
           HttpStatus.UNPROCESSABLE_CONTENT, "Tiling failed: " + e.getMessage(), e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      FileOps.deleteTreeQuietly(outputDir);
       throw new IOException("Tiling was interrupted.", e);
+    } finally {
+      FileOps.deleteTreeQuietly(staging); // gone already when the move succeeded
     }
   }
 

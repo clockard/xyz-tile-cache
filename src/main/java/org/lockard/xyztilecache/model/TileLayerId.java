@@ -63,9 +63,17 @@ public record TileLayerId(String owner, String sub) {
     return owner.equals(layerId);
   }
 
-  /** This tile layer's directory under {@code base}: {@code {owner}[/sources/{sub}]}. */
+  /**
+   * This tile layer's directory under {@code base}: {@code {owner}[/sources/{sub}]}.
+   *
+   * @throws IllegalArgumentException if the owner id would lead out of {@code base}
+   */
   public Path dirIn(Path base) {
-    Path ownerDir = base.resolve(owner);
+    Path root = base.normalize();
+    Path ownerDir = root.resolve(owner).normalize();
+    if (!ownerDir.startsWith(root)) {
+      throw new IllegalArgumentException("Not a valid layer id: " + owner);
+    }
     return sub == null ? ownerDir : ownerDir.resolve("sources").resolve(sub);
   }
 

@@ -42,7 +42,7 @@ public class TileStorage {
 
   /** The directory of a configured layer. */
   public Path layerDir(String layerId) {
-    return baseDir().resolve(layerId);
+    return layerDir(TileLayerId.of(layerId));
   }
 
   /** The directory of a tile layer: a configured layer's, or a STYLE sub-source's inside it. */
