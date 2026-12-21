@@ -5,7 +5,8 @@
 //
 // Uses js/*.js globals: map (OpenLayers), layerMap, layerSelect, styleSelect, elevationSelect, auth,
 // apiPath, apiJson, currentStyle, isPmtilesLayer, isDemLayer, layerStyles, showToast,
-// updateAttribution, scheduleElevationLookup, hideElevationReadout.
+// updateAttribution, scheduleElevationLookup, hideElevationReadout, wrapLongitude, geocoder (the marked place), whatsHere, hidePopup,
+// geocoderShowPlaceIn2d.
 
 const RENDERER_STORAGE_KEY = 'xyz-tile-cache.3d-renderer';
 const WEB_MERCATOR_HALF = 20037508.342789244;
@@ -21,6 +22,8 @@ const view3d = {
   mlMap: null,
   cesiumLoaded: null, // Promise
   widget: null,
+  placeMarker: null, // MapLibre Marker or Cesium BillboardCollection at geocoder.place
+  placePopup: null, // its popup, an element of #map3d that follows the place on screen
   refreshTimer: null,
   generation: 0
 };
@@ -77,6 +80,7 @@ function exit3d() {
   hideElevationReadout();
   map.updateSize();
   if (camera) applyCameraToOl(camera);
+  geocoderShowPlaceIn2d();
   const layer = layerMap[layerSelect.value];
   updateAttribution((layer && layer.attribution) || '');
 }
@@ -105,6 +109,8 @@ async function open3d(renderer, camera) {
 function teardown3d() {
   view3d.generation++;
   clearTimeout(view3d.refreshTimer);
+  view3d.placeMarker = null; // both go with their map
+  view3d.placePopup = null;
   if (view3d.mlMap) {
     view3d.mlMap.remove();
     view3d.mlMap = null;
@@ -258,6 +264,13 @@ async function openMaplibre(scene, camera, generation) {
     );
   });
   mlMap.getCanvas().addEventListener('mouseleave', hideElevationReadout);
+  // Right-click: "What's here?", as on the 2D map. MapLibre does not fire it after a right-drag.
+  mlMap.on('contextmenu', (e) => {
+    e.originalEvent.preventDefault();
+    if (geocoder.available) whatsHere(wrapLongitude(e.lngLat.lng), e.lngLat.lat);
+  });
+  mlMap.on('render', positionPlacePopup);
+  view3dMarkPlace();
 }
 
 // ── Cesium ─────────────────────────────────────────────────────────────────────
@@ -344,6 +357,16 @@ async function openCesium(scene, camera, generation) {
     );
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
   widget.scene.canvas.addEventListener('mouseleave', hideElevationReadout);
+  // Right-click (not a right-drag, which zooms): "What's here?", as on the 2D map.
+  handler.setInputAction((click) => {
+    const ray = widget.camera.getPickRay(click.position);
+    const hit = ray && widget.scene.globe.pick(ray, widget.scene);
+    if (!hit || !geocoder.available) return;
+    const c = Cesium.Cartographic.fromCartesian(hit);
+    whatsHere(Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude));
+  }, Cesium.ScreenSpaceEventType.RIGHT_CLICK);
+  widget.scene.postRender.addEventListener(positionPlacePopup);
+  view3dMarkPlace();
 }
 
 /** Camera distance that shows about as much ground as the 2D view did. */
@@ -401,6 +424,146 @@ function cameraFrom3d() {
     };
   }
   return cameraFromOl();
+}
+
+// ── Place search in 3D ─────────────────────────────────────────────────────────
+
+/**
+ * [west, south, east, north] in degrees around the 3D camera's target: what a 2D map of this size
+ * would show at the same zoom. A tilted view sees further; this only ranks search results.
+ */
+function view3dExtent() {
+  const camera = cameraFrom3d();
+  const zoom = Number.isFinite(camera.zoom) ? Math.max(0, Math.min(28, camera.zoom)) : 2;
+  const resolution = OL_ZOOM0_RESOLUTION / Math.pow(2, zoom);
+  const [x, y] = ol.proj.fromLonLat([camera.lng, Math.max(-85, Math.min(85, camera.lat))]);
+  const halfWidth = Math.min(WEB_MERCATOR_HALF, (resolution * (map3dEl.clientWidth || 800)) / 2);
+  const halfHeight = (resolution * (map3dEl.clientHeight || 600)) / 2;
+  return ol.proj.transformExtent(
+    [
+      x - halfWidth,
+      Math.max(-WEB_MERCATOR_HALF, y - halfHeight),
+      x + halfWidth,
+      Math.min(WEB_MERCATOR_HALF, y + halfHeight)
+    ],
+    'EPSG:3857',
+    'EPSG:4326'
+  );
+}
+
+/**
+ * Flies the 3D camera to a place, keeping its heading and tilt: close enough to show `extent`
+ * (EPSG:3857, a search result's bounding box) or, without one, at street level.
+ */
+function view3dShowPlace(lon, lat, extent) {
+  const camera = cameraFrom3d();
+  const view = map.getView();
+  const size = [Math.max(100, map3dEl.clientWidth - 120), Math.max(100, map3dEl.clientHeight - 120)];
+  const zoom = extent
+    ? Math.min(17, view.getZoomForResolution(view.getResolutionForExtent(extent, size)))
+    : Math.max(Number.isFinite(camera.zoom) ? camera.zoom : 0, 16);
+  if (view3d.mlMap) {
+    view3d.mlMap.flyTo({ center: [lon, lat], zoom: Math.max(0, zoom - 1), duration: 1200 });
+  } else if (view3d.widget && window.Cesium) {
+    const Cesium = window.Cesium;
+    const w = view3d.widget;
+    w.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, 0), 0), {
+      offset: new Cesium.HeadingPitchRange(w.camera.heading, w.camera.pitch, cesiumRangeFor({ lat, zoom })),
+      duration: 1.5
+    });
+  }
+}
+
+/**
+ * Shows the marked place (geocoder.place) in the open 3D scene — the dot and, when it has one, the
+ * popup — or removes them.
+ */
+function view3dMarkPlace() {
+  const place = geocoder.place;
+  if (view3d.placePopup) view3d.placePopup.remove();
+  view3d.placePopup = null;
+  if (view3d.mlMap) {
+    if (view3d.placeMarker) view3d.placeMarker.remove();
+    view3d.placeMarker = place
+      ? new view3d.maplibre.Marker({ element: placeDot() }).setLngLat([place.lon, place.lat]).addTo(view3d.mlMap)
+      : null;
+  } else if (view3d.widget && window.Cesium) {
+    const Cesium = window.Cesium;
+    const scene = view3d.widget.scene;
+    const position = place && Cesium.Cartesian3.fromDegrees(place.lon, place.lat);
+    if (!place) {
+      if (view3d.placeMarker) scene.primitives.remove(view3d.placeMarker);
+      view3d.placeMarker = null;
+    } else if (view3d.placeMarker) {
+      // Moved, not rebuilt: a new billboard is blank until its image is in the texture atlas.
+      view3d.placeMarker.get(0).position = position;
+    } else {
+      view3d.placeMarker = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
+      view3d.placeMarker.add({
+        position,
+        image: placeDot(),
+        // On the terrain, and drawn over it: a dot at sea level would sit beside the place.
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY
+      });
+    }
+    scene.requestRender();
+  } else {
+    return;
+  }
+  if (!place || !place.html) return;
+  const el = document.createElement('div');
+  el.className = 'geocode-popup';
+  el.innerHTML = place.html; // built and escaped by the geocoder's showPopup
+  el.style.position = 'absolute';
+  el.style.zIndex = '5';
+  // Its arrow tip just above the dot.
+  el.style.transform = 'translate(-50%, calc(-100% - 16px))';
+  el.addEventListener('click', (e) => {
+    if (e.target.closest('.geocode-popup-close')) hidePopup();
+  });
+  map3dEl.appendChild(el);
+  view3d.placePopup = el;
+  positionPlacePopup();
+}
+
+/** Keeps the popup over its place as the camera moves (runs after every rendered frame). */
+function positionPlacePopup() {
+  const el = view3d.placePopup;
+  const place = geocoder.place;
+  if (!el || !place) return;
+  let point = null;
+  if (view3d.mlMap) {
+    point = view3d.mlMap.project([place.lon, place.lat]); // on the terrain
+  } else if (view3d.widget && window.Cesium) {
+    const Cesium = window.Cesium;
+    const scene = view3d.widget.scene;
+    const height = scene.globe.getHeight(Cesium.Cartographic.fromDegrees(place.lon, place.lat)) || 0;
+    const position = Cesium.Cartesian3.fromDegrees(place.lon, place.lat, height);
+    const occluder = new Cesium.EllipsoidalOccluder(scene.globe.ellipsoid, scene.camera.positionWC);
+    // Not for a place on the far side of the globe or behind the camera.
+    point = occluder.isPointVisible(position) ? scene.cartesianToCanvasCoordinates(position) : null;
+  }
+  el.classList.toggle('hidden', !point);
+  if (point) {
+    el.style.left = `${point.x}px`;
+    el.style.top = `${point.y}px`;
+  }
+}
+
+/** The 2D map's place marker (red dot, white rim), as a canvas both renderers can show. */
+function placeDot() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 18;
+  const g = canvas.getContext('2d');
+  g.beginPath();
+  g.arc(9, 9, 7, 0, 2 * Math.PI);
+  g.fillStyle = '#d9534f';
+  g.fill();
+  g.lineWidth = 2;
+  g.strokeStyle = '#fff';
+  g.stroke();
+  return canvas;
 }
 
 function applyCameraToOl(camera) {

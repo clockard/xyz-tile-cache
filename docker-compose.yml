@@ -23,7 +23,7 @@ services:
       - /tmp/imports:/app/imports
     environment:
 #      XYZ_AUTH_MODE: jwt
-#      XYZ_AUTH_ADMIN_TOKEN: xyz-admin
+      XYZ_AUTH_ADMIN_TOKEN: xyz-admin
 #      XYZ_UI_ENABLED: true
 #      XYZ_ADMIN_ROLE: admin
       XYZ_PROTOMAPS_INIT_ZOOM: 5

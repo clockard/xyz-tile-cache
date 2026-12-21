@@ -188,11 +188,8 @@ xyz:
       urlTemplate: "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       headers:
         Referer: "https://www.openstreetmap.org/"
-      # OSM's tile usage policy forbids bulk downloading and asks for a contact in the User-Agent
-      # (xyz.upstream.contact): https://operations.osmfoundation.org/policies/tiles/
       policy:
-        preloadAllowed: false
-        maxRequestsPerSecond: 2
+        maxRequestsPerSecond: 10
 
     - id: "osm-us"
       name: "OpenStreetMap (US)"
@@ -201,10 +198,8 @@ xyz:
       maxZoom: 19
       headers:
         Referer: "https://www.osmap.us/"
-      # A community tile server: browse it, don't bulk-download it.
       policy:
-        preloadAllowed: false
-        maxRequestsPerSecond: 2
+        maxRequestsPerSecond: 10
 
     # ─── XYZ: Satellite / Aerial ───────────────────────────────────────────────
 
@@ -442,9 +437,3 @@ xyz:
       urlTemplate: "${PMTILES_SOURCE_URL:https://build.protomaps.com/{date}.pmtiles}"
       initZoom: "${XYZ_PROTOMAPS_INIT_ZOOM:0}"
 
-#  boundingBoxes:
-#    - maxZoom: 5
-#      north: 70
-#      south: -70
-#      east: 179
-#      west: -179

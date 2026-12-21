@@ -281,6 +281,10 @@
           <option value="pmtiles">PMTiles</option>
         </select>
       </div>
+      <div class="form-row hidden" id="export-areas-row">
+        <label>Geocoder areas <span class="field-hint">(place search; exported whole, zip only — areas built from a vector layer go with that layer)</span></label>
+        <div id="export-areas"></div>
+      </div>
       <div class="form-row">
         <label for="export-max-zoom">Max Zoom <span class="field-hint">(optional — caps zoom level inside bbox)</span></label>
         <input type="number" id="export-max-zoom" min="0" max="22" placeholder="up to layer max zoom">
