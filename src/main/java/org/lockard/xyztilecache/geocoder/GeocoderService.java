@@ -80,7 +80,12 @@ public class GeocoderService {
     if (!GeocoderArea.SAFE_ID.matcher(id).matches()) {
       throw new IllegalArgumentException("Invalid geocoder area id: " + id);
     }
-    return root().resolve(id);
+    Path root = root();
+    Path dir = root.resolve(id).normalize();
+    if (!dir.startsWith(root)) {
+      throw new IllegalArgumentException("Invalid geocoder area id: " + id);
+    }
+    return dir;
   }
 
   /** A fresh, empty directory for a new index of {@code id}. */

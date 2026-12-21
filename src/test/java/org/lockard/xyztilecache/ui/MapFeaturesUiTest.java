@@ -86,10 +86,15 @@ class MapFeaturesUiTest extends UiTestBase {
     LocatorAssertions.IsVisibleOptions slow =
         new LocatorAssertions.IsVisibleOptions().setTimeout(60_000);
     for (String renderer : List.of("maplibre", "cesium")) {
+      // Leaving MapLibre drops its WebGL context, which waits for every frame still queued. In
+      // software GL (no GPU on CI) the pitched terrain frames of the first round take ~30 s on
+      // two cores, and the page does not answer until they are done.
       page.selectOption(
           "#renderer-select",
           renderer,
-          new com.microsoft.playwright.Page.SelectOptionOptions().setForce(true));
+          new com.microsoft.playwright.Page.SelectOptionOptions()
+              .setForce(true)
+              .setTimeout(120_000));
       if (!"true".equals(page.getAttribute("#view3d-btn", "aria-pressed"))) {
         clickToolbar("view3d-btn");
       }

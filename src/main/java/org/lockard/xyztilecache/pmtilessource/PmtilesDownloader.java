@@ -76,11 +76,12 @@ public class PmtilesDownloader {
    * one rule: the downloader writes there, and everything that reports on an extract asks here.
    */
   public static Path extractPath(TileStorage storage, TileLayerId tileLayerId, String name) {
-    return storage
-        .layerDir(tileLayerId)
-        .toAbsolutePath()
-        .normalize()
-        .resolve(name.replaceAll("[^a-zA-Z0-9_\\-.]", "_") + ".pmtiles");
+    Path dir = storage.layerDir(tileLayerId).toAbsolutePath().normalize();
+    Path file = dir.resolve(name.replaceAll("[^a-zA-Z0-9_\\-.]", "_") + ".pmtiles").normalize();
+    if (!file.startsWith(dir)) {
+      throw new IllegalArgumentException("Not a valid extract name: " + name);
+    }
+    return file;
   }
 
   /**
