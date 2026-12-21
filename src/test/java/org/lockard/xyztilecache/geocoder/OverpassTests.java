@@ -180,6 +180,28 @@ class OverpassTests {
     overpass.verify(2, postRequestedFor(urlPathEqualTo("/api/interpreter")));
   }
 
+  /** A gateway in front of Overpass answers 502 while its backends are down for a moment. */
+  @Test
+  void badGatewayIsAskedAgain() throws Exception {
+    overpass.stubFor(
+        WireMock.post(urlPathEqualTo("/api/interpreter"))
+            .inScenario("gateway")
+            .whenScenarioStateIs(Scenario.STARTED)
+            .willReturn(aResponse().withStatus(502).withHeader("Retry-After", "1"))
+            .willSetStateTo("up"));
+    overpass.stubFor(
+        WireMock.post(urlPathEqualTo("/api/interpreter"))
+            .inScenario("gateway")
+            .whenScenarioStateIs("up")
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withBody(Files.readAllBytes(GeocoderTestData.osmFile()))));
+    create("gateway", SPRINGFIELD, 201);
+    assertThat(awaitBuilt("gateway")).containsEntry("status", "READY");
+    overpass.verify(2, postRequestedFor(urlPathEqualTo("/api/interpreter")));
+  }
+
   @Test
   void largeAreasAreRefusedAndSourcesSayWhatHappens() throws Exception {
     create("huge", Map.of("west", 5, "south", 45, "east", 15, "north", 55), 400);

@@ -44,16 +44,33 @@
       schedule();
     });
 
-    observer = new MutationObserver(schedule);
+    observer = new MutationObserver((records) => {
+      if (records.some(changesLayout)) schedule();
+    });
     observe();
     schedule();
   });
 
   /** Re-layout when items show/hide or their text changes (e.g. Go Offline / Go Online). */
   function observe() {
-    const options = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] };
+    const options = {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class'],
+      attributeOldValue: true,
+    };
     observer.observe(toolbar, options);
     observer.observe(menu, options);
+  }
+
+  /**
+   * Setting a class to what it already is (hiding something hidden, as a click anywhere does to the
+   * search results) still reports a mutation; it changes nothing, so it must not cause a layout.
+   */
+  function changesLayout(record) {
+    return record.type !== 'attributes' || record.target.getAttribute('class') !== record.oldValue;
   }
 
   function schedule() {
@@ -71,7 +88,9 @@
   function layout() {
     // Our own moves and class changes must not trigger another layout.
     observer.disconnect();
-    for (const { el, home } of items) home.after(el);
+    // Only items that left go back: re-inserting one that is in place takes its focus and closes
+    // an open picker (the Style and Elevation dropdowns).
+    for (const { el, home } of items) if (home.nextSibling !== el) home.after(el);
     toolbar.classList.remove('tb-tight');
     moreBtn.classList.add('hidden');
     if (overflowing()) {

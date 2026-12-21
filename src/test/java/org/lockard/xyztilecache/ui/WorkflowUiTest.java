@@ -38,6 +38,32 @@ class WorkflowUiTest extends UiTestBase {
     assertThat(item.locator(".status-badge")).hasText("Done", SLOW);
   }
 
+  /** A refused upload (here a file that is no OSM extract) must not leave its area behind. */
+  @Test
+  void aRefusedGeocoderUploadLeavesNoPendingArea(
+      @org.springframework.beans.factory.annotation.Autowired
+          org.lockard.xyztilecache.geocoder.GeocoderAreaStore areas)
+      throws Exception {
+    allowHttpError(400);
+    openAppAsAdmin();
+    clickToolbar("manage-layers-btn");
+    page.selectOption("#gc-source", "PBF_UPLOAD");
+    page.setInputFiles(
+        "#gc-file",
+        new com.microsoft.playwright.options.FilePayload(
+            "103.pbf", "application/octet-stream", "not an extract".getBytes()));
+    page.fill("#gc-name", "refused upload");
+    page.click("#gc-add-btn");
+    assertThat(
+            page.locator(
+                ".toast",
+                new com.microsoft.playwright.Page.LocatorOptions()
+                    .setHasText("Not an OSM extract")))
+        .isVisible();
+    assertThat(page.locator("#lm-geocoder-list")).not().containsText("refused upload");
+    assertThat(areas.find("refused-upload")).isEmpty();
+  }
+
   /** The dialog's "Make place names searchable" box: a second request, after the preload's. */
   @Test
   void aPreloadOfAVectorLayerAlsoCreatesItsGeocoderArea(
@@ -96,6 +122,93 @@ class WorkflowUiTest extends UiTestBase {
     page.setInputFiles("#import-file-input", zip);
     page.click("#submit-import");
     assertThat(page.locator(".toast.success").last()).containsText("Imported");
+  }
+
+  /** The export dialog lists the geocoder areas and the package holds exactly the checked ones. */
+  @Test
+  void theExportDialogChoosesTheGeocoderAreasInTheZip(
+      @org.springframework.beans.factory.annotation.Autowired
+          org.lockard.xyztilecache.geocoder.GeocoderAreaStore areas,
+      @org.springframework.beans.factory.annotation.Autowired
+          org.lockard.xyztilecache.geocoder.GeocoderService geocoder,
+      @org.junit.jupiter.api.io.TempDir Path tmp)
+      throws Exception {
+    org.lockard.xyztilecache.geocoder.GeocoderTestData.addBuiltArea(
+        areas, geocoder, "export-area", java.util.List.of());
+    // An area built from a vector layer: not listed, it goes with its layer.
+    var built =
+        org.lockard.xyztilecache.geocoder.GeocoderTestData.addBuiltArea(
+            areas, geocoder, "street-places", java.util.List.of());
+    areas.put(
+        new org.lockard.xyztilecache.geocoder.GeocoderArea(
+                "street-places",
+                "Street places",
+                built.bbox(),
+                org.lockard.xyztilecache.geocoder.GeocoderArea.Source.VECTOR_TILES,
+                null,
+                "streets",
+                14,
+                null,
+                null,
+                null,
+                null,
+                0,
+                null,
+                null,
+                null)
+            .built(built.featureCount(), built.builtAt()));
+    try {
+      openAppAsAdmin();
+      clickToolbar("export-btn");
+      assertThat(page.locator("#export-layers [data-key=streets]")).containsText("+ place search");
+      assertThat(page.locator("#export-areas [data-key=street-places]")).hasCount(0);
+      Locator area = page.locator("#export-areas [data-key=export-area]");
+      Locator box = area.locator("input");
+      assertThat(box).isChecked();
+
+      // Only the zip format carries areas.
+      page.selectOption("#export-format", "mbtiles");
+      assertThat(page.locator("#export-areas-row")).isHidden();
+      page.selectOption("#export-format", "zip");
+
+      // An area reaching outside the bounding box is left out, and the dialog says so.
+      page.evaluate(
+          "() => { pendingExportBbox = { west: 9.9, south: 49.9, east: 10.1, north: 50.1 };"
+              + " renderExportBbox(); }");
+      assertThat(box).not().isChecked();
+      assertThat(area).containsText("reaches outside the box");
+      page.evaluate("() => { pendingExportBbox = null; renderExportBbox(); }");
+      assertThat(box).isChecked();
+
+      page.check("#export-layers [data-key=streets] input");
+      assertThat(exportedEntries(tmp.resolve("with.zip")))
+          .contains("_geocoder/export-area/area.json", "_geocoder/street-places/area.json");
+
+      clickToolbar("export-btn");
+      box.uncheck();
+      page.check("#export-layers [data-key=streets] input");
+      assertThat(exportedEntries(tmp.resolve("without.zip")))
+          .contains("_geocoder/street-places/area.json")
+          .noneMatch(name -> name.startsWith("_geocoder/export-area/"));
+    } finally {
+      areas.remove("export-area");
+      areas.remove("street-places");
+    }
+  }
+
+  /** Submits the open export dialog, downloads the newest export and lists the zip's entries. */
+  private java.util.List<String> exportedEntries(Path zip) throws Exception {
+    int before = page.locator("#exports-list .export-download-btn").count();
+    page.click("#submit-export");
+    Locator ready = page.locator("#exports-list .export-download-btn");
+    assertThat(ready)
+        .hasCount(before + 1, new LocatorAssertions.HasCountOptions().setTimeout(60_000));
+    page.evaluate("() => { delete window.showSaveFilePicker; }");
+    Download download = page.waitForDownload(() -> ready.first().click());
+    download.saveAs(zip);
+    try (java.util.zip.ZipFile file = new java.util.zip.ZipFile(zip.toFile())) {
+      return file.stream().map(java.util.zip.ZipEntry::getName).toList();
+    }
   }
 
   @Test

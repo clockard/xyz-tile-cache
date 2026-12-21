@@ -3,11 +3,12 @@
 // Place search (/nominatim/search), "What's here?" on right-click (/nominatim/reverse) and the
 // geocoder areas section of the layer manager (/geocoder/areas). Uses js/*.js globals: map,
 // api, apiJson, authFetch, apiPath, escapeHtml, showToast, isAdmin, layerMap, isPmtilesLayer, isRawDataLayer,
-// isDemLayer. Searches run on Enter only: Nominatim's usage policy forbids search-as-you-type
+// isDemLayer, view3d, view3dExtent, view3dShowPlace, view3dMarkPlace, cameraFrom3d. Searches run on Enter only: Nominatim's usage policy forbids search-as-you-type
 // against its servers, and a local miss may be forwarded there.
 
 const geocoder = {
   available: false,
+  place: null, // { lon, lat, html } of the marked place and its popup; the 3D view shows it too
   resultsLayer: null,
   resultsSource: null,
   popup: null,
@@ -120,10 +121,8 @@ async function search(q) {
   gcResults.innerHTML = '<li class="geocode-empty">Searching…</li>';
   gcResults.classList.remove('hidden');
   const params = new URLSearchParams({ q, format: 'jsonv2', limit: '8' });
-  const view = map.getView();
-  const extent = ol.proj.transformExtent(view.calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326');
   // Prefer what is in view, without hiding the rest.
-  params.set('viewbox', extent.map((v) => v.toFixed(5)).join(','));
+  params.set('viewbox', viewExtent().map((v) => v.toFixed(5)).join(','));
   try {
     const resp = await authFetch(apiPath('/nominatim/search?' + params));
     const body = await resp.json();
@@ -154,6 +153,12 @@ function renderResults(results) {
     .join('');
 }
 
+/** [west, south, east, north] in degrees of what the map shows: the 3D view's while it is on. */
+function viewExtent() {
+  if (view3d.active) return view3dExtent();
+  return ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326');
+}
+
 function showResult(r) {
   if (!r) return;
   gcResults.classList.add('hidden');
@@ -161,8 +166,12 @@ function showResult(r) {
   const lat = parseFloat(r.lat);
   const view = map.getView();
   const bb = (r.boundingbox || []).map(parseFloat);
-  if (bb.length === 4 && bb.every(Number.isFinite) && (bb[1] - bb[0] > 1e-4 || bb[3] - bb[2] > 1e-4)) {
-    const extent = ol.proj.transformExtent([bb[2], bb[0], bb[3], bb[1]], 'EPSG:4326', 'EPSG:3857');
+  const hasBox = bb.length === 4 && bb.every(Number.isFinite) && (bb[1] - bb[0] > 1e-4 || bb[3] - bb[2] > 1e-4);
+  const extent = hasBox ? ol.proj.transformExtent([bb[2], bb[0], bb[3], bb[1]], 'EPSG:4326', 'EPSG:3857') : null;
+  if (view3d.active) {
+    // The 2D map is hidden and has no size to fit into: the 3D camera goes there.
+    view3dShowPlace(lon, lat, extent);
+  } else if (extent) {
     view.fit(extent, { padding: [60, 60, 60, 60], maxZoom: 17, duration: 600 });
   } else {
     view.animate({ center: ol.proj.fromLonLat([lon, lat]), zoom: Math.max(view.getZoom(), 16), duration: 600 });
@@ -219,24 +228,37 @@ function showPopup(lon, lat, place, note) {
   const el = geocoder.popup.getElement();
   const title = place ? (place.name || place.display_name.split(',')[0]) : "What's here?";
   const detail = place ? place.display_name : note || '';
-  el.innerHTML =
+  const html =
     '<button class="geocode-popup-close" type="button" aria-label="Close">&times;</button>' +
     `<div class="geocode-popup-title">${escapeHtml(title)}</div>` +
     (detail ? `<div class="geocode-popup-detail">${escapeHtml(detail)}</div>` : '') +
     `<div class="geocode-popup-coords">${lat.toFixed(5)}, ${lon.toFixed(5)}</div>`;
-  geocoder.popup.setPosition(ol.proj.fromLonLat([lon, lat]));
+  el.innerHTML = html;
+  geocoder.place = { lon, lat, html };
+  // One popup at a time: on the 2D map, or drawn by the 3D view while that is on.
+  geocoder.popup.setPosition(view3d.active ? undefined : ol.proj.fromLonLat([lon, lat]));
+  view3dMarkPlace();
+}
+
+/** Puts the popup of the marked place back on the 2D map; the 3D view calls it when it closes. */
+function geocoderShowPlaceIn2d() {
+  const place = geocoder.place;
+  if (place) geocoder.popup.setPosition(ol.proj.fromLonLat([place.lon, place.lat]));
 }
 
 function hidePopup() {
   geocoder.popup.setPosition(undefined);
   geocoder.resultsSource.clear();
+  geocoder.place = null;
+  view3dMarkPlace();
 }
 
 async function whatsHere(lon, lat) {
   const seq = ++geocoder.reverseSeq;
   markPlace(lon, lat);
   showPopup(lon, lat, null, 'Looking up…');
-  const zoom = Math.max(3, Math.min(18, Math.round(map.getView().getZoom())));
+  const viewZoom = view3d.active ? cameraFrom3d().zoom : map.getView().getZoom();
+  const zoom = Math.max(3, Math.min(18, Math.round(viewZoom) || 3));
   const params = new URLSearchParams({ lat: lat.toFixed(6), lon: lon.toFixed(6), zoom: String(zoom), format: 'jsonv2' });
   try {
     const resp = await authFetch(apiPath('/nominatim/reverse?' + params));
@@ -328,7 +350,7 @@ function currentSource() {
 }
 
 function viewBbox() {
-  const extent = ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326');
+  const extent = viewExtent();
   return {
     west: Math.max(-180, extent[0]), south: Math.max(-85, extent[1]),
     east: Math.min(180, extent[2]), north: Math.min(85, extent[3]),
@@ -476,7 +498,13 @@ async function addArea() {
     if (src.inputs.includes('file')) {
       const form = new FormData();
       form.append('file', gcFile.files[0]);
-      await api(`/geocoder/areas/${encodeURIComponent(area.id)}/upload`, { method: 'POST', body: form, what: 'Upload' });
+      try {
+        await api(`/geocoder/areas/${encodeURIComponent(area.id)}/upload`, { method: 'POST', body: form, what: 'Upload' });
+      } catch (e) {
+        // The area was made for this file: without it, it would sit in the list as PENDING forever.
+        await api(`/geocoder/areas/${encodeURIComponent(area.id)}`, { method: 'DELETE', what: 'Delete' }).catch(() => {});
+        throw e;
+      }
     }
     if (area.preloadId) {
       showToast('Downloading the data; indexing starts when it finishes', 'success');

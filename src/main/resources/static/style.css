@@ -858,7 +858,8 @@ body {
   font-size: 0.83rem;
 }
 
-#preload-layers {
+#preload-layers,
+#export-areas {
   border: 1px solid #ddd;
   border-radius: 4px;
   background: #fafafa;

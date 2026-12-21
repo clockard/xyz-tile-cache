@@ -94,7 +94,7 @@ public class OsmExtractFiles {
   }
 
   /** Statuses a busy server answers with; the fetch waits and tries again. */
-  private static final java.util.Set<Integer> BUSY = java.util.Set.of(429, 503, 504);
+  private static final java.util.Set<Integer> BUSY = java.util.Set.of(429, 502, 503, 504);
 
   static final int ATTEMPTS = 3;
   static final long MAX_RETRY_WAIT_SECONDS = 60;
@@ -243,6 +243,7 @@ public class OsmExtractFiles {
       throw new IllegalArgumentException(
           "Compressed .osm files are not supported; use an .osm.pbf extract (or uncompress it).");
     }
-    throw new IllegalArgumentException("Not an OSM extract: expected an .osm.pbf or .osm file.");
+    throw new IllegalArgumentException(
+        "Not an OSM extract: expected an .osm.pbf or .osm file (a vector tile .pbf is not one).");
   }
 }

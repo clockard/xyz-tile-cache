@@ -5,7 +5,8 @@ Exercises the live API end to end: platform and CSP, layer CRUD and ACLs, every 
 the elevation API and Cesium terrain, GeoTIFF uploads (DEM and imagery, auto-detected and forced),
 a preload, an export/import round trip, offline mode and stats; then upstream politeness, cache
 purges, MBTiles/PMTiles exports, personal API tokens and the offline geocoder (an uploaded
-synthetic OSM extract, searched and reverse-geocoded through /nominatim). Prints PASS/FAIL per check and a
+synthetic OSM extract, searched and reverse-geocoded through /nominatim, then exported in a zip
+package, deleted and imported back). Prints PASS/FAIL per check and a
 summary; exits non-zero if any check fails.
 
 It creates only systest-* layers, preloads and geocoder areas and removes them at the end, and always switches
@@ -178,7 +179,7 @@ try:
           f"{r.status_code} {r.headers.get('Content-Type')} {r.headers.get('Content-Encoding')}")
     check(sec, "out-of-range coordinate -> 404", get("/tilesZXY/osm/2/9/0.png").status_code == 404)
     check(sec, "above maxZoom -> 404", get("/tilesZXY/osm/23/0/0.png").status_code == 404)
-    check(sec, "unknown layer -> 400", get("/tilesZXY/no-such-layer/1/0/0.png").status_code == 400)
+    check(sec, "unknown layer -> 404", get("/tilesZXY/no-such-layer/1/0/0.png").status_code == 404)
     check(sec, "Cache-Control on tiles", "max-age" in get("/tilesZXY/osm/4/2/5.png").headers.get("Cache-Control", ""))
     tj = get("/layers/osm/tilejson").json()
     check(sec, "TileJSON osm", tj.get("tilejson") == "3.0.0" and tj["tiles"][0].endswith("/tilesZXY/osm/{z}/{x}/{y}.png"))
@@ -475,6 +476,45 @@ try:
     r = S.post(BASE + "/geocoder/areas", headers=ALICE,
                json={"source": "VECTOR_TILES", "vectorLayerId": "systest-none", "preloadId": "systest-no-such-preload"})
     check(sec, "POST /geocoder/areas for an unknown preload -> 400", r.status_code == 400 and "preloadId" in r.text, r.text[:100])
+
+    # Areas travel in zip packages: export the area by name, delete it, import it back.
+    def cafe_found():
+        r = get("/nominatim/search", params={"q": "Assertion Cafe", "format": "jsonv2"})
+        return r.status_code == 200 and any(p.get("name") == "Assertion Cafe" for p in r.json())
+
+    r = S.post(BASE + "/export", headers=ALICE,
+               json={"layers": ["systest-osm"], "format": "mbtiles", "geocoderAreas": ["systest-geo"]})
+    check(sec, "export of an area as mbtiles -> 400", r.status_code == 400, r.text[:100])
+    r = S.post(BASE + "/export", headers=ALICE,
+               json={"layers": ["systest-osm"], "geocoderAreas": ["systest-no-such-area"]})
+    check(sec, "export of an unknown area -> 404", r.status_code == 404, r.text[:100])
+
+    def export_zip(areas):
+        r = S.post(BASE + "/export", headers=ALICE, json={"layers": ["systest-osm"], "geocoderAreas": areas})
+        if r.status_code != 202:
+            return None, r.text[:100]
+        e = poll(f"/exports/{r.json()['id']}", ALICE)
+        d = get(f"/exports/{r.json()['id']}/download", ALICE)
+        return (d.content, "") if e.get("status") == "DONE" and d.status_code == 200 else (None, str(e)[:120])
+
+    plain, detail = export_zip([])
+    check(sec, "zip export with geocoderAreas [] carries no area",
+          plain and not [n for n in zipfile.ZipFile(io.BytesIO(plain)).namelist() if n.startswith("_geocoder/")], detail)
+    geo_zip, detail = export_zip(["systest-geo"])
+    names = zipfile.ZipFile(io.BytesIO(geo_zip)).namelist() if geo_zip else []
+    index_files = [n for n in names if n.startswith("_geocoder/systest-geo/index/")]
+    check(sec, "zip export carries the named area and its index",
+          "_geocoder/systest-geo/area.json" in names and index_files, detail or f"{len(index_files)} index files")
+    if geo_zip:
+        check(sec, "DELETE the area", S.delete(BASE + "/geocoder/areas/systest-geo", headers=ALICE).status_code in (200, 204))
+        check(sec, "deleted area no longer answers search", not cafe_found())
+        r = S.post(BASE + "/import", headers=ALICE, files={"file": ("g.zip", geo_zip, "application/zip")}, timeout=300)
+        check(sec, "import of the package -> 200", r.status_code == 200, r.text[:160])
+        a = get("/geocoder/areas/systest-geo", ALICE)
+        aj = a.json() if a.status_code == 200 else {}
+        check(sec, "imported area is READY with its places", aj.get("status") == "READY" and aj.get("featureCount") == 3,
+              f"{a.status_code} {aj.get('status')} {aj.get('featureCount')}")
+        check(sec, "imported area answers search again", cafe_found())
 finally:
     # ── Cleanup ──────────────────────────────────────────────────────────────
     S.put(BASE + "/config/offline", json={"offline": False}, headers=ALICE)
